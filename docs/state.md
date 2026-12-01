@@ -336,6 +336,7 @@ Everything here is in `paths.office` of the main checkout. Every worktree reache
 | [`journal.jsonl`, `journal/`](#the-journal) | The shift journal | `journal.py` |
 | `sweep-STOP` | An empty file someone creates to pause a sweep before its next lane | by hand |
 | `sweep.lock` | Present while a sweep runs: `{"id", "out", "alive", "at"}` (who, its folder, its `alive` file). A second sweep is refused while the first still touches its `alive` file; a stale lock is a killed sweep's and is written over | `sweep.py` |
+| `sweep.claim` | Present while a sweep makes its start checks, until its lock is written: its process id and the time. A second start is refused while it is fresh; one older than 5 minutes was left by a killed start and is taken over | `sweep.py` |
 
 ### `roster.json`
 

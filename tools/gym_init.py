@@ -3,8 +3,9 @@
 
     gym_init.py init [--lane G1] [--title "what the lane proves"]
                                     writes the gym folder (paths.gym): run.py, gym_kit.py, lane-inputs.toml, README.md,
-                                    one example lane with its prereg template and contract template, and an empty
-                                    series file. A file that is already there is kept and named, never overwritten.
+                                    one example lane with its prereg template and contract template, an empty
+                                    series file, and a .gitignore for Python's bytecode. A file that is already
+                                    there is kept and named, never overwritten.
     gym_init.py lane add G2 [--title "what the lane proves"]
                                     one more lane in a gym that has a run.py: its lane file, prereg template,
                                     contract template, empty series file, its line in run.py's LANES and its entry
@@ -25,7 +26,7 @@ on it), the contract is a draft, and the example lane grades a toy task. The bui
 independent grader then writes the prereg and the lane from it, before any counted data. The gym skill has the
 method, and the gym's README the order of work.
 
-`check` looks at: the lane names in run.py (read as text, as lanes_for.py reads them) against measure.lane_pattern;
+`check` looks at: the lane names in run.py (parsed, as lanes_for.py reads them) against measure.lane_pattern;
 each lane's file (with a selftest block), prereg and contract; a prereg that pins a contract against the sha256
 of that file as it is in this checkout; lane-inputs.toml against run.py, both ways; what `run.py list` prints;
 and each series file's shape. A prereg that is still a template is a note, not a problem.
@@ -176,16 +177,30 @@ def profile_line(rest):
     return f"{py} {GYM_REL}/run.py {rest}"
 
 
-def ignored_note():
-    """One line when the run folders would not be git-ignored (a counted run needs a clean tree)."""
+def _ignored(rel):
+    """True or False as git says of a path under the checkout; None when git cannot say."""
     try:
-        r = subprocess.run(["git", "-C", str(P.root), "check-ignore", "-q", "out/gym/x"], capture_output=True, timeout=20)
+        r = subprocess.run(["git", "-C", str(P.root), "check-ignore", "-q", rel], capture_output=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return None
-    if r.returncode == 1:
-        return ("note: out/ is not git-ignored here. A run's folder is out/gym/<lane>/<run id>/, and a counted run "
-                "needs a clean tree: add `out/` to .gitignore.")
-    return None
+    return {0: True, 1: False}.get(r.returncode)
+
+
+def ignored_note():
+    """A line for each thing a run leaves in the tree that git does not ignore (a counted run needs a clean tree):
+    the run folders, and Python's bytecode folders in the gym. None when there is nothing to say."""
+    lines = []
+    if _ignored("out/gym/x") is False:
+        lines.append("note: out/ is not git-ignored here. A run's folder is out/gym/<lane>/<run id>/, and a counted run "
+                     "needs a clean tree: add `out/` to .gitignore.")
+    if _ignored(f"{GYM_REL}/lanes/__pycache__/x.pyc") is False:
+        lines.append(f"note: __pycache__/ is not git-ignored under {GYM_REL}/. The starter runner writes none, but "
+                     "running a lane file or the kit by itself does, and a counted run needs a clean tree: add "
+                     f"`__pycache__/` to .gitignore (or to {GYM_REL}/.gitignore).")
+    return "\n".join(lines) or None
+
+
+GYM_IGNORE = "# Python's bytecode: an untracked file here would stop a counted run, which needs a clean tree.\n__pycache__/\n*.pyc\n"
 
 
 def init(lane, title):
@@ -199,6 +214,7 @@ def init(lane, title):
     for rel in ("run.py", "lane-inputs.toml", "README.md"):
         put(GYM / rel, fill((src / rel).read_text(encoding="utf-8"), lane, module, "", rel.rsplit(".", 1)[-1]), done)
     put(GYM / "gym_kit.py", kit_text(src / "gym_kit.py"), done)
+    put(GYM / ".gitignore", GYM_IGNORE, done)
     for rel, text in lane_parts(src, lane, module, title):
         put(GYM / rel, text, done)
     report(done)
@@ -226,9 +242,10 @@ def init(lane, title):
 
 
 def lane_names(text):
-    """The lane names in run.py's LANES, read as text (lanes_for.py's rule), or None when there is no LANES."""
-    m = LANES_BLOCK.search(text)
-    return None if not m else re.findall(r'"([A-Za-z0-9]+)"\s*:', m.group(1))
+    """The lane names in run.py's LANES by lanes_for.py's own rule (parsed: a lane in a comment is none), or None
+    when there is no LANES."""
+    import lanes_for
+    return lanes_for.lanes_in(text)
 
 
 def lane_files(lane):
@@ -383,9 +400,30 @@ def pin_problem(lane, prereg_path, doc, text):
             "grader reads the change and pins it again, by a dated amendment; no counted run until then"], []
 
 
+def runner_notes(lane, prereg, doc):
+    """Where the starter runner's counted run is stricter than this check, as notes: it reads prereg/<lane>.json
+    only, and takes the pin from contract.sha256 only (the sha256 of the file's bytes, or of them with LF ends)."""
+    notes = []
+    if prereg.name != f"{lane}.json":
+        notes.append(f"{lane}: its prereg is {shown(prereg)}; the starter runner's counted run reads only "
+                     f"{GYM_REL}/prereg/{lane}.json and refuses a lane without one")
+    c = doc.get("contract") if isinstance(doc.get("contract"), dict) else {}
+    path, pin = str(c.get("path") or "").strip(), str(c.get("sha256") or "").strip().lower()
+    f = P.root / path if path else None
+    if f is not None and f.is_file():
+        body = f.read_bytes()
+        good = {hashlib.sha256(body).hexdigest(), hashlib.sha256(body.replace(b"\r\n", b"\n")).hexdigest()}
+        if pin not in good:
+            notes.append(f"{lane}: its prereg names {path} but contract.sha256 is not that file's sha256 "
+                         f"({sorted(good)[0][:12]}...): the starter runner's counted run takes the pin from "
+                         "contract.sha256 alone and refuses this prereg")
+    return notes
+
+
 def check():
     """The gym as the tools read it. Prints PROBLEM and note lines; returns the exit code."""
     problems, notes = [], []
+    starter = False  # run.py is the starter runner (or grew from it): its counted run has rules of its own
     run_py = GYM / "run.py"
     if not GYM.is_dir():
         print(f"gym_init check: there is no gym yet ({shown(GYM)}/): `{P.tool('gym_init.py')} init` starts one")
@@ -394,9 +432,11 @@ def check():
     if not run_py.is_file():
         problems.append(f"{shown(run_py)} is missing: nothing can run a lane")
     else:
-        names = lane_names(run_py.read_text(encoding="utf-8"))
+        run_text = run_py.read_text(encoding="utf-8")
+        starter = "def prereg_refusal(" in run_text
+        names = lane_names(run_text)
         if names is None:
-            problems.append(f"{shown(run_py)} has no `LANES = {{...}}` table: lanes_for.py reads the lane names there as text")
+            problems.append(f"{shown(run_py)} has no `LANES = {{...}}` table: lanes_for.py reads the lane names there")
     names = names or []
     if run_py.is_file() and not names:
         problems.append(f"{shown(run_py)}'s LANES names no lane")
@@ -434,6 +474,8 @@ def check():
                 p2, n2 = pin_problem(lane, prereg, doc, text)
                 problems += p2
                 notes += n2
+                if starter and not p2:
+                    notes += runner_notes(lane, prereg, doc)
         contract = GYM / "contracts" / f"{lane}-artifacts.md"
         if not contract.is_file():
             problems.append(f"{lane}: no contract ({GYM_REL}/contracts/{lane}-artifacts.md)")
@@ -469,7 +511,7 @@ def check():
                 last = ((r.stderr or r.stdout).strip().splitlines() or ["no output"])[-1]
                 problems.append(f"`run.py list` exited {r.returncode}: {last}")
             elif listed != names:
-                problems.append(f"`run.py list` prints {', '.join(listed) or 'no lane'}; LANES read as text names {', '.join(names)}")
+                problems.append(f"`run.py list` prints {', '.join(listed) or 'no lane'}; LANES names {', '.join(names)}")
         except (OSError, subprocess.SubprocessError) as e:
             problems.append(f"`run.py list` could not be run ({type(e).__name__}: {e})")
 

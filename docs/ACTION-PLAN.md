@@ -24,6 +24,8 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 
 ## 1. The gym and sweep on a real project
 
+**Status: done** (see the changelog's Unreleased section). Two steps were done another way than written below. Step 1: the runner leaves the records out only when the sweep tells it to (`FOUNDRY_SWEEP`), so a run by hand keeps the rule that the records before it are committed. Step 2: no new `measure.verdict_exits` key; an exit of 126 or more, or below 0, is never a verdict, and `measure.no_verdict_exits` stays as it was. The prereg finding became notes in `gym_init.py check`, since a project's own runner may have other rules.
+
 **Why first.** The starter gym and the sweep were each tested alone. Together, on a fresh project, the sweep cannot finish two lanes, and a lane that never ran is counted as having given a verdict.
 
 | | Finding | Where |

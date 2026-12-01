@@ -140,7 +140,7 @@ How "done" is decided: the gym.
 | `unit_manifests` | `[]` | `lanes_for.py` | Globs of TOML manifests to read build units from |
 | `not_built` | `["tests/", "benches/", "examples/", "*.md"]` | `lanes_for.py` | Paths inside a unit that move no lane |
 | `sweep_skip` | `[]` | `sweep.py` | Globs of changed paths left out of its "did the main branch move a lane" check |
-| `no_verdict_exits` | `[2, 3]` | `sweep.py` | Exit codes of the `counted` command that mean "it ran and gave no verdict". The defaults are the scaffolded runner's: 2 refused, 3 the runner failed. A lane that exits with one is listed apart, and the sweep exits 1. `[]` for none |
+| `no_verdict_exits` | `[2, 3]` | `sweep.py` | Exit codes of the `counted` command that mean "it ran and gave no verdict". The defaults are the scaffolded runner's: 2 refused, 3 the runner failed. A lane that exits with one is listed apart, and the sweep exits 1. `[]` for none. An exit of 126 or more, or below 0 (the shell's own codes, a kill), is never a verdict whatever is listed |
 
 ## `[roadmap]`
 

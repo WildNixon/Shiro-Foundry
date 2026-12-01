@@ -463,7 +463,7 @@ Exit 3 from `gym/run.py` is not a verdict. The runner itself failed, and its tra
 sweep: ended, exit 1: 2 of 2 lane(s) run: 0 gave a verdict, 2 gave no verdict (G1 exit 2, G2 exit 2)
 ```
 
-Every lane ran, and at least one gave no verdict: its command ended with an exit code listed in `measure.no_verdict_exits` (default `[2, 3]`: the runner refused, or the runner failed). `sweep.py status` lists those lanes under `run, with no verdict`, and each lane's log says why. A lane with no verdict has no point in its series: fix the cause (a prereg that is still a template, a broken lane) and run it again.
+Every lane ran, and at least one gave no verdict: its command ended with an exit code listed in `measure.no_verdict_exits` (default `[2, 3]`: the runner refused, or the runner failed), or with one that is never a verdict: 127 (`the command was not found`: check `measure.counted` in the profile), 126, or a kill by signal. `sweep.py status` lists those lanes under `run, with no verdict`, and each lane's log says why. A lane with no verdict has no point in its series: fix the cause (a prereg that is still a template, a broken lane) and run it again.
 
 ### The sweep exits 6, or was interrupted
 

@@ -423,6 +423,33 @@ def main():
         code, out = p.tool("gym_init.py", "lane", "add", "bad-name")
         check("lane add refuses a name that is not a lane's", code == 2, out)
 
+        # the lane names are parsed, not matched as text: a lane in a comment is no lane
+        check("init wrote the gym's .gitignore for Python's bytecode", "__pycache__/" in (gym / ".gitignore").read_text(encoding="utf-8"))
+        run_py = gym / "run.py"
+        run_kept = run_py.read_text(encoding="utf-8")
+        run_py.write_text(run_kept.replace("LANES = {\n", 'LANES = {\n    # "G9": "g9_retired",\n', 1), encoding="utf-8", newline="\n")
+        code, out = p.tool("gym_init.py", "check")
+        check("check: a lane commented out in LANES is no lane", "# \"G9\"" in run_py.read_text(encoding="utf-8") and "G9" not in out, out)
+        code, out = p.tool("lanes_for.py", "check")
+        check("lanes_for check reads the same lanes", "lanes in run.py: 2" in out and "G9" not in out, out)
+        run_py.write_text(run_kept, encoding="utf-8", newline="\n")
+        # where the starter runner is stricter than check: the pin is contract.sha256 alone
+        pre_file = gym / "prereg" / "G1.json"
+        pre_kept = pre_file.read_text(encoding="utf-8")
+        doc = json.loads(pre_kept)
+        cfile = p.root / doc["contract"]["path"]
+        body = cfile.read_bytes()
+        doc["contract"]["sha256"] = hashlib.sha1(b"blob %d\0" % len(body) + body).hexdigest()  # git's blob id: check takes it
+        pre_file.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8", newline="\n")
+        code, out = p.tool("gym_init.py", "check")
+        code2, out2 = p.gym("counted", "G1")
+        check("check: a pin the starter runner will refuse is a note that says so",
+              "PROBLEM G1" not in out and "note    G1: its prereg names" in out and "contract.sha256 alone" in out
+              and code2 == 2 and "another text" in out2, (out, out2))
+        pre_file.write_text(pre_kept, encoding="utf-8", newline="\n")
+        code, out = p.tool("gym_init.py", "check")
+        check("check: the right pin has no such note", "contract.sha256 alone" not in out, out)
+
         # check finds what the tools would trip on
         (gym / "prereg" / "G2.json").unlink()
         code, out = p.tool("gym_init.py", "check")

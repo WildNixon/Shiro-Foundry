@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+Plan 1 of [the review's action plans](docs/ACTION-PLAN.md): the gym and the sweep on a real project.
+
+- A sweep of the starter gym can finish more than one lane. `sweep.py` sets `FOUNDRY_SWEEP` in each lane's environment, and with it set the starter runner leaves its own record folders out of its clean checks: before, the first lane's uncommitted records made every later lane refuse. A counted run started by hand still refuses until the records before it are committed.
+- The starter runner writes no `__pycache__` and tells the commands a collect starts not to; `gym_init.py init` writes `gym/.gitignore` for it. Before, a new gym's first counted run refused over its own bytecode.
+- `sweep.py`: an exit code of 126 or more, or below 0, is never a verdict, whatever `measure.no_verdict_exits` lists. Before, a command that was not found (127) or was killed counted as a lane that gave a verdict and the sweep exited 0.
+- The starter runner publishes the grade file, then the series point, then the chart. Before, a lane whose `honest_grade` failed left a point in the series while exiting 3, "no verdict".
+- `lanes_for.py` reads changed paths with `git diff -z`, so a path with a non-ASCII letter matches its rule (git quoted it before, and it matched none), and its git call has a time limit.
+- Lane names are parsed from `run.py`, not matched as text: a lane commented out of `LANES` is no lane, either kind of quote names one. `gym_init.py check` uses the same reader.
+- `gym_init.py check` adds a note where the starter runner's counted run is stricter than the check: a prereg found under another name, or a pin that is not `contract.sha256`.
+- `sweep.py` makes its start checks holding `sweep.claim` in the office, so two sweeps started in the same moment cannot both start.
+- New test, `tests/sweep_gym_test.py`: the real starter runner under `sweep.py` for two lanes, without `PYTHONDONTWRITEBYTECODE`. Ten of its checks fail on 0.2.1.
+
 ## 0.2.1 (2026-11-24)
 
 The first release with a green CI run on every system.

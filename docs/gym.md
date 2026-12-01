@@ -64,6 +64,7 @@ gym_init check: 2 lane(s) (G1, G2), 0 problem(s), 4 note(s)
 |---|---|---|---|
 | `gym/run.py` | The runner: `list`, `selftest`, `dev <lane>`, `counted <lane>` | A grader | When the runner itself must change |
 | `gym/gym_kit.py` | Shared grading code (the verdict words, the bootstrap) | A grader | Rarely |
+| `gym/.gitignore` | Keeps Python's `__pycache__` out of the tree a counted run samples | `gym_init.py init` | Rarely |
 | `gym/contracts/<lane>-artifacts.md` | The contract | The builder | Before any code |
 | `gym/prereg/<lane>.json` | The pre-registration | An independent grader | After reading the contract, before any counted data |
 | `gym/lanes/<lane>_*.py` | The lane | The same grader | With the prereg |
@@ -110,6 +111,12 @@ The verdict word is the lane's. The runner never chooses one, and a lane that re
 | 130 | Interrupted (Ctrl+C). There is no verdict |
 
 Exits 2 and 3 are the defaults of the profile's `measure.no_verdict_exits`: `sweep.py` lists a lane that ends with one apart from the lanes that gave a verdict.
+
+**Under a sweep.** `sweep.py` sets `FOUNDRY_SWEEP` (its folder) in each lane's environment. It commits nothing between lanes, so from the second lane on the records of the lanes before it are in the tree, uncommitted. With that variable set the runner leaves its own record folders (`series/`, `charts/`, `grades/` under the gym) out of both clean checks, and the run's `manifest.json` lists them as `records_left_out`. Everything else must still be clean. A run started by hand has no such variable: the records of the run before it are committed first. A project that writes its own runner follows the same rule.
+
+**No bytecode.** The runner writes no `__pycache__` and sets `PYTHONDONTWRITEBYTECODE` for the commands a collect starts: an untracked `__pycache__` would be a change in the tree the run samples. `gym_init.py init` also writes `gym/.gitignore` for it, since running a lane file by itself does write one.
+
+**Publishing order.** The grade file, then the point in the series, then the chart. A lane whose `honest_grade` fails leaves no point (exit 3, no verdict). A chart that cannot be drawn after the point is said on stderr and changes neither the point nor the exit code.
 
 ## The series record
 
@@ -277,11 +284,11 @@ How it behaves:
 - **The command** of each lane is `measure.counted` with `<lane>` replaced. The sweep refuses to start when that key is empty or has no `<lane>`.
 - **Before the first lane** the main checkout must be clean. **Before each later lane, and again after every lane,** it must still be at the commit the sweep started at, and clean apart from the run's own records (`measure.records`). HEAD's reflog is compared too, so a commit made and reset away again counts. Anything else stops the sweep at once (exit 4). The lanes left are "not run", which is not a verdict, and a lane during which the tree changed carries the note `tree changed during this lane: ...` on its `runs.tsv` row.
 - **A lane that exits non-zero does not stop the sweep.** Its exit code is recorded and the grader reads the run.
-- **A lane with no verdict.** The exit codes in `measure.no_verdict_exits` (default `[2, 3]`: the runner refused, or the runner failed) mean the command ran and gave no verdict. Such a lane carries `no verdict (exit <n>)` on its row, `status` lists it under its own heading, and the sweep itself exits 1.
+- **A lane with no verdict.** The exit codes in `measure.no_verdict_exits` (default `[2, 3]`: the runner refused, or the runner failed) mean the command ran and gave no verdict. Such a lane carries `no verdict (exit <n>)` on its row, `status` lists it under its own heading, and the sweep itself exits 1. Whatever that key lists, an exit code of 126 or more, or below 0, is never a verdict: those are the shell's own (126 the command cannot be run, 127 it was not found, 128 + n it was ended by signal n) or a kill. The row then reads `no verdict (exit <n>: <what the code means>)`.
 - **If the main branch moved** between `--queued-at` and the start, `lanes_for.py` says which lanes the commits between can move. The sweep does not start if one of them is a lane it would run (exit 5): queue it again at the new commit.
 - **The freeze.** With or without a shared resource, the sweep turns the office's freeze on for its whole run and off at its end: between two lanes its queue id neither holds nor waits. It does not start while someone else's freeze is on (exit 3). A freeze its own badge id set by hand stays as it is: the sweep runs under it and leaves it on. Before every lane it reads the freeze again, and stops (exit 3) when the one it runs under was lifted or replaced. `office.py freeze off` lifts a sweep's freeze only with `--force`.
 - **With a shared resource**, each lane also runs through the queue under `<badge id>-sweep` at prio 0 with every seat. A lane counts as run only when its log holds both of the queue's lines with the lane's own token, `rq: started [<token>]` and `rq: finished exit <n> [<token>]`. Otherwise (the queue refused, waited too long, could not start the shell, ended the command at its limit, or was stopped) it is recorded `not run (the queue: exit <n>): ...`, and the sweep stops (exit 6).
-- **One sweep at a time.** A running sweep keeps `sweep.lock` in the office. A second sweep is refused (exit 3) while the first still touches its `alive` file, whoever queued it.
+- **One sweep at a time.** A running sweep keeps `sweep.lock` in the office. A second sweep is refused (exit 3) while the first still touches its `alive` file, whoever queued it. Two started in the same moment: the start checks are made holding `sweep.claim` in the office, so the second finds the claim or the lock (exit 3 either way).
 - **To pause it**, create a file named `sweep-STOP` in the office. The sweep stops before the next lane (exit 0).
 - **To stop it**, interrupt it (Ctrl+C, TERM, HUP, or BREAK on Windows). It passes the stop on to the lane in flight, lifts its own freeze, writes `ended <time> interrupted` and exits 130, or 128 plus the signal's number. If it says seats may still be held, the manager frees them with `rq.py force-release`.
 - **A lane in flight with no sweep alive** (a host shutdown, a killed session) reads `VOID: not run` in `status`.
@@ -387,7 +394,7 @@ units no lane reads: none
 lanes_for check: ok
 ```
 
-It reads the gym's `run.py` as text for the lane names and never imports anything under the gym folder.
+It reads the gym's `run.py` for the lane names (the file is parsed, never run: a lane commented out of `LANES` is no lane) and never imports anything under the gym folder. Changed paths are read from git as they are, so a path with a non-ASCII letter matches its rule.
 
 ## What each verdict word means for the map
 

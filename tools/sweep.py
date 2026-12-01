@@ -39,6 +39,14 @@ command ran and gave no verdict. They are the scaffolded gym runner's: 0 PASS, 1
 (nothing written), 3 the runner failed (no verdict). Such a lane carries the note "no verdict (exit <n>)" on its
 runs.tsv row, status lists it under its own heading, the last summary line counts the lanes that gave a verdict and
 those that gave none apart, and the sweep itself exits 1.
+Whatever the profile lists, an exit code of 126 or more, or below 0, is never a verdict: those are the shell's own
+(126 the command cannot be run, 127 it was not found, 128 + n it was ended by signal n) and a command killed
+outright. Such a lane carries "no verdict (exit <n>: <what the code means>)".
+
+What a lane's command is told. FOUNDRY_SWEEP in its environment is this sweep's folder. The sweep commits nothing
+between lanes, so from the second lane on the records of the lanes before it are in the tree, uncommitted; a
+runner that refuses a tree that is not clean leaves the run's records out of that check when FOUNDRY_SWEEP is set
+(the scaffolded runner does). The sweep itself still checks everything else before and after every lane.
 
 The shared resource. When the profile names one, each lane runs as
 `rq.py run --id <badge id>-sweep --prio 0 --all-seats --max <max-per-lane> --job "counted sweep: <lane>" -- <command>`,
@@ -62,7 +70,10 @@ still fresh: then that sweep is running and this one refuses (exit 3). A freeze 
 someone else's freeze is on, or the file cannot be read (exit 3). Before every lane the freeze is read again: when
 the one the sweep runs under is gone or replaced, the sweep stops there (exit 3) and says which.
 
-One sweep at a time. A running sweep keeps sweep.lock in the office ({"id", "out", "alive", "at"}: who, its folder,
+One sweep at a time. Two sweeps started in the same moment: the start checks are made holding sweep.claim in the
+office (created only if it is not there; one left by a killed start is taken over after 5 minutes), so the second
+finds either the claim (exit 3, "another sweep is starting") or the first one's lock. A running sweep keeps
+sweep.lock in the office ({"id", "out", "alive", "at"}: who, its folder,
 its `alive` file) and removes it at its end. A sweep does not start (exit 3) while the sweep the lock names still
 touches its `alive` file, whatever freeze is on and whoever set it; a lock whose `alive` went stale is a killed
 sweep's and is written over.
@@ -97,11 +108,12 @@ the run's own commit before anything else touches the main branch.
 
 Exit codes of run:
   0    every lane was run and gave a verdict, whatever the word (or --check-only passed, or sweep-STOP paused it)
-  1    every lane was run, and at least one gave no verdict (its exit code is in measure.no_verdict_exits)
+  1    every lane was run, and at least one gave no verdict (its exit code is in measure.no_verdict_exits, or is
+       126 or more, or below 0)
   2    usage, or a refusal before anything was written (no measure.counted, no lanes, a bad --out, an unknown
        --queued-at)
   3    a freeze stands in the way: someone else's is on or freeze.json cannot be read, another sweep is still
-       running, or the freeze this sweep ran under was lifted or replaced before a lane
+       running or is starting this moment, or the freeze this sweep ran under was lifted or replaced before a lane
   4    the main checkout is not clean, its HEAD moved (or moved and came back), or it changed during a lane
   5    the commits since --queued-at can move a lane of this sweep (queue it again at the new sha)
   6    the queue did not run a lane (refused, not taken within --wait, no shell, ended at its limit, stopped)
@@ -137,6 +149,8 @@ STOP_WAIT = 20   # seconds rq.py gets to end its job and release its seats once 
 BADGE = re.compile(r"[A-Za-z]+-\d+")
 LANE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 WHY = "counted sweep"
+SWEEP_ENV = "FOUNDRY_SWEEP"  # in a lane's environment: this sweep's folder (the gym's runner reads it)
+CLAIM_S = 300    # a sweep.claim older than this was left by a start that was killed
 
 
 def say(*a):
@@ -281,6 +295,60 @@ def running_sweep(now=None):
         return d if d.get("alive") and now - Path(str(d["alive"])).stat().st_mtime <= ALIVE_S else None
     except OSError:
         return None
+
+
+def claim_file():
+    """sweep.claim in the office: held from a sweep's first start check until its lock is written."""
+    return rq.office() / "sweep.claim"
+
+
+def claim_on(now=None):
+    """Take sweep.claim (created only if it is not there). False while another start holds a fresh one. One older
+    than CLAIM_S was left by a start that was killed, and is taken over."""
+    f = claim_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(2):
+        try:
+            fd = os.open(f, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                if (time.time() if now is None else now) - f.stat().st_mtime <= CLAIM_S:
+                    return False
+                f.unlink()
+            except OSError:  # gone in between: try once more
+                pass
+            continue
+        except OSError:  # an office that cannot be written is found by the checks that follow
+            return True
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(f"{os.getpid()} {stamp()}\n")
+        return True
+    return False
+
+
+def claim_off(held):
+    """Give the claim back, if this start took it (`held` is cmd_run's one-item list)."""
+    if held:
+        held.clear()
+        try:
+            claim_file().unlink()
+        except OSError:
+            pass
+
+
+def exit_word(rc):
+    """What an exit code that is never a verdict means, or "" for a code a command may give by itself."""
+    if rc < 0:
+        return f"ended by signal {-rc}"
+    if rc == 126:
+        return "the command could not be run"
+    if rc == 127:
+        return "the command was not found"
+    if rc > 128:
+        return f"ended by signal {rc - 128}, or the shell's own failure"
+    if rc == 128:
+        return "the shell's own failure"
+    return ""
 
 
 def lock_on(by, out):
@@ -450,6 +518,7 @@ def run_lane(a, lane, line, out, use_rq, state=None):
     more = {}
     token = secrets.token_hex(8)
     env = {k: v for k, v in os.environ.items() if k != rq.TOKEN_ENV}
+    env[SWEEP_ENV] = str(out)  # the runner leaves the earlier lanes' uncommitted records out of its clean checks
     if use_rq:
         env[rq.TOKEN_ENV] = token  # rq.py ends its `started` and `finished` lines with it; the lane is not given it
         cmd = [sys.executable, str(HERE / "rq.py"), "run", "--id", f"{a.id}-sweep", "--prio", "0", "--all-seats",
@@ -529,6 +598,14 @@ def tree_change(start, mark=None):
 
 
 def cmd_run(a):
+    held = []  # this start's claim, given back when its lock is written or it ends before that
+    try:
+        return _run(a, held)
+    finally:
+        claim_off(held)
+
+
+def _run(a, held):
     if not BADGE.fullmatch(a.id or ""):
         say(f"--id {a.id!r} is not a badge id (letters, a dash, a number, like MGR-01); the queue id "
             "<badge id>-sweep is how the office and the board know a counted run")
@@ -586,6 +663,11 @@ def cmd_run(a):
         say(f"a freeze is on, by {fz.get('by')} ({fz.get('why')}{since}); a sweep does not start under someone "
             f"else's freeze. See `{P.tool('office.py')} freeze show`.")
         return 3
+    if not claim_on():
+        say(f"another sweep is starting this moment ({claim_file()} is fresh); a second sweep does not start beside "
+            f"it. If no sweep is, the file is a killed start's and is taken over after {CLAIM_S // 60} minutes.")
+        return 3
+    held.append(True)
     other = running_sweep()
     if other:
         say(f"a sweep is still running: {other.get('id')}'s, in {other.get('out')} (sweep.lock in the office names "
@@ -655,6 +737,7 @@ def cmd_run(a):
     try:
         (out / "alive").write_text(f"{os.getpid()} {stamp()}\n", encoding="utf-8")
         lock_on(a.id, out)
+        claim_off(held)  # the lock stands for this sweep from here on
         if fz and fz.get("why") != WHY:
             kept = fz
             say(f"this id's own freeze is on already ({fz.get('why')}); the sweep runs under it and leaves it on: "
@@ -705,8 +788,10 @@ def cmd_run(a):
             not_run = bool(note)
             changed = [] if not_run else tree_change(start, mark)
             # the command ran and ended by itself, with an exit code that says it gave no verdict
-            silent = not not_run and rc in no_verdict
-            notes = ([note] if note else []) + ([f"no verdict (exit {rc})"] if silent else [])
+            # or with one that is the shell's or a kill's, never a verdict, whatever the profile lists
+            word = "" if not_run else exit_word(rc)
+            silent = not not_run and (rc in no_verdict or bool(word))
+            notes = ([note] if note else []) + ([f"no verdict (exit {rc}{': ' + word if word else ''})"] if silent else [])
             if changed:
                 notes.append("tree changed during this lane: " + "; ".join(c.strip() for c in changed))
             note = "; ".join(notes)
@@ -1281,6 +1366,18 @@ def selftest():
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/k1", "--lanes", "G1")
         expect("... and with no freeze on at all (exit 3)", rc == 3 and "still running" in o and not (out_dir / "k1").exists(),
                (rc, o))
+        # two sweeps started in the same moment: the start checks are made holding sweep.claim
+        (s.office / "sweep.lock").unlink()
+        (s.office / "sweep.claim").write_text("123 now\n", encoding="utf-8")
+        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/claim1")
+        expect("while another start holds a fresh sweep.claim a sweep does not start (exit 3), and leaves that claim",
+               rc == 3 and "is starting" in o and not (out_dir / "claim1").exists() and (s.office / "sweep.claim").exists(), (rc, o))
+        aged = time.time() - CLAIM_S - 60
+        os.utime(s.office / "sweep.claim", (aged, aged))
+        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/claim1", "--check-only")
+        expect("a claim left by a killed start is taken over, and a start gives its claim back when it ends",
+               rc == 0 and not (s.office / "sweep.claim").exists(), (rc, o))
+        (s.office / "sweep.lock").write_text(json.dumps(lock), encoding="utf-8")
         os.utime(live / "alive", (old, old))
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/k2", "--lanes", "G1")
         seen_lock = s.seen("G1").get("lock") or {}

@@ -128,6 +128,7 @@ wrote gym/run.py
 wrote gym/lane-inputs.toml
 wrote gym/README.md
 wrote gym/gym_kit.py
+wrote gym/.gitignore
 wrote gym/lanes/g1_example.py
 wrote gym/prereg/G1.json
 wrote gym/contracts/G1-artifacts.md

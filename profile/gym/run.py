@@ -13,7 +13,8 @@ grade.json there and publishes: one point in the lane's series, gym/grades/<lane
 gym/charts/<lane>.html.
 
 A counted run is refused (exit 2, nothing written) when: the checkout is not a git checkout, or `git status` shows
-any change, tracked or not (the run samples the tree, so it must be the commit it names); the lane has no
+any change, tracked or not (the run samples the tree, so it must be the commit it names; under a sweep the records
+of the lanes before this one are left out, see below); the lane has no
 gym/prereg/<lane>.json; the prereg is still a template; or the prereg pins no contract, a contract whose path
 leaves the checkout (an absolute path elsewhere, or one with `..` that resolves outside), or a contract whose
 file does not have the pinned sha256.
@@ -29,6 +30,20 @@ is kept in the point and the grade as lane_verdict):
       checked out, so a clean tree afterwards says nothing.
 The runner asks git with GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE taken out of the environment, so a collect
 that sets one of them does not point these checks at another repository.
+
+Under a sweep. sweep.py runs every lane in turn at one commit and commits nothing in between, so by the second
+lane the first lane's records are in the tree, uncommitted. It sets FOUNDRY_SWEEP (its folder) in each lane's
+environment; with it set, the runner leaves its own record folders (series/, charts/ and grades/ under the gym)
+out of both clean checks, before the run and after the collect. Everything else must still be clean, and the
+sweep checks the same between lanes. A run started by hand has no FOUNDRY_SWEEP: the records of the run before it
+must be committed first.
+
+The runner writes no bytecode (no __pycache__ beside the kit or a lane) and sets PYTHONDONTWRITEBYTECODE for the
+commands a collect starts: an untracked __pycache__ would be a change in the tree the run samples.
+
+Publishing order: the grade file, then the point in the series, then the chart. A failure before the point leaves
+no point (and the grade file is removed); a chart that cannot be drawn after it is said on stderr and changes
+neither the point nor the exit code.
 
 Exit code:
     0   PASS, or a passing selftest, or `list`
@@ -59,13 +74,17 @@ import tempfile
 import time
 import traceback
 
+# No bytecode: a __pycache__ written beside the kit or a lane is an untracked file in the tree a counted run samples.
+sys.dont_write_bytecode = True
+os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")  # for the python commands a collect starts
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import gym_kit  # noqa: E402
 
-# Lane name -> its file under lanes/, without ".py". Keep one lane per line: other tools read the names here as text.
+# Lane name -> its file under lanes/, without ".py". Other tools read the names here without running this file (it is parsed): keep it a plain table of text keys.
 LANES = {
     "G1": "g1_example",
 }
@@ -129,10 +148,34 @@ def write_json(path, obj):
     os.replace(tmp, path)
 
 
-def tree_changes(root):
-    """The lines of `git status --porcelain` (untracked files too), or None outside a git checkout."""
-    out = _git(root, "status", "--porcelain", "--untracked-files=all")
+SWEEP_ENV = "FOUNDRY_SWEEP"  # set by sweep.py in a lane's environment: the lanes before this one left records
+RECORD_DIRS = ("series", "charts", "grades")  # under the gym: what a counted run publishes
+
+
+def tree_changes(root, skip=()):
+    """The lines of `git status --porcelain` (untracked files too), or None outside a git checkout. Paths under
+    `skip` (relative to root) are left out."""
+    args = ["status", "--porcelain", "--untracked-files=all"]
+    if skip:
+        args += ["--", "."] + [":(exclude,top)%s" % s for s in skip]
+    out = _git(root, *args)
     return None if out is None else [line for line in out.splitlines() if line.strip()]
+
+
+def sweep_records(gym, root, env=None):
+    """The record folders to leave out of the clean checks: none for a run started by hand; under a sweep
+    (FOUNDRY_SWEEP is set) the gym's series/, charts/ and grades/, as paths under the checkout."""
+    if not (os.environ if env is None else env).get(SWEEP_ENV):
+        return ()
+    paths = []
+    for d in RECORD_DIRS:
+        try:
+            rel = os.path.relpath(os.path.join(os.path.realpath(gym), d), os.path.realpath(root)).replace("\\", "/")
+        except ValueError:  # another drive: not under this checkout
+            continue
+        if not rel.startswith(".."):
+            paths.append(rel)
+    return tuple(paths)
 
 
 def file_shas(path):
@@ -226,7 +269,7 @@ def word_of(result):
     return word
 
 
-def start_run(lane, mod, mode, root, out):
+def start_run(lane, mod, mode, root, out, skip=()):
     run_id = new_run_id()
     run_dir = os.path.join(out, lane, run_id)
     os.makedirs(run_dir)
@@ -241,7 +284,9 @@ def start_run(lane, mod, mode, root, out):
         manifest["head_moved"] = "from %s to %s" % ((commit or "nothing")[:12], (commit_after or "nothing git can name")[:12])
     elif reflog_after != reflog:
         manifest["head_moved"] = "it names the same commit, but its reflog changed: a commit, a reset or a checkout was made in between"
-    changes = tree_changes(root)
+    changes = tree_changes(root, skip)
+    if skip:
+        manifest["records_left_out"] = list(skip)  # under a sweep: the earlier lanes' uncommitted records
     manifest["tree_clean_after"] = None if changes is None else not changes
     if changes:
         manifest["tree_changes_after"] = changes[:50]
@@ -284,26 +329,40 @@ def publish(lane, mod, result, run_id, run_dir, manifest, prereg, gym, root):
              "headline": result.get("headline"), "commit": manifest.get("commit"), "run_dir": shown}
     if result.get("lane_verdict"):  # the runner made this run VOID (void_if_unsound); what the lane said is kept
         point["lane_verdict"] = result["lane_verdict"]
-    series.append(point)
+    # The grade's text first: a lane's honest_grade that fails must fail before the point is in the series.
     grade_path = os.path.join(gym, "grades", "%s-%s.md" % (lane, run_id))
-    os.makedirs(os.path.dirname(grade_path), exist_ok=True)
     text = mod.honest_grade(result, run_dir) if hasattr(mod, "honest_grade") else "\n".join([
         "# %s honest grade: %s" % (lane, run_id), "",
         "1. **Verdict: %s.** %s" % (result["verdict"], result.get("why", "")),
         "2. **Headline:** %s (n=%s)." % (result.get("headline"), result.get("n")),
         "3. **Evidence:** run `%s`; series `%s`." % (shown, os.path.relpath(spath, root).replace("\\", "/")), ""])
+    if not isinstance(text, str):
+        raise TypeError("the lane's honest_grade returned %s, not text" % type(text).__name__)
+    os.makedirs(os.path.dirname(grade_path), exist_ok=True)
     with open(grade_path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text if text.endswith("\n") else text + "\n")
-    pts = series.points
-    heads = [p.get("headline") if isinstance(p.get("headline"), (int, float)) else None for p in pts]
-    if any(h is not None for h in heads):
-        gym_kit.write_chart(
-            os.path.join(gym, "charts", lane + ".html"), "%s: %s" % (lane, getattr(mod, "TITLE", "")),
-            [str(p.get("run_id", ""))[4:13] for p in pts], [{"label": "headline", "data": heads}],
-            before=result.get("bar") if isinstance(result.get("bar"), (int, float)) else None,
-            kpis={"Verdict": (result["verdict"], run_id), "n": result.get("n"), "Counted runs": len(pts)},
-            notes=["Each point is one counted run. The dashed line is the pre-registered bar."],
-            subtitle="Prereg %s, grader %s" % (meta["prereg"], meta["grader"]))
+    try:
+        series.append(point)  # the point is the verdict's record: nothing that can fail for the lane's sake comes after
+    except BaseException:
+        try:
+            os.remove(grade_path)  # no point, so no grade for it
+        except OSError:
+            pass
+        raise
+    try:
+        pts = series.points
+        heads = [p.get("headline") if isinstance(p.get("headline"), (int, float)) else None for p in pts]
+        if any(h is not None for h in heads):
+            gym_kit.write_chart(
+                os.path.join(gym, "charts", lane + ".html"), "%s: %s" % (lane, getattr(mod, "TITLE", "")),
+                [str(p.get("run_id", ""))[4:13] for p in pts], [{"label": "headline", "data": heads}],
+                before=result.get("bar") if isinstance(result.get("bar"), (int, float)) else None,
+                kpis={"Verdict": (result["verdict"], run_id), "n": result.get("n"), "Counted runs": len(pts)},
+                notes=["Each point is one counted run. The dashed line is the pre-registered bar."],
+                subtitle="Prereg %s, grader %s" % (meta["prereg"], meta["grader"]))
+    except Exception as e:  # noqa: BLE001 - the point is published; a chart is a drawing of the series, not a record of the verdict
+        print("the chart was not drawn (%s: %s); the point and the grade are published and the verdict stands"
+              % (type(e).__name__, e), file=sys.stderr)
     return spath, grade_path
 
 
@@ -313,13 +372,14 @@ def counted(lane, gym=HERE, root=None, out=None, lanes=None):
     why, prereg = prereg_refusal(lane, gym, root)
     if why:
         raise Refused(why)
-    changes = tree_changes(root)
+    skip = sweep_records(gym, root)
+    changes = tree_changes(root, skip)
     if changes is None:
         raise Refused("a counted run needs a git checkout (%s is not one): the run names the commit it sampled" % root)
     if changes:
         raise Refused("the tree is not clean (%s%s): commit or remove every change, tracked or not, then run again"
                       % ("; ".join(c.strip() for c in changes[:5]), "; ..." if len(changes) > 5 else ""))
-    run_id, run_dir, manifest = start_run(lane, mod, "counted", root, out or out_base(root))
+    run_id, run_dir, manifest = start_run(lane, mod, "counted", root, out or out_base(root), skip)
     result = mod.grade(run_dir)
     word_of(result)  # a lane with no verdict word is refused before anything else is decided
     result = void_if_unsound(result, manifest)
@@ -328,7 +388,8 @@ def counted(lane, gym=HERE, root=None, out=None, lanes=None):
     spath, grade_path = publish(lane, mod, result, run_id, run_dir, manifest, prereg, gym, root)
     print("%s %s: %s (n=%s) %s" % (lane, run_id, word, result.get("n"), result.get("why")))
     print("series: %s\nhonest grade: %s" % (spath, grade_path))
-    print("commit the records (series, grades, charts) before the next counted run")
+    print("commit the records (series, grades, charts) before the next counted run"
+          + (" (a sweep's: when the sweep ends)" if skip else ""))
     return 0 if word == "PASS" else 1
 
 
@@ -466,6 +527,31 @@ def _selftest():
                "a collect that commits and resets back: the same commit, another reflog, the run is unsound")
             ok(m3["tree_clean_after"] is True and "head_moved" not in m3 and unsound(m3) is None,
                "a collect that leaves git alone: clean, HEAD where it was, sound")
+            # under a sweep the earlier lanes' records are in the tree, uncommitted: left out of the clean checks,
+            # and nothing else is
+            name = "g" + "ym"  # not written as a path: the scaffold rewrites the gym folder's path in this file
+            rgym = os.path.join(repo, name)
+            os.makedirs(os.path.join(rgym, "series"))
+            os.makedirs(os.path.join(rgym, "grades"))
+            for rel in ("series/G0.json", "grades/G0-x.md"):
+                with open(os.path.join(rgym, rel), "w", encoding="utf-8") as fh:
+                    fh.write("{}\n")
+            skip = sweep_records(rgym, repo, {SWEEP_ENV: "out/sweeps/s1"})
+            ok(sweep_records(rgym, repo, {}) == () and skip == tuple(name + "/" + d for d in RECORD_DIRS),
+               "the record folders are left out only under a sweep (FOUNDRY_SWEEP): series, charts, grades under the gym")
+            ok(len(tree_changes(repo)) == 2 and tree_changes(repo, skip) == [],
+               "by hand, another run's uncommitted records are a change; under a sweep they are not")
+            with open(os.path.join(repo, "stray.txt"), "w", encoding="utf-8") as fh:
+                fh.write("x\n")
+            with open(os.path.join(rgym, "notes.md"), "w", encoding="utf-8") as fh:
+                fh.write("x\n")
+            left = sorted(line.split()[-1] for line in tree_changes(repo, skip))
+            ok(left == [name + "/notes.md", "stray.txt"], "under a sweep every other change still counts, in the gym too")
+            m4 = quiet(start_run, "ZZ", Stub, "counted", repo, run_out, skip)[2]
+            ok(m4["tree_clean_after"] is False and m4.get("records_left_out") == list(skip) and "stray.txt" in unsound(m4),
+               "the check after the collect leaves the same folders out, and says so in the manifest")
+            os.remove(os.path.join(repo, "stray.txt"))
+            shutil.rmtree(rgym)
             # a collect that leaves GIT_DIR set in this process does not blind the checks after it
             had = {k: os.environ.get(k) for k in GIT_REDIRECTS}
 
@@ -546,6 +632,40 @@ def _selftest():
            and p["verdict"] == "FAIL" and p["n"] == 3 and isinstance(p["ts"], float),
            "publish: the series holds meta and one point with run_id, verdict, n and an epoch ts")
         ok(os.path.isfile(gpath) and os.path.isfile(os.path.join(gym, "charts", "ZZ.html")), "publish: the grade and the chart are written")
+
+        # a lane whose honest_grade fails: no point, no grade file (the runner then exits 3, no verdict)
+        def raising(result, run_dir):
+            raise RuntimeError("the lane's grade text failed")
+
+        Bad = type("Bad", (Stub,), {"honest_grade": staticmethod(raising)})
+        try:
+            publish("ZZ", Bad, result, "20300101-000009-abcd", run_dir, {}, {"prereg_id": "ZZ-v1"}, gym, tmp)
+            failed = False
+        except RuntimeError:
+            failed = True
+        with open(spath, encoding="utf-8") as fh:
+            after = json.load(fh)["points"]
+        ok(failed and len(after) == 1 and not os.path.exists(os.path.join(gym, "grades", "ZZ-20300101-000009-abcd.md")),
+           "publish: a grade text that fails leaves no point in the series and no grade file")
+        # a chart that cannot be drawn after the point is published: the point and the grade stand
+        real_chart = gym_kit.write_chart
+
+        def no_chart(*a, **kw):
+            raise OSError("no chart today")
+
+        gym_kit.write_chart = no_chart
+        try:
+            drawn = quiet(publish, "ZZ", Stub, result, "20300101-000010-abcd", run_dir, {}, {"prereg_id": "ZZ-v1"}, gym, tmp)
+        finally:
+            gym_kit.write_chart = real_chart
+        with open(spath, encoding="utf-8") as fh:
+            after = json.load(fh)["points"]
+        ok(isinstance(drawn, tuple) and len(after) == 2 and os.path.isfile(drawn[1]),
+           "publish: a chart that cannot be drawn does not undo the point or the grade")
+        os.remove(drawn[1])
+        write_json(spath, {"meta": doc["meta"], "points": [p]})
+        ok(sys.dont_write_bytecode and os.environ.get("PYTHONDONTWRITEBYTECODE"),
+           "the runner writes no bytecode, and tells the commands it starts not to")
         write_json(spath, {"meta": {"lane": "ZZ", "grader": "older", "prereg": ""}, "points": []})
         publish("ZZ", Stub, result, "20300101-000001-abcd", run_dir, {}, {"prereg_id": "ZZ-v1"}, gym, tmp)
         try:

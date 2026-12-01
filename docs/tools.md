@@ -243,11 +243,13 @@ The command of one lane is `measure.counted` in the profile, with `<lane>` repla
 
 **The freeze.** With or without a shared resource, the sweep turns the office's freeze on for its whole run and off at its end, because between two lanes its queue id neither holds nor waits. Its `freeze.json` carries one extra key, `sweep` (the sweep's folder). At the end it removes the file only while it is still its own. A freeze this id set by hand (`office.py freeze on`) is kept: the sweep runs under it and leaves it on. A freeze a sweep under this id wrote and left on is taken over, unless that sweep's `alive` file is still fresh: then that sweep is running and this one is refused (exit 3). It does not start while someone else's freeze is on, or the file cannot be read (exit 3). Before every lane the freeze is read again: when the one the sweep runs under was lifted or replaced, the sweep stops there (exit 3) and says which.
 
-**One sweep at a time.** A running sweep keeps `sweep.lock` in the office and removes it at its end. A sweep does not start (exit 3) while the sweep the lock names still touches its `alive` file, whatever freeze is on and whoever set it. A lock whose `alive` went stale is a killed sweep's, and is written over.
+**One sweep at a time.** A running sweep keeps `sweep.lock` in the office and removes it at its end. The start checks are made holding `sweep.claim` in the office (created only if it is not there; one left by a killed start is taken over after 5 minutes), so of two sweeps started in the same moment the second is refused (exit 3). A sweep does not start (exit 3) while the sweep the lock names still touches its `alive` file, whatever freeze is on and whoever set it. A lock whose `alive` went stale is a killed sweep's, and is written over.
 
 **The tree.** Before the first lane the main checkout must be clean. Before each later lane, and again after every lane, it must still be at the commit the sweep started at, and clean apart from the run's own records (`measure.records`). Anything else stops the sweep at once (exit 4); a lane during which the tree changed carries the note `tree changed during this lane: ...` on its `runs.tsv` row. HEAD's reflog is compared as well, so a commit that was made and reset away again during a lane is a change too.
 
-**A lane's exit code.** A lane that exits non-zero does not stop the sweep: its exit code is recorded and the grader reads the run. The exit codes listed in `measure.no_verdict_exits` (default `[2, 3]`, the scaffolded runner's "refused" and "the runner failed") mean the command ran and gave no verdict. Such a lane carries `no verdict (exit <n>)` on its `runs.tsv` row, `status` lists it under its own heading, the last summary line counts the two kinds apart, and the sweep itself exits 1.
+**A lane's exit code.** A lane that exits non-zero does not stop the sweep: its exit code is recorded and the grader reads the run. The exit codes listed in `measure.no_verdict_exits` (default `[2, 3]`, the scaffolded runner's "refused" and "the runner failed") mean the command ran and gave no verdict. Such a lane carries `no verdict (exit <n>)` on its `runs.tsv` row, `status` lists it under its own heading, the last summary line counts the two kinds apart, and the sweep itself exits 1. Whatever that key lists, an exit code of 126 or more, or below 0, is never a verdict: those are the shell's own (126 the command cannot be run, 127 it was not found, 128 + n it was ended by signal n) or a kill. The row then reads `no verdict (exit <n>: <what the code means>)`.
+
+**What a lane's command is told.** `FOUNDRY_SWEEP` in its environment is the sweep's folder. The sweep commits nothing between lanes, so a runner that refuses a tree that is not clean leaves the run's records out of that check when the variable is set; the scaffolded runner does.
 
 **A lane the queue never ran.** A lane counts as run only when its log holds both of `rq.py`'s lines with the lane's own token: `rq: started [<token>]` and `rq: finished exit <n> [<token>]`. Without both (the queue refused, waited too long, stopped at the prepare line, could not start the shell, failed itself, ended the command at its limit, or was stopped) the row carries `not run (the queue: exit <n>): ...` with `rq.py`'s last line, and the sweep stops (exit 6).
 
@@ -258,7 +260,7 @@ The command of one lane is `measure.counted` in the profile, with `<lane>` repla
 | Code | Meaning |
 |---|---|
 | 0 | Every lane was run and gave a verdict, whatever the word (or `--check-only` passed, or `sweep-STOP` paused it) |
-| 1 | Every lane was run, and at least one gave no verdict (its exit code is in `measure.no_verdict_exits`) |
+| 1 | Every lane was run, and at least one gave no verdict (its exit code is in `measure.no_verdict_exits`, or is 126 or more, or below 0) |
 | 2 | Usage, or a refusal before anything was written (no `measure.counted`, no lanes, a bad `--out`, an unknown `--queued-at`) |
 | 3 | A freeze stands in the way: someone else's is on or `freeze.json` cannot be read, another sweep is still running, or the freeze this sweep ran under was lifted or replaced before a lane |
 | 4 | The main checkout is not clean, its HEAD moved (or moved and came back), or it changed during a lane |
@@ -270,7 +272,7 @@ A sweep that stops early (3, 4, 6) exits with that code even when a lane before 
 
 **Reads.** `measure.counted`, `measure.records`, `measure.sweep_skip`, `measure.no_verdict_exits`, `resource.name`, `paths.gym`, `paths.office`, `main_branch`; git.
 
-**Writes.** Under `--out`: `source.txt`, `started.tsv`, `runs.tsv` (with a note when the queue did not run the lane, the lane gave no verdict, or the tree changed during it), `<lane>.log`, `alive`. In the office: `freeze.json` and `sweep.lock`, for the length of the run. It commits nothing. Its last lines tell whoever queued it to commit the run's records.
+**Writes.** Under `--out`: `source.txt`, `started.tsv`, `runs.tsv` (with a note when the queue did not run the lane, the lane gave no verdict, or the tree changed during it), `<lane>.log`, `alive`. In the office: `sweep.claim` (while it starts), `freeze.json` and `sweep.lock`, for the length of the run. It commits nothing. Its last lines tell whoever queued it to commit the run's records.
 
 ---
 
@@ -496,7 +498,7 @@ A range is anything `git diff --name-only` takes (`a..b`, `a...b`), or one commi
 
 **Exit codes.** 0 (with no output when no lane is touched); 2 on a usage or git error. A project with no gym folder or no table selects no lane (one line on stderr, exit 0).
 
-**Reads.** `lane-inputs.toml` in the gym folder; the gym's `run.py` as text, for the lane names; `measure.not_built`, `measure.unit_manifests`; git. It never imports anything under the gym folder. **Writes** nothing.
+**Reads.** `lane-inputs.toml` in the gym folder; the gym's `run.py`, parsed and never run, for the lane names; `measure.not_built`, `measure.unit_manifests`; git. It never imports anything under the gym folder. **Writes** nothing.
 
 ---
 
@@ -555,6 +557,7 @@ It runs every tool's `selftest`, the two hooks' selftests, and every file under 
 | `tests/board_edits_test.py` | The board's edit commands, the freeze marker, the stage-exit reader and the starter roadmap |
 | `tests/board_guard_test.py` | The board's counted-run guard: held edits and their replay |
 | `tests/board_ends_test.py` | An end the user set for a manager's slot (`ends` in `rota.days`) |
+| `tests/sweep_gym_test.py` | The sweep and the starter gym together: two lanes through the real runner, a command that is not found, a killed one |
 | `tests/sweep_test.py` | The sweep: its selftest, then a scratch shared resource, the freeze, a stop |
 | `tests/gym_init_test.py` | `gym_init.py` and the gym it starts: the selftest, a dev run and counted runs through its `run.py` |
 | `tests/test_flow_graph.py`, `tests/test_plan_flow.py` | The road graph asset and the plan charts, and the structure of the built pages |

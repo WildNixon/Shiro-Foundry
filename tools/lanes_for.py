@@ -43,9 +43,10 @@ its [dependencies] and [build-dependencies] name (an optional one is followed un
 default-features = false).
 
 It is the manager's tool for the merge gate and a short sweep, not a grader's: this script reads the gym's run.py
-as text for the lane names and never imports anything under the gym folder. Standard library only.
+for the lane names (parsed, never run) and never imports anything under the gym folder. Standard library only.
 """
 
+import ast
 import fnmatch
 import os
 import re
@@ -61,20 +62,42 @@ P = fp.load(__file__)
 ROOT = P.root
 GYM = P.local("gym")
 TABLE_NAME = "lane-inputs.toml"
+GIT_TIMEOUT = 120  # seconds one git call may take
 DEP_TABLES = ("dependencies", "build-dependencies")
 NOT_BUILT = ["tests/", "benches/", "examples/", "*.md"]  # inside a unit; measure.not_built overrides
 
 
+def lanes_in(text):
+    """The lane names of a run.py's top-level `LANES = {...}`, in their order, or None when it has none. The file is
+    parsed, never run: a lane in a comment is no lane, either kind of quote names one, and a brace inside a value
+    ends nothing. A file Python cannot parse is read as text instead, with its comments taken out."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        tree = None
+    if tree is not None:
+        found = None
+        for node in tree.body:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+            if any(isinstance(t, ast.Name) and t.id == "LANES" for t in targets) and isinstance(node.value, ast.Dict):
+                found = [k.value for k in node.value.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+        return found
+    m = re.search(r"^LANES\s*=\s*\{(.*?)\}", text, re.S | re.M)
+    if not m:
+        return None
+    code = "\n".join(line.split("#", 1)[0] for line in m.group(1).split("\n"))
+    return re.findall(r"""["']([A-Za-z0-9][A-Za-z0-9_.-]*)["']\s*:""", code)
+
+
 def lane_names(gym=None):
-    """The lane names in run.py's LANES, read as text, in their order; none when the gym has no run.py yet."""
+    """The lane names in run.py's LANES, in their order; none when the gym has no run.py yet."""
     run_py = (gym or GYM) / "run.py"
     if not run_py.is_file():
         return []
-    text = run_py.read_text(encoding="utf-8")
-    m = re.search(r"^LANES\s*=\s*\{(.*?)\}", text, re.S | re.M)
-    if not m:
+    names = lanes_in(run_py.read_text(encoding="utf-8"))
+    if names is None:
         raise SystemExit("lanes_for: cannot find LANES in %s" % run_py)
-    return re.findall(r'"([A-Za-z0-9]+)"\s*:', m.group(1))
+    return names
 
 
 def units_of(root, table, manifests=()):
@@ -211,17 +234,19 @@ def match(files, rules, units=None, patterns=None):
 def changed_files(rng, root=None, env=None):
     # --no-renames: with rename detection (diff.renames in a user's config) a moved file shows only its new path,
     # so a file moved out of a watched folder would select no lane
-    if ".." in rng:
-        args = ["git", "diff", "--name-only", "--no-renames", rng]
-    else:
-        args = ["git", "diff", "--name-only", "--no-renames", rng + "^1", rng]
+    # -z: each path as it is, ended by NUL. Without it git prints a path with a non-ASCII letter, a quote or a
+    # control character in quotes with escapes ("src/caf\303\251.txt"), which matches no rule.
+    args = ["git", "-c", "core.quotepath=off", "diff", "-z", "--name-only", "--no-renames"]
+    args += [rng] if ".." in rng else [rng + "^1", rng]
     try:
-        p = subprocess.run(args, cwd=root or ROOT, capture_output=True, text=True, env=env)
+        p = subprocess.run(args, cwd=root or ROOT, capture_output=True, env=env, timeout=GIT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise SystemExit("lanes_for: %s gave no answer in %d s" % (" ".join(args), GIT_TIMEOUT))
     except OSError as e:
         raise SystemExit("lanes_for: cannot run git: %s" % e)
     if p.returncode != 0:
-        raise SystemExit("lanes_for: %s failed: %s" % (" ".join(args), p.stderr.strip()))
-    return [l.strip() for l in p.stdout.splitlines() if l.strip()]
+        raise SystemExit("lanes_for: %s failed: %s" % (" ".join(args), p.stderr.decode("utf-8", "replace").strip()))
+    return [f for f in p.stdout.decode("utf-8", "replace").split("\0") if f]
 
 
 def order(lanes, gym=None):
@@ -425,6 +450,12 @@ def selftest():
         expect("check passes on the scratch table and lists the units no lane reads",
                not cf and "lanes in run.py: 4; in the table: 4" in buf.getvalue()
                and "units no lane reads: spare" in buf.getvalue(), (cf, buf.getvalue()))
+        expect("a lane in a comment is no lane; either quote names one; a brace in a value ends nothing",
+               lanes_in('LANES = {\n    "G1": "a}b",  # "G9": "retired",\n    # "G8": "gone",\n    \'G2\': "x",\n}\n') == ["G1", "G2"]
+               and lanes_in("x = 1\n") is None and lanes_in("LANES = {}\n") == [],
+               lanes_in('LANES = {\n    "G1": "a}b",  # "G9": "retired",\n    # "G8": "gone",\n    \'G2\': "x",\n}\n'))
+        expect("a run.py Python cannot parse is read as text, comments left out",
+               lanes_in('def broken(:\nLANES = {\n    "G1": 1,  # "G9": 2\n    \'G2\': 2,\n}\n') == ["G1", "G2"])
         (gym / "run.py").write_text('LANES = {"G1": 1, "G2": 2, "G10": 3, "G4": 5}\n', encoding="utf-8")
         cf = check_table(root, gym, man, out=io.StringIO())
         expect("check fails for a lane in run.py with no entry, and for an entry that is not a lane",
@@ -470,6 +501,13 @@ def selftest():
             moved = changed_files("HEAD", root, genv)
             expect("a moved file shows both its old and its new path, so the lane it left is selected",
                    sorted(moved) == ["src/app/main.py", "src/paint/main.py"] and "G1" in sel(*moved), moved)
+            (root / "src/app").mkdir(parents=True, exist_ok=True)
+            (root / "src/app/caf\u00e9 menu.txt").write_text("1\n", encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-q", "-m", "a name git would quote")
+            odd = changed_files("HEAD", root, genv)
+            expect("a path with a non-ASCII letter comes as it is, and selects its lane",
+                   odd == ["src/app/caf\u00e9 menu.txt"] and "G1" in sel(*odd), odd)
             try:
                 changed_files("no-such-rev", root, genv)
                 expect("a bad range is a clear error", False, "no SystemExit")
