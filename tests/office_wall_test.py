@@ -242,6 +242,144 @@ def main():
     check("path_fold folds case only where the checkout's file system does",
           (fold("Gym/Prereg/X") == fold("gym/prereg/x")) == insensitive and fold("a/b") == "a/b", fold("Gym/Prereg/X"))
     git("reset", "-q", "--hard")
+    git("switch", "-q", "-f", "main")
+
+    # --- honest mistakes that used to end in READY ---
+    def said(lines, *words):
+        return [x for x in lines if all(w in x for w in words)]
+
+    src_only = {"id": "EMP-11", "role": "BUILDER", "files": "src/"}
+
+    # --commits naming some of the branch's commits: the others' files are the branch's too
+    branch("subset")
+    put("docs/sneak.md", "x\n")
+    commit("a file outside the badge")
+    put("src/ok.txt", "x\n")
+    named_commit = commit("a file inside the badge")
+    bad, _, facts = officemod.handin_checks(src_only, repo, "main", [named_commit], c)
+    check("--commits naming one commit: a file another commit of the branch changed outside the badge is sent back",
+          said(bad, "docs/sneak.md", "in no commit checked here") and facts.get("files") == ["src/ok.txt"], str(bad))
+    bad, _, _ = officemod.handin_checks(src_only, repo, "main", [], c)
+    check("... and with every commit looked at it is the plain outside-the-badge problem, said once",
+          len(said(bad, "docs/sneak.md")) == 1 and said(bad, "outside the files your badge owns"), str(bad))
+
+    # a git that fails is not a clean answer
+    real_git = officemod.git
+
+    def failing(word, rc):
+        def fake(args, cwd=None, timeout=60):
+            return (rc, "") if args[:1] == [word] else real_git(args, cwd, timeout)
+        return fake
+
+    officemod.git = failing("status", 128)
+    try:
+        bad, _, _ = officemod.handin_checks(src_only, repo, "main", [named_commit], c)
+    finally:
+        officemod.git = real_git
+    check("a `git status` that fails is a PROBLEM that names what was not checked, never a clean tree",
+          said(bad, "could not check whether the tree is clean", "exited 128"), str(bad))
+    officemod.git = failing("rev-list", None)
+    try:
+        bad, _, _ = officemod.handin_checks(src_only, repo, "main", [], c)
+    finally:
+        officemod.git = real_git
+    check("a git that gives no answer in time is a PROBLEM too (which commits are yours)",
+          said(bad, "could not check which commits are yours", "no answer in time"), str(bad))
+
+    # a badge with free text beside its paths: an outside file is still a PROBLEM
+    bad, warn, _ = officemod.handin_checks({"id": "EMP-12", "role": "BUILDER", "files": "src/, the report"}, repo, "main", [], c)
+    check("a badge that lists free text beside its paths still has an outside file sent back, and is told what cannot be checked",
+          said(bad, "docs/sneak.md", "outside the files your badge owns", "'the report'") and not said(warn, "docs/sneak.md"),
+          f"{bad} {warn}")
+    check("a --files entry of paths with spaces between them is found; free text and one path are not",
+          officemod.spaced_paths("src/a.txt src/b.txt, docs/") == ["src/a.txt src/b.txt"]
+          and officemod.spaced_paths("the review file only, src/a.txt, docs/x.md (new file)") == [], "")
+    try:
+        officemod.refuse_bad_files("src/a.txt src/b.txt", False)
+        refused = ""
+    except officemod.FilesRefused as e:
+        refused = str(e)
+    check("hire and amend refuse such an entry and say to use commas; --force-files lets it stand",
+          "separate them with commas" in refused and officemod.refuse_bad_files("src/a.txt src/b.txt", True), refused)
+    note = officemod.unchecked_note("the review file only") or ""
+    check("hire says when a badge has no file list that can be checked, and nothing for a list of paths",
+          "no checkable file list at all" in note and officemod.unchecked_note("src/, docs/x.md") is None
+          and "'the report'" in (officemod.unchecked_note("src/, the report") or ""), note)
+
+    # a builder on the main branch with nothing to hand in; a report-only badge there is as before
+    git("switch", "-q", "-f", "main")
+    bad, warn, _ = officemod.handin_checks(src_only, repo, "main", [], c)
+    check("a builder's handin run in the main checkout on main, with no commits named, is NOT READY",
+          said(bad, "this is the main checkout on main"), f"{bad} {warn}")
+    bad, warn, _ = officemod.handin_checks(scout, repo, "main", [], c)
+    check("a report-only badge there is told as before, not sent back", not said(bad, "main checkout on main") and said(warn, "no commit of yours"),
+          f"{bad} {warn}")
+
+    # the walls written as globs
+    git("switch", "-q", "-f", "work")
+    (repo / ".foundry" / "foundry.toml").write_text(
+        'project = "Wall"\n[measure]\ngrader_owned = ["gym/prereg/**", "gym/lanes/*.py"]\nrecords = ["gym/series/*.json"]\n', encoding="utf-8")
+    officemod._PROFILES.clear()
+    put("gym/series/G1.json", '{"points": [1]}\n')
+    commit("the profile's walls as globs; a record changed")
+    bad, _, _ = officemod.handin_checks(builder, repo, "main", [], c)
+    check("measure.grader_owned and measure.records written as globs still wall the files",
+          any("gym/prereg/G1.json" in b for b in wall(bad)) and any("gym/series/G1.json" in b for b in records(bad)), str(bad))
+    git("switch", "-q", "-f", "main")
+    officemod._PROFILES.clear()
+
+    # a worktree whose profile is behind the main checkout's: both lists wall
+    put(".foundry/foundry.toml", 'project = "Wall"\n[measure]\ngrader_owned = ["extra", "gym/prereg"]\n')
+    commit("main: the founder walls extra/")
+    wt = tmp / "wt"
+    r = git("worktree", "add", "-q", "-b", "behind-profile", str(wt), first)
+    assert r.returncode == 0, r.stdout + r.stderr
+    (wt / "extra").mkdir()
+    (wt / "extra" / "x.txt").write_text("x\n", encoding="utf-8", newline="\n")
+    for args in (("add", "-A"), ("commit", "-q", "-m", "extra, from a branch cut before the wall")):
+        r = subprocess.run(["git", "-C", str(wt), *args], env=env, capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+    os.environ["FOUNDRY_ROOT"] = str(wt)
+    officemod._PROFILES.clear()
+    try:
+        own = officemod.prof().get("measure.grader_owned")
+        bad, warn, _ = officemod.handin_checks({"id": "EMP-13", "role": "BUILDER", "files": "extra/"}, wt, "main", [], c)
+    finally:
+        os.environ["FOUNDRY_ROOT"] = str(repo)
+        officemod._PROFILES.clear()
+    check("a worktree whose own profile lacks a wall the main checkout's has is still walled by it, and told the two differ",
+          "extra" not in own and any("extra/x.txt" in b for b in wall(bad)) and said(warn, "differ in measure.grader_owned"),
+          f"{own} {bad} {warn}")
+    git("worktree", "remove", "--force", str(wt))
+
+    # the project's check command at its time limit: everything it started is ended with it
+    pidfile = tmp / "child.pid"
+    child = f"import os, time; open({str(pidfile)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+    script = tmp / "slow_check.py"
+    script.write_text(f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}])\ntime.sleep(60)\n",
+                      encoding="utf-8")
+    import time as _time
+    t0 = _time.time()
+    try:
+        officemod.run_tree(f'"{sys.executable}" "{script}"', tmp, 3)
+        ended = "it returned"
+    except subprocess.TimeoutExpired:
+        ended = "timeout"
+    took = _time.time() - t0
+    _time.sleep(1.0)
+    pid = pidfile.read_text(encoding="utf-8").strip() if pidfile.is_file() else ""
+    def gone(pid):
+        """Ended: no such process, or one that was killed and waits for its parent to collect it (Linux: state Z)."""
+        if officemod.fp.pid_alive(pid) is not True:
+            return True
+        try:
+            return (Path("/proc") / pid / "stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+        except (OSError, IndexError):
+            return False
+
+    check("a check command that outlives its limit is ended with the process it started, and the wait ends too",
+          ended == "timeout" and took < 30 and pid and gone(pid), f"{ended} {took:.1f}s pid={pid}")
+
     check("the test wrote no identity into the repo's git config",
           git("config", "--local", "--get", "user.name").stdout.strip() == "" and first != "", "user.name is set")
 

@@ -12,6 +12,17 @@ Plan 1 of [the review's action plans](docs/ACTION-PLAN.md): the gym and the swee
 - Lane names are parsed from `run.py`, not matched as text: a lane commented out of `LANES` is no lane, either kind of quote names one. `gym_init.py check` uses the same reader.
 - `gym_init.py check` adds a note where the starter runner's counted run is stricter than the check: a prereg found under another name, or a pin that is not `contract.sha256`.
 - `sweep.py` makes its start checks holding `sweep.claim` in the office, so two sweeps started in the same moment cannot both start.
+Plan 3: the hand-in check's walls. Each of these ended in READY before.
+
+- `handin --commits` naming some of a branch's commits: a file another commit changed outside the badge is now a PROBLEM. The manager merges the branch, not a list of commits.
+- A git command the check needs that fails or gives no answer in time is a PROBLEM naming what was not checked. Before, a failed `git status` read as a clean tree.
+- `measure.grader_owned` and `measure.records` take a file, a folder or a glob, as the profile's other path lists do. Before, `gym/prereg/**` matched nothing and the wall was off in silence.
+- A badge that lists free text beside its paths has an outside file sent back as a PROBLEM, not a warning. `hire` and `amend` print the entries that cannot be checked, and refuse an entry that reads as several paths with spaces between them.
+- The walls' lists are read from the main checkout's profile as well as the worktree's, and both count.
+- A builder's `handin` in the main checkout on the main branch with no commits named is NOT READY, so it no longer writes a READY over the worktree's own hand-in.
+- The project's hand-in check command is ended with everything it started at its time limit.
+- `tests/office_wall_test.py` has a case for each.
+
 Plan 2: one lock for every shared file.
 
 - `foundry_profile.py` has the one lock (`file_lock`) and the one whole-file write (`atomic_write`) every tool now uses. A lock file names its process and host. One whose process is gone is taken over at once; one whose process still runs is never taken from it. Before, the office's lock was taken from a live holder after 30 seconds by the file's age alone: two hires then got the same badge id and one roster line was lost.

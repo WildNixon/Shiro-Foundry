@@ -1252,12 +1252,45 @@ class FilesRefused(Refused):
     code = 2
 
 
+def spaced_paths(files):
+    """The entries of a --files text that read as several paths with spaces between them ("src/a.py src/b.py"):
+    the list is separated by commas, and such an entry is free text to the hand-in check, which then checks no
+    file against it."""
+    out = []
+    text = re.sub(r"\s\([^)]*\)", "", files or "")
+    for raw in [p.strip() for p in re.split(r"[,;](?![^{]*\})", text) if p.strip()]:
+        words = raw.strip("`'\"").split()
+        if len(words) > 1 and all(re.search(r"[/*]|\.\w+$", w) for w in words):
+            out.append(raw)
+    return out
+
+
+def unchecked_files(files, base=None):
+    """The entries of a --files text the hand-in check cannot check a file against (owned_patterns' second list)."""
+    return owned_patterns(files, Path(base) if base else main_checkout())[1]
+
+
 def refuse_bad_files(files, force):
-    """hire and amend refuse a pattern whose folder is missing, unless --force-files (a folder the job creates)."""
+    """hire and amend refuse a pattern whose folder is missing, and an entry that reads as several paths separated
+    by spaces, unless --force-files (a folder the job creates; a file name that holds a space)."""
     bad = files_warnings(files)
+    bad += [f"--files entry {e!r} reads as several paths with spaces between them: separate them with commas "
+            f"({', '.join(e.split())}), or the hand-in check can check no file against it" for e in spaced_paths(files)]
     if bad and not force:
-        raise FilesRefused("; ".join(bad) + ". Fix the path, or pass --force-files if the job creates that folder")
+        raise FilesRefused("; ".join(bad) + ". Fix the list, or pass --force-files if it is meant (a folder the job "
+                           "creates, a name that holds a space)")
     return bad
+
+
+def unchecked_note(files):
+    """One line for hire and amend when a --files list holds entries handin cannot check, or None."""
+    loose = unchecked_files(files)
+    if not loose:
+        return None
+    pats = owned_patterns(files, main_checkout())[0]
+    return (f"handin cannot check a file against {'; '.join(repr(x) for x in loose)} (free text, or a name that is "
+            "not a path here)" + ("" if pats else ": the badge has no checkable file list at all, so handin will check no "
+                                  "changed file against it") + ". Name paths or globs for every file the job may change")
 
 
 def next_id(roster, prefix):
@@ -1522,6 +1555,8 @@ def cmd_hire(a, d, now):
         print(f"  ADR {rec['adr']} reserved for {rec['id']} ({(d / ADR_COUNTER).as_posix()})")
     for w in forced:
         print(f"  ! --force-files: {w}")
+    if unchecked_note(a.files):
+        print(f"  ! files: {unchecked_note(a.files)}")
     for w in vendored_warnings(a.files):
         print(f"  ! vendored: {w}")
     for w in report_path_warnings(a.files, a.job, a.done_when):
@@ -1849,6 +1884,8 @@ def cmd_amend(a, d, now):
         print(f"  ! vendored: {w}")
     for w in forced:
         print(f"  ! --force-files: {w}")
+    if (a.add_files or a.set_files) and unchecked_note(rec.get("files", "")):
+        print(f"  ! files: {unchecked_note(rec.get('files', ''))}")
     if a.job or a.done_when or a.add_files or a.set_files:  # the amended brief against the amended files
         for w in report_path_warnings(rec.get("files", ""), rec.get("job", ""), rec.get("done_when", "")):
             print(f"  ! report path: {w}")
@@ -2056,8 +2093,7 @@ def project_handin_check(top, changed):
     except (TypeError, ValueError):
         limit = 900.0
     try:
-        r = subprocess.run(cmd, shell=True, cwd=str(top), capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=limit)
+        r = run_tree(cmd, top, limit)
     except subprocess.TimeoutExpired:
         return None, (f"the project's hand-in check (`{cmd}`) was not run to its end: no answer in {int(limit)} s. You "
                       f"changed {what}: run it yourself and give its result in the hand-in"), "not finished"
@@ -2070,6 +2106,32 @@ def project_handin_check(top, changed):
                 + (f": {tail}" if tail else "") + ". Fix what it names and run handin again; if the brief says the "
                 "manager runs it, say that in the hand-in instead"), None, f"exit {r.returncode}"
     return None, None, "passed"
+
+
+def run_tree(cmd, cwd, limit):
+    """Run a shell command line with a time limit that holds for everything it starts: at the limit the whole
+    process tree is ended (its process group; on Windows `taskkill /T`), not the shell alone, which would leave
+    its children running and, on Windows, the wait for their output open. Returns a CompletedProcess."""
+    more = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    proc = subprocess.Popen(cmd, shell=True, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                            encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, **more)
+    try:
+        out, err = proc.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+            else:
+                import signal
+                os.killpg(proc.pid, signal.SIGKILL)
+        except (OSError, subprocess.SubprocessError):
+            proc.kill()
+        try:
+            proc.communicate(timeout=10)
+        except (subprocess.TimeoutExpired, OSError, ValueError):
+            pass
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
 
 
 def prereg_pins(doc):
@@ -2221,6 +2283,21 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     if rc != 0:
         raise Refused(f"{repo} is not a git checkout; run handin from your own worktree")
     top = Path(top.strip())
+    unchecked = []
+
+    def need(args, what):
+        """git's answer, for a check that cannot be made without it. A git that fails or gives no answer in time
+        is a PROBLEM that names what was not checked: a check that did not run never reads as a clean one."""
+        rc, out = git(args, top)
+        if rc != 0:
+            line = (f"could not check {what}: `git {' '.join(args[:3])}` "
+                    + ("gave no answer in time or could not run" if rc is None else f"exited {rc}"))
+            if line not in unchecked:
+                unchecked.append(line)
+                bad.append(line + ". Nothing is taken as clean that was not looked at: find out why git fails here "
+                           "(`git status` in this worktree), then run handin again")
+            return ""
+        return out
     # the main checkout is the one whose git dir is the common dir; a linked worktree's is not
     _, gd = git(["rev-parse", "--path-format=absolute", "--git-dir"], top)
     _, cd = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], top)
@@ -2241,8 +2318,7 @@ def handin_checks(rec, repo, base, commits, c, report=None):
             else:
                 shas.append(full.strip())
     else:
-        _, out = git(["rev-list", "--reverse", f"{base}..HEAD"], top)
-        shas = out.split()
+        shas = need(["rev-list", "--reverse", f"{base}..HEAD"], "which commits are yours").split()
     facts["commits"] = [s[:8] for s in shas]
     if not shas and not bad:
         warn.append(f"no commit of yours on {branch.strip()} past {base}: a report-only job names its report file in the "
@@ -2253,7 +2329,7 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     # there shares, only paths this badge owns are this badge's to commit
     # every list of names is read with -z and split on NUL: git prints a name that holds a quote, a backslash or a
     # control character quoted otherwise, and a quoted name matches no wall
-    _, st = git(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"], top)
+    st = need(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"], "whether the tree is clean")
     rows = [(l[:2], l[3:]) for l in st.split("\0") if len(l) > 3]
     if report:
         try:
@@ -2278,8 +2354,8 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     def commit_files(sha_list):
         out_ = []
         for s in sha_list:
-            _, out = git(["show", "--no-renames", "--name-only", "-z", "--format=", s], top)
-            out_ += names(out)
+            out_ += names(need(["show", "--no-renames", "--name-only", "-z", "--format=", s],
+                               f"the files of commit {s[:8]}"))
         return sorted(set(out_))
 
     changed = commit_files(shas)
@@ -2317,17 +2393,13 @@ def handin_checks(rec, repo, base, commits, c, report=None):
         if b == base:
             in_commits = changed
         else:  # the main branch: every commit past it, whatever --base or --commits named
-            _, out = git(["rev-list", f"{b}..HEAD"], top)
+            out = need(["rev-list", f"{b}..HEAD"], f"the commits past {b}")
             in_commits = sorted(set(changed) | set(commit_files(out.split())))
         since_fork, now_differs = [], []
         for into, spec in ((since_fork, [f"{b}...HEAD"]), (now_differs, [b, "HEAD"])):
-            rc, out = git(["diff", "--no-renames", "--name-only", "-z", *spec], top)
-            if rc == 0:
-                into += names(out)
-            else:
-                warn.append(f"`git diff --name-only {' '.join(spec)}` did not run: the branch's tree was not checked "
-                            "against the road graph, the measure's files and the run records; say so in the hand-in")
-        _, mbs = git(["merge-base", "--all", b, "HEAD"], top)
+            into += names(need(["diff", "--no-renames", "--name-only", "-z", *spec],
+                               f"the branch's tree against {b} (the road graph, the measure's files, the run records)"))
+        mbs = need(["merge-base", "--all", b, "HEAD"], f"where the branch forked from {b}")
         return (in_commits, sorted(set(since_fork) - set(in_commits)),
                 sorted(set(now_differs) - set(since_fork) - set(in_commits)), mbs.split())
 
@@ -2342,7 +2414,8 @@ def handin_checks(rec, repo, base, commits, c, report=None):
 
         def hit(f):
             g = fold(f)
-            return any((g == w or g.startswith(w + "/")) if whole else g.startswith(w) for w in pre)
+            # whole: a file, a folder (everything under it) or a glob, as every other path list of the profile
+            return owns(pre, g) if whole else any(g.startswith(w) for w in pre)
 
         a, b, seen = [], [], set()
         for _, (in_commits, _, _, _) in views:
@@ -2367,9 +2440,20 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     def listed(hit):
         return ", ".join(hit[:6]) + (" …" if len(hit) > 6 else "")
 
-    def prof_list(key):
-        v = prof().get(key) or []
+    def clean_list(v):
         return [str(w).replace("\\", "/").strip("/") for w in (v if isinstance(v, list) else [v]) if str(w).strip("/\\")]
+
+    # The walls are the main checkout's as well as this worktree's: a branch that is behind main, or that changes
+    # the profile itself, is not checked against its own, looser list. Both lists count.
+    theirs = main_profile_walls(top)
+    differs = []
+
+    def prof_list(key):
+        mine = clean_list(prof().get(key) or [])
+        more = [w for w in clean_list(theirs.get(key) or []) if w not in mine] if theirs else []
+        if theirs and sorted(mine) != sorted(clean_list(theirs.get(key) or [])):
+            differs.append(key)
+        return mine + more
 
     # the road graph is the manager's: flow.py graph takes the manager's badge
     road, how = named([prof().rel("flow").strip("/") + "/road."], whole=False)
@@ -2391,19 +2475,37 @@ def handin_checks(rec, repo, base, commits, c, report=None):
                        "and committed by whoever queued the counted run (the manager, or a grader), never by the "
                        "badge that built what is measured (measure.records in the profile). Take the change out; if a "
                        "counted run wrote them in your worktree, tell the manager, who commits them." + how)
+    if differs:
+        warn.append(f"this worktree's profile and the main checkout's differ in {', '.join(sorted(set(differs)))}: the walls "
+                    "were checked against both lists. Merge the main branch into yours if it is only behind; a change of "
+                    "the profile is the founder's")
     if pats:
         outside = [f for f in changed if not owns(pats, f)]
+        # what the branch changed since it forked that is in no commit looked at: a commit left out of --commits,
+        # or a merge that kept one side (on the base branch itself the list is empty)
+        unnamed = [f for f in facts["tree_files"] if not owns(pats, f)]
+        cannot = (f" Your badge also lists {'; '.join(repr(x) for x in loose)}, which names no path that can be checked: "
+                  "if one of these files is what it means, ask the manager to name the path (office.py amend --add-files)"
+                  if loose else "")
         if outside:
-            line = (f"{len(outside)} changed file(s) outside the files your badge owns ({rec.get('files')}): "
-                    + ", ".join(outside[:6]) + (" …" if len(outside) > 6 else ""))
-            if loose:
-                warn.append(line + f"; your badge also lists {'; '.join(loose)!r}, which cannot be checked: say in the "
-                            "hand-in why each is yours")
-            else:
-                bad.append(line + ": take them out, or ask the manager to widen the badge (office.py amend --add-files). "
-                           f"If your branch was cut from a branch other than {base}, pass --base <that branch>")
-    elif changed:
+            bad.append(f"{len(outside)} changed file(s) outside the files your badge owns ({rec.get('files')}): "
+                       + ", ".join(outside[:6]) + (" …" if len(outside) > 6 else "")
+                       + ": take them out, or ask the manager to widen the badge (office.py amend --add-files). "
+                       f"If your branch was cut from a branch other than {base}, pass --base <that branch>." + cannot)
+        if unnamed:
+            bad.append(f"{len(unnamed)} file(s) your branch changed since it forked from {base} are outside the files "
+                       f"your badge owns and in no commit checked here ({', '.join(unnamed[:6])}{' …' if len(unnamed) > 6 else ''}): "
+                       "a commit left out of --commits, or a merge that kept one side. The manager merges the branch, "
+                       f"not a list of commits: take the change out of the branch (`git diff --name-only {base}...HEAD` "
+                       "lists it), or ask the manager to widen the badge." + cannot)
+    elif changed or facts["tree_files"]:
         warn.append("your badge names no checkable file list, so the changed files were not checked against it")
+    # 6. a builder's hand-in is of its own branch: on the main branch, with no commits named, there is nothing to check
+    if (rec.get("role") == "BUILDER" and not commits and not shas and not unchecked
+            and facts["branch"] in (mainb, "HEAD") and in_main):
+        bad.append(f"this is the main checkout on {mainb}, with no commit of yours past {base}: handin checks the branch "
+                   "it is run in, and here that is nobody's. Run it in your own worktree (`cd` there first), or, if the "
+                   "job was done here, name its commits with --commits a,b")
     # main's place
     if not in_main:
         _, mb = git(["merge-base", base, "HEAD"], top)
@@ -2426,7 +2528,7 @@ def handin_checks(rec, repo, base, commits, c, report=None):
                        "unless you set it), and set a scratch identity by GIT_AUTHOR_*/GIT_COMMITTER_* env instead")
     hits = []
     for s in shas:
-        _, out = git(["show", "--no-renames", "--format=", "--unified=0", s], top)
+        out = need(["show", "--no-renames", "--format=", "--unified=0", s], f"what commit {s[:8]} adds")
         cur = ""
         for l in out.splitlines():
             if l.startswith("+++ b/"):
@@ -2445,7 +2547,7 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     if fl and fl["trailer"] and shas:
         bare = []
         for s in shas:
-            _, msg = git(["log", "-1", "--format=%B", s], top)
+            msg = need(["log", "-1", "--format=%B", s], f"the message of commit {s[:8]}")
             if fl["trailer"] not in [l.strip() for l in msg.splitlines()]:
                 bare.append(s[:8])
         if bare:
@@ -2469,6 +2571,30 @@ def handin_checks(rec, repo, base, commits, c, report=None):
         warn.append(f"the main checkout is frozen ({freeze_text(fz, c.get('now'))}): commit nothing there and put no "
                     "file there; the manager merges after the freeze is lifted")
     return bad, warn, facts
+
+
+WALL_KEYS = ("measure.grader_owned", "measure.records")
+
+
+def main_profile_walls(top):
+    """The walls' lists as the main checkout's profile has them ({key: list}), or None when this worktree reads
+    that same file (the main checkout itself, one profile named by FOUNDRY_PROFILE, no profile there)."""
+    import tomllib
+    p = prof()
+    mine = Path(p.file) if getattr(p, "file", None) else None
+    theirs = main_checkout() / ".foundry" / "foundry.toml"
+    try:
+        if os.environ.get("FOUNDRY_PROFILE") or not theirs.is_file() or (mine and mine.resolve() == theirs.resolve()):
+            return None
+        doc = tomllib.loads(theirs.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    out = {}
+    for key in WALL_KEYS:
+        sec, name = key.split(".")
+        v = (doc.get(sec) or {}).get(name) if isinstance(doc.get(sec), dict) else None
+        out[key] = v if v is not None else fp.DEFAULTS.get(sec, {}).get(name, [])
+    return out
 
 
 def keep_earlier_handin(out, mark, body):

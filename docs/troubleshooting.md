@@ -543,6 +543,9 @@ Exit 2. Give a new name under `out/`. A `--check-only` run uses its folder up as
 | PROBLEM (in short) | Meaning | What to do |
 |---|---|---|
 | `changed file(s) outside the files your badge owns` | A commit touches a file the brief did not give you | Take the file out of the commit, or ask the manager to widen the badge (`office.py amend --add-files`). If the branch was cut from a branch other than the main one, pass `--base <that branch>` |
+| `file(s) your branch changed since it forked ... in no commit checked here` | The branch holds a change outside your badge that `--commits` did not name, or that a merge keeping one side brought in | The manager merges the branch, not a list of commits: take the change out of the branch (`git diff --name-only main...HEAD` lists it), or ask the manager to widen the badge |
+| `could not check ...: git ... exited N` (or `gave no answer in time`) | A git command the check needs failed, so that part was not looked at. A check that did not run is never read as clean | Run `git status` in the worktree and fix what it says (a damaged index, a lock left behind, a very slow disk), then run `handin` again |
+| `this is the main checkout on main, with no commit of yours` | A builder ran `handin` in the main checkout instead of its own worktree | `cd` to your worktree and run it there. If the job was done in the main checkout, name its commits with `--commits a,b` |
 | `the tree is not clean` | Uncommitted or untracked files in the worktree | Commit your files or remove the leftovers. The manager merges commits, not a working tree. An untracked report passed with `--file` does not count |
 | `your branch changes the measure's files` | You changed a path under `measure.grader_owned` and you are not a grader | Take the change out. Send the grader a patch or a written request |
 | `your branch changes a run's records` | You changed a path under `measure.records` and you are neither a grader nor the manager | Take the change out. If a counted run wrote them in your worktree, tell the manager, who commits them |
@@ -557,6 +560,10 @@ The last three name each path with where it was seen: `(in a commit)`, or `(the 
 `handin` itself is refused (exit 3) when run outside a git checkout, when `--file` names no file, or when `--base` names no branch.
 
 The three walls are always checked against the profile's main branch as well as `--base`. So `--base <another branch>` brings a warning (`--base is side, not the main branch main: your own files were checked against side; the road graph, the measure's files and the run records were checked against both side and main`), and a walled change made on that other branch is still a PROBLEM. `cannot check the walls: no main here` is a PROBLEM too: run `handin` in a checkout of the project's own repository.
+
+A badge whose `--files` lists free text beside its paths (`src/, the report`) is checked against the paths: a file outside them is a PROBLEM, and the line names the entries that could not be checked. `hire` and `amend` print those entries when the badge is made, and refuse an entry that reads as several paths with spaces between them (`src/a.py src/b.py`): the list is separated by commas.
+
+The lists of `measure.grader_owned` and `measure.records` are read from the main checkout's profile as well as the worktree's, and both count: a branch that is behind main, or that changes the profile, is not checked against a looser list of its own. When the two differ a warning says in which key.
 
 Common warnings: `main has N commit(s) your branch lacks` (say so in the report; rebase only if the brief allows it); `no commit of yours ... past main` (a report-only job names its report file in the clock-out note); `the project's hand-in check ... was not run` (run it yourself if your change needs it, and give its result).
 

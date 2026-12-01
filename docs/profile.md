@@ -130,7 +130,7 @@ How "done" is decided: the gym.
 | `dev` | `""` | `office.py` | The command of a dev run. A queued job whose text holds it (up to `<lane>`) is read as a dev run, not a possible counted one |
 | `sweep` | `""` | no tool | The project's own sweep command, for people |
 | `selftest` | `""` | `office.py` | The gym's own selftest command, printed in a builder's brief |
-| `grader_owned` | `["gym/prereg", "gym/lanes", "gym/run.py", "gym/gym_kit.py"]` | `office.py` | Paths only a grader writes. `handin` makes any other role's change to them a PROBLEM |
+| `grader_owned` | `["gym/prereg", "gym/lanes", "gym/run.py", "gym/gym_kit.py"]` | `office.py` | Paths only a grader writes: each a file, a folder (everything under it) or a glob (`gym/prereg/**`, `gym/lanes/*.py`). `handin` makes any other role's change to them a PROBLEM, by the main checkout's list as well as the worktree's own |
 | `records` | `["gym/series", "gym/charts", "gym/grades"]` | `board.py`, `sweep.py`, `office.py handin` | A run's records. A commit of only these does not move `now.tree`; a sweep allows them to change between lanes; `handin` makes a change to them a PROBLEM for any badge that is neither a grader nor the manager |
 | `grader_no_read` | `[]` | `office.py` | Paths a grader never opens (the builder's code); printed in the grader's brief |
 | `handin_check` | `""` | `office.py handin` | A command `handin` runs in the worktree when the branch changes a file that matches `handin_check_paths`. Non-zero exit: a PROBLEM |

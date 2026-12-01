@@ -87,6 +87,8 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 
 ## 3. The hand-in check's walls
 
+**Status: done** (see the changelog's Unreleased section). Done another way than written: step 4, `hire` refuses only an entry that reads as several paths separated by spaces, and prints the other uncheckable entries instead of refusing a badge that has none checkable (a reviewer's badge is often free text). Step 5, the main checkout's profile is read from its file on disk, and its two wall lists are added to the worktree's; `[flagged]` and `measure.handin_check` are still the worktree's own. Step 6 applies to builders only; a report-only badge on main is told as before. Step 7 ends the process tree itself rather than going through `rq.py`, and the command still runs under the system's default shell, not `resource.shell`.
+
 **Why.** HOLES.md item 27 names this as the wall most worth fresh eyes. Each of these is an honest mistake, not a cheat, that ends in READY.
 
 | | Finding | Where |
