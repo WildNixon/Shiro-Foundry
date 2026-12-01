@@ -12,6 +12,19 @@ Plan 1 of [the review's action plans](docs/ACTION-PLAN.md): the gym and the swee
 - Lane names are parsed from `run.py`, not matched as text: a lane commented out of `LANES` is no lane, either kind of quote names one. `gym_init.py check` uses the same reader.
 - `gym_init.py check` adds a note where the starter runner's counted run is stricter than the check: a prereg found under another name, or a pin that is not `contract.sha256`.
 - `sweep.py` makes its start checks holding `sweep.claim` in the office, so two sweeps started in the same moment cannot both start.
+Plan 2: one lock for every shared file.
+
+- `foundry_profile.py` has the one lock (`file_lock`) and the one whole-file write (`atomic_write`) every tool now uses. A lock file names its process and host. One whose process is gone is taken over at once; one whose process still runs is never taken from it. Before, the office's lock was taken from a live holder after 30 seconds by the file's age alone: two hires then got the same badge id and one roster line was lost.
+- `board.py` holds a lock from reading `state.json` to writing the map. Before, every edit was an unlocked read-change-write: of 12 notes written together 11 were kept, each command exiting 0.
+- `board.py` looks for a freeze again under that lock, and `office.py freeze on` and a sweep's own freeze take it, so a freeze cannot begin between an edit's look and its write. `freeze on` and `off` read the freeze again under the office lock; a sweep no longer writes over a freeze set while it made its start checks.
+- `rq.py`: the mutex is a lock file of the same kind (`rq.mutex.lock`). Before, a mutex left by a killed process made every waiter exit after 20 seconds, 10 seconds before it would have counted as stale.
+- `rq.py`: a waiter renews its own beat before anyone is judged by theirs, and a poll that comes more than 2 minutes after the one before it (the host slept) renews every waiter's. Before, the first waiter to poll after a suspend dropped the whole queue, itself included.
+- `rq.py take` leaves the queue when it is stopped while waiting, as `run` does.
+- The badge key is made under a lock and written whole: two first commands of a new office make one key.
+- `hire --adr` asks git for the numbers in use before it takes the lock, and reserves its number last, so a refused hire uses none up.
+- `state.json`, the map, the roster, the freeze, the queue and the journal are written through `atomic_write`: a replace that is tried again while a reader has the file open (Windows), and a new file with an ordinary mode (a new `state.json` was `0600`).
+- New test, `tests/lock_test.py`.
+
 - New test, `tests/sweep_gym_test.py`: the real starter runner under `sweep.py` for two lanes, without `PYTHONDONTWRITEBYTECODE`. Ten of its checks fail on 0.2.1.
 
 ## 0.2.1 (2026-11-24)

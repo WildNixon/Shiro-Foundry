@@ -56,6 +56,8 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 
 ## 2. One lock for every shared file
 
+**Status: done** (see the changelog's Unreleased section). Not done as written: the state has a lock of its own (`.state.lock`, always taken before the office's `.lock`) instead of sharing the office's, because held edits are replayed under the office lock from inside a state edit. A counted run entering the queue (not a freeze) between an edit's look and its write is still not excluded. The "host slept" branch of the queue is covered only by its own-beat case in the test: the 2-minute gap itself is not waited out. The repeat-50-times bar was run as 30 rounds of 12 parallel edits on Linux, none lost.
+
 **Why.** Several sessions write the same files at once. The office lock can be taken from a live holder, the board does not lock at all, and the queue's mutex gives up before it would break a dead one.
 
 | | Finding | Where |

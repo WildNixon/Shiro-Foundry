@@ -318,39 +318,34 @@ def _leave_mutex():
         raise pending
 
 
+MUTEX = "rq.mutex.lock"  # the queue's mutex, a lock file in the office (foundry_profile.file_lock)
+
+
 class Mutex:
-    """The queue's mutex (the folder rq.mutex in the office). A stop signal that arrives while this process holds
-    it, or is taking or leaving it, is held back until it is left: raised in the middle, it would leave the folder
-    behind (every other queue command then waits 30 seconds for it to go stale) or the queue's bookkeeping half
-    done (an entry written and not yet known as this process's own)."""
+    """The queue's mutex (the file rq.mutex.lock in the office). One left by a process that is gone is taken over
+    at once (the file names its process); one whose process runs is waited for. A stop signal that arrives while
+    this process holds it, or is taking or leaving it, is held back until it is left: raised in the middle, it
+    would leave the file behind or the queue's bookkeeping half done (an entry written and not yet known as this
+    process's own)."""
 
     def __enter__(self):
         global _DEFER
         _DEFER += 1
         try:
-            self.dir = office() / "rq.mutex"
-            self.dir.parent.mkdir(parents=True, exist_ok=True)
-            for _ in range(400):
-                try:
-                    self.dir.mkdir()
-                    return self
-                except FileExistsError:
-                    try:
-                        if time.time() - self.dir.stat().st_mtime > 30:
-                            self.dir.rmdir()
-                            continue
-                    except OSError:
-                        pass
-                    time.sleep(0.05)
+            self.lock = fp.file_lock(office() / MUTEX, poll=0.05)
+            self.lock.__enter__()
+            return self
+        except fp.LockTimeout as e:
+            why = f"rq: the queue's mutex is stuck ({e}); ask the manager"
         except BaseException:
             _leave_mutex()
             raise
         _leave_mutex()
-        raise SystemExit("rq: the queue's mutex is stuck; ask the manager")
+        raise SystemExit(why)
 
     def __exit__(self, *exc):
         try:
-            self.dir.rmdir()
+            self.lock.__exit__(None, None, None)
         except OSError:
             pass
         _leave_mutex()
@@ -364,10 +359,7 @@ def read_queue():
 
 
 def write_queue(q):
-    qf = queue_file()
-    tmp = qf.with_suffix(".tmp")
-    tmp.write_text(json.dumps(q, indent=1), encoding="utf-8")
-    os.replace(tmp, qf)
+    fp.atomic_write(queue_file(), json.dumps(q, indent=1))
 
 
 def holder(seat=None):
@@ -505,13 +497,24 @@ def take(a, any_seat=False, via="take"):
     how = "every seat" if e.get("all") else ("any seat" if any_seat else "seat " + seat_req)
     print(f"rq: {a.id} queued at {hhmm(t0)} (prio {a.prio}, {how}"
           f"{', exclusive: one at a time across seats' if excl else ''}): {a.job}", flush=True)
+    polled = None  # when this waiter last polled
     while True:
         now = time.time()
         with Mutex():
-            q = live(read_queue(), now)
-            for e in q:
-                if e["id"] == a.id:
+            raw = read_queue()
+            # This waiter is alive: its own beat is renewed before anyone is judged by theirs. And a poll that
+            # comes later than STALE after the one before it means this host slept (a suspend, a clock set
+            # forward): every waiter's beat is as old for the same reason, so each gets a new one and one more
+            # STALE to show it still polls. Otherwise the first to wake would drop the whole queue, itself included.
+            slept = polled is not None and now - polled > STALE
+            for e in raw:
+                if isinstance(e, dict) and (slept or e.get("id") == a.id):
                     e["beat"] = now
+            if slept:
+                print(f"rq: {a.id} polled {brief(now - polled)} after its last poll (the host slept, or its clock "
+                      "was set forward); every waiter keeps its place", flush=True)
+            polled = now
+            q = live(raw, now)
             mine = next((e for e in q if e["id"] == a.id), None)
             if mine is None:
                 print(f"rq: {a.id} is out of the queue (rq.py leave, or it stopped polling); run it again if "
@@ -570,10 +573,7 @@ def note_release(who, at):
     with Mutex():
         rel = {k: v for k, v in read_released().items() if isinstance(v, (int, float)) and at - v <= REQUEUE_GAP}
         rel[who] = at
-        rf = released_file()
-        tmp = rf.with_suffix(".tmp")
-        tmp.write_text(json.dumps(rel), encoding="utf-8")
-        os.replace(tmp, rf)
+        fp.atomic_write(released_file(), json.dumps(rel))
 
 
 def held_seat(who):
@@ -1117,7 +1117,7 @@ def run_line(sh, line, env, deadline=None, said=None):
 def drop_own(who):
     """After a stop while queueing: take this process's own queue entry out and free the holds it took. Never
     raises; what it could not do, it says."""
-    diag(f"drop_own: queued={QUEUED} hold_token={HOLD_TOKEN} mutex_there={(office() / 'rq.mutex').is_dir()}")
+    diag(f"drop_own: queued={QUEUED} hold_token={HOLD_TOKEN} mutex_there={(office() / MUTEX).exists()}")
     if QUEUED:
         try:
             with Mutex():
@@ -1844,9 +1844,9 @@ def selftest():
                        good, (up, rc, q_left, text_of(log)))
                 diag_case("stop while waiting", good, text_of(log), exit=rc, expected=want, seen_queued=up,
                           queue_after=q_left, waiter_pid=proc.pid, elapsed_s=round(time.time() - t, 1),
-                          mutex_left=(off2 / "rq.mutex").is_dir(),
+                          mutex_left=(off2 / MUTEX).exists(),
                           seats_held=[(off2 / n).is_dir() for n in ("rq.lock", "rq.lock.b")])
-                expect("... and the queue's mutex is not left behind by the stop", not (off2 / "rq.mutex").is_dir())
+                expect("... and the queue's mutex is not left behind by the stop", not (off2 / MUTEX).exists())
             for seat in ("a", "b"):
                 cli("release", "--id", f"EMP-1{seat.upper()}", "--note", "selftest")
 
@@ -1940,7 +1940,13 @@ def main():
 
 def dispatch(a):
     if a.cmd_name == "take":
-        return take(a)[0]
+        on_stop_signals()  # a stop while it waits takes its entry out of the queue, as `run` does
+        try:
+            return take(a)[0]
+        except BaseException:
+            quiet_signals()
+            drop_own(a.id)
+            raise
     return {"run": run, "release": release, "force-release": force_release, "status": status, "leave": leave}[a.cmd_name](a)
 
 

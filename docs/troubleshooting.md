@@ -303,6 +303,14 @@ Exit 4. A counted run's hold, or a freeze, is past its own limit. Usually the ho
 
 `NOT held and not written: ... Run the command again.` The office's lock was busy at that instant. Run the same command again.
 
+### "NOT written: another command is writing the state"
+
+Exit 5. `board.py` holds a lock (`.state.lock` in the office) from reading `state.json` to writing the map, so two edits made in the same moment are both kept. This one waited 20 seconds for it and gave up. Run the command again. The message names the process that holds the lock; if that process is gone the lock is taken over by the next command at once, so a lock that stays means a command that is still running.
+
+### "the crew office is locked"
+
+The same for the office's own files (`.lock`): a punch, a hire or a journal entry is in progress in another session. Try again. A lock is never taken from a process that still runs; one left by a killed process is taken over at once.
+
 ### "no state yet"
 
 Under Needs attention on the map and in the brief:

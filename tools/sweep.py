@@ -128,6 +128,7 @@ main_branch.
 Standard library only.
 """
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -408,12 +409,24 @@ def freeze_on(by, max_s, out):
     sweep's folder, where its `alive` file says whether it still runs. That command takes the manager's signed
     badge line, which a sweep is not given, so the sweep writes the file itself. Returns what it wrote."""
     f = freeze_file()
-    f.parent.mkdir(parents=True, exist_ok=True)
     body = {"by": by, "why": WHY, "lane": None, "at": time.time(), "max_s": int(max_s), "sweep": str(out)}
-    tmp = f.with_suffix(".tmp")
-    tmp.write_text(json.dumps(body, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    os.replace(tmp, f)
+    # Under the locks `office.py freeze on` and board.py's writes take (the state's, then the office's), with the
+    # freeze read once more inside them: a freeze someone else set since the start checks is not written over
+    # (None), and no board edit that looked and found no freeze is still on its way to the checkout.
+    with office_locks():
+        now_fz = freeze_read()
+        if now_fz and now_fz.get("by") != by:
+            return None
+        fp.atomic_write(f, json.dumps(body, ensure_ascii=False) + "\n")
     return body
+
+
+@contextlib.contextmanager
+def office_locks():
+    """The state's lock, then the office's own: the order every tool takes them in."""
+    d = rq.office()
+    with fp.file_lock(d / ".state.lock"), fp.file_lock(d / ".lock"):
+        yield
 
 
 def freeze_is(mine):
@@ -425,11 +438,12 @@ def freeze_is(mine):
 def freeze_off(mine):
     """Turn the freeze off if it is still the one this sweep wrote (`mine`, what freeze_on returned); a freeze the
     sweep did not write is never removed. True when it removed the file."""
-    if not freeze_is(mine):
-        return False
     try:
-        freeze_file().unlink()
-    except OSError:
+        with fp.file_lock(rq.office() / ".lock"):  # read and removed in one step: never a freeze set in between
+            if not freeze_is(mine):
+                return False
+            freeze_file().unlink()
+    except (OSError, fp.LockTimeout):
         return False
     return True
 
@@ -729,6 +743,7 @@ def _run(a, held):
 
     stop_file = rq.office() / "sweep-STOP"
     code, done, mine, kept, outcome, state = 0, [], None, None, "", {}
+    lanes_to_run = list(lanes)
     no_verdict = no_verdict_exits()
     mark = reflog_mark()
     # the longest the freeze can be needed: each lane's limit, and with a resource each lane's wait in the queue
@@ -747,11 +762,19 @@ def _run(a, held):
             if fz:
                 say(f"taking over this id's own freeze, left on since {stamp(fz.get('at'))} by a sweep that no longer runs")
             mine = freeze_on(a.id, max_s, out)
-            record(f"freeze by {mine['by']} at {mine['at']!r}: written by this sweep, lifted at its end")
-            say(f"the freeze is on for {a.id} until the sweep ends")
-        say(f"counted runs at {start[:10]} for {a.id}: {' '.join(lanes)}"
-            + (f" (each through the queue as {a.id}-sweep, prio 0, every seat)" if use_rq else ""))
-        for lane in lanes:
+            if mine is None:
+                now_fz = freeze_read() or {}
+                say(f"a freeze was set by {now_fz.get('by')} ({now_fz.get('why')}) while this sweep made its start "
+                    "checks; a sweep does not start under someone else's freeze. Nothing was run.")
+                record(f"freeze_lost at the start: one by {now_fz.get('by')} was set meanwhile")
+                code, lanes_to_run = 3, []
+            else:
+                record(f"freeze by {mine['by']} at {mine['at']!r}: written by this sweep, lifted at its end")
+                say(f"the freeze is on for {a.id} until the sweep ends")
+        if lanes_to_run:
+            say(f"counted runs at {start[:10]} for {a.id}: {' '.join(lanes)}"
+                + (f" (each through the queue as {a.id}-sweep, prio 0, every seat)" if use_rq else ""))
+        for lane in lanes_to_run:
             if stop_file.exists():
                 say(f"{stop_file} is there: paused before {lane}")
                 break

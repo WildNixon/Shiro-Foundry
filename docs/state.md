@@ -337,6 +337,7 @@ Everything here is in `paths.office` of the main checkout. Every worktree reache
 | `sweep-STOP` | An empty file someone creates to pause a sweep before its next lane | by hand |
 | `sweep.lock` | Present while a sweep runs: `{"id", "out", "alive", "at"}` (who, its folder, its `alive` file). A second sweep is refused while the first still touches its `alive` file; a stale lock is a killed sweep's and is written over | `sweep.py` |
 | `sweep.claim` | Present while a sweep makes its start checks, until its lock is written: its process id and the time. A second start is refused while it is fresh; one older than 5 minutes was left by a killed start and is taken over | `sweep.py` |
+| `.lock`, `.state.lock`, `.key.lock` | Lock files, each there only while a command holds it: `.lock` for the office's own files (the roster, the time clock, the journal, the road graph's edit log, the freeze), `.state.lock` for `state.json` and the map (held by `board.py` from reading the state to writing the page, and by `freeze on`), `.key.lock` while the badge key is first made. Each holds `<process id> <host> <time> <token>`. One whose process is gone is taken over at once; one whose process still runs is never taken from it. `.state.lock` is always taken before `.lock` | every tool, through `foundry_profile.file_lock` |
 
 ### `roster.json`
 
@@ -469,7 +470,7 @@ Each entry has `name`, `recurring`, `every` or `at`, and `prompt`. `office.py ti
 | `rq.released.json` | Each id's last release time: `{"EMP-04": 1795555787.4}` |
 | `rq.requeue.json` | Waiters the manager moved, so each may take its own place again |
 | `rq.seats` | Optional, by hand: one seat a line. Overrides the profile's `resource.seats` |
-| `rq.mutex/` | The queue's own lock |
+| `rq.mutex.lock` | The queue's own lock: a lock file like the office's `.lock`, there only while a queue command holds it. One left by a process that is gone is taken over at once |
 
 A hold:
 

@@ -22,15 +22,20 @@ In code:
     P.skill("employee")              # the skill name a brief tells a hire to load
 
 Environment overrides (tests and odd layouts): FOUNDRY_ROOT (the checkout), FOUNDRY_MAIN (the main checkout),
-FOUNDRY_PROFILE (the toml file), and FOUNDRY_<SECTION>_<KEY> for any scalar key, e.g. FOUNDRY_PATHS_OFFICE.
+FOUNDRY_PROFILE (the toml file), FOUNDRY_<SECTION>_<KEY> for any scalar key, e.g. FOUNDRY_PATHS_OFFICE, and
+FOUNDRY_LOCK_WAIT (seconds a command waits for a lock on a shared file; default 20).
 Standard library only; Python 3.11 or newer (tomllib).
 """
 
+import contextlib
 import copy
 import json
 import os
+import socket
 import subprocess
 import sys
+import tempfile
+import time
 import tomllib
 from pathlib import Path
 
@@ -143,6 +148,216 @@ DEFAULTS = {
         "protect_reason": "",      # text that replaces the hook's refusal message
     },
 }
+
+
+# --- files several sessions write: one lock, one way to replace a file ---
+#
+# Every tool that changes a shared file (the roster, the time clock, state.json, the journal, the road graph, the
+# queue) does it holding a lock made here, and writes whole files with atomic_write.
+
+def _lock_wait():
+    try:
+        return max(0.1, float(os.environ.get("FOUNDRY_LOCK_WAIT", "") or 20))
+    except ValueError:
+        return 20.0
+
+
+LOCK_WAIT_S = _lock_wait()  # how long a command waits for a lock before it gives up (FOUNDRY_LOCK_WAIT, for tests)
+LOCK_UNKNOWN_S = 120      # a lock whose holder cannot be checked (another host, an unreadable file) is stale after this
+LOCK_HARD_S = 600         # a lock this old is stale whatever its holder: no command holds one for minutes
+BREAK_STALE_S = 10        # the breaker's own lock (held for a few file calls) is stale after this
+HOST = socket.gethostname()
+
+
+class LockTimeout(Exception):
+    """A lock was not had within its wait. `path` is the lock file, `holder` what it says of who holds it."""
+
+    def __init__(self, path, holder):
+        super().__init__(f"{path} is held {holder or 'by a holder that cannot be read'}")
+        self.path, self.holder = path, holder
+
+
+def pid_alive(pid):
+    """True while a process with this id runs on this host, False when none does, None when it cannot be told.
+    Never signals the process: on Windows os.kill(pid, 0) would end it."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.OpenProcess.restype = wintypes.HANDLE
+            k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            k.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+            k.CloseHandle.argtypes = [wintypes.HANDLE]
+            h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not h:
+                # 87 (invalid parameter): no such process. 5 (access denied): it is there, and not ours to open.
+                err = ctypes.get_last_error()
+                return False if err == 87 else True if err == 5 else None
+            try:
+                code = wintypes.DWORD()
+                if not k.GetExitCodeProcess(h, ctypes.byref(code)):
+                    return None
+                return code.value == 259  # STILL_ACTIVE
+            finally:
+                k.CloseHandle(h)
+        except Exception:  # noqa: BLE001 - no ctypes, an odd host: it cannot be told
+            return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+    return True
+
+
+def _lock_text(path):
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def lock_stale(text, age, now_host=None):
+    """Whether a lock file with this content, written `age` seconds ago, was left behind. Its holder's process is
+    asked for on this host; time alone decides only when that cannot be told, or the lock is older than any
+    command holds one."""
+    if age > LOCK_HARD_S:
+        return True
+    parts = (text or "").split()
+    host = parts[1] if len(parts) > 1 else None
+    alive = pid_alive(parts[0]) if parts and host == (now_host or HOST) else None
+    if alive is False:
+        return True
+    if alive is None:  # another host's, an old tool's bare pid, or a file caught half written
+        return age > LOCK_UNKNOWN_S
+    return False
+
+
+def _break_lock(path, judged):
+    """Remove a stale lock file, if it still holds the text that was judged stale. Breakers take turns (the file
+    <lock>.break), and a stale lock changes only by being broken, so a lock taken afresh in between is never the
+    one removed. True when the lock is gone."""
+    br = path.with_name(path.name + ".break")
+    try:
+        fd = os.open(br, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        try:
+            if time.time() - br.stat().st_mtime > BREAK_STALE_S:
+                br.unlink()  # a breaker that died mid-break
+        except OSError:
+            pass
+        return False
+    except OSError:
+        return False
+    try:
+        os.close(fd)
+        if _lock_text(path) != judged:
+            return False
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
+        return True
+    finally:
+        try:
+            br.unlink()
+        except OSError:
+            pass
+
+
+@contextlib.contextmanager
+def file_lock(path, wait=None, poll=0.02):
+    """Hold the lock file `path` for the length of the block. The file is created only if it is not there and holds
+    "<pid> <host> <time> <token>". A lock whose process is gone is taken over at once; one whose process runs is
+    never taken over inside LOCK_HARD_S, however long it is held. Raises LockTimeout after `wait` seconds
+    (default LOCK_WAIT_S). On leaving, the file is removed only while it is still this holder's."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wait = LOCK_WAIT_S if wait is None else wait
+    mine = f"{os.getpid()} {HOST} {time.time():.3f} {os.urandom(6).hex()}\n"
+    t0 = time.time()
+    while True:
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            try:
+                os.write(fd, mine.encode())
+            finally:
+                os.close(fd)
+            break
+        except (FileExistsError, PermissionError):  # some systems say PermissionError while the holder deletes it
+            text = _lock_text(path)
+            try:
+                age = time.time() - path.stat().st_mtime
+            except OSError:
+                age = None  # gone in between: try again at once
+            if text is not None and age is not None and lock_stale(text, age) and _break_lock(path, text):
+                continue
+            if time.time() - t0 > wait:
+                who = (text or "").split()
+                raise LockTimeout(path, f"by process {who[0]} on {who[1]}" if len(who) > 1 else "")
+            if age is not None:
+                time.sleep(poll)
+    try:
+        yield
+    finally:
+        if _lock_text(path) == mine:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+
+def replace_file(tmp, path, tries=50):
+    """os.replace, tried again for a moment when the system refuses: Windows will not replace a file that a reader
+    or a virus scanner has open this instant."""
+    for i in range(tries):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if i == tries - 1:
+                raise
+            time.sleep(0.02)
+
+
+def atomic_write(path, text, keep_mode=True):
+    """Write a text file whole or not at all: a temporary file beside it, then a replace. A new file gets the mode
+    a plain open() would give it; an existing file keeps its own."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        if os.name != "nt":  # mkstemp's file is private (0600)
+            try:
+                mode = path.stat().st_mode & 0o777 if keep_mode and path.exists() else None
+            except OSError:
+                mode = None
+            if mode is None:
+                um = os.umask(0)
+                os.umask(um)
+                mode = 0o666 & ~um
+            os.chmod(tmp, mode)
+        replace_file(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _run_git(args, cwd):
@@ -436,6 +651,59 @@ def selftest():
             p = load(root, strict=False)
             check("FOUNDRY_PROFILE naming no file is a problem", any("names no file" in x for x in p.problems))
             os.environ.pop("FOUNDRY_PROFILE")
+            # the lock every tool takes for a shared file
+            lk = root / "office" / ".lock"
+            with file_lock(lk):
+                held = lk.read_text(encoding="utf-8").split()
+                try:
+                    with file_lock(lk, wait=0.2):
+                        inner = "taken"
+                except LockTimeout as e:
+                    inner = str(e)
+            check("a lock names its process and host, and a second taker waits and gives up while it is held",
+                  held[:2] == [str(os.getpid()), HOST] and "is held by process" in inner and not lk.exists())
+            gone = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
+            dead = gone.stdout.strip()
+            lk.write_text(f"{dead} {HOST} {time.time():.3f} x\n", encoding="utf-8")
+            t0 = time.time()
+            with file_lock(lk, wait=5):
+                took = time.time() - t0
+            check("a lock whose process is gone is taken over at once, not after a wait", took < 2 and not lk.exists())
+            check("pid_alive: this process runs, an ended one does not, a word is not a process id",
+                  pid_alive(os.getpid()) is True and pid_alive(dead) is False and pid_alive("x") is None)
+            live = f"{os.getpid()} {HOST} 0 x\n"
+            check("a lock whose process runs is not stale after minutes; past the hard limit it is",
+                  not lock_stale(live, LOCK_UNKNOWN_S + 60) and lock_stale(live, LOCK_HARD_S + 1))
+            check("a lock that cannot be checked (another host, an old tool's bare pid) goes stale by time alone",
+                  not lock_stale(f"1 otherhost 0 x", 30) and lock_stale(f"1 otherhost 0 x", LOCK_UNKNOWN_S + 1)
+                  and not lock_stale("4242", 30) and lock_stale("4242", LOCK_UNKNOWN_S + 1))
+            lk.write_text("fresh holder\n", encoding="utf-8")
+            check("breaking removes only the lock that was judged stale, never one taken since",
+                  _break_lock(lk, "another text\n") is False and lk.exists() and _break_lock(lk, "fresh holder\n") and not lk.exists())
+            lk.write_text(f"{dead} {HOST} 0 x\n", encoding="utf-8")
+            (root / "office" / ".lock.break").write_text("", encoding="utf-8")
+            try:
+                with file_lock(lk, wait=0.3):
+                    stuck = False
+            except LockTimeout:
+                stuck = True
+            check("while another breaker is at work a taker waits", stuck and lk.exists())
+            old = time.time() - BREAK_STALE_S - 5
+            os.utime(root / "office" / ".lock.break", (old, old))
+            with file_lock(lk, wait=5):
+                pass
+            check("a breaker's own file left behind does not block for good", not lk.exists() and not (root / "office" / ".lock.break").exists())
+            f = root / "office" / "whole.txt"
+            atomic_write(f, "one\n")
+            mode1 = f.stat().st_mode & 0o777
+            if os.name != "nt":
+                os.chmod(f, 0o640)
+            atomic_write(f, "two\n")
+            um = os.umask(0)
+            os.umask(um)
+            check("atomic_write: a new file has an ordinary mode, a replaced one keeps its own, no temp file is left",
+                  f.read_text(encoding="utf-8") == "two\n" and [x.name for x in f.parent.iterdir() if x.suffix == ".tmp"] == []
+                  and (os.name == "nt" or (mode1 == 0o666 & ~um and f.stat().st_mode & 0o777 == 0o640)))
             check("defaults were not mutated", DEFAULTS["paths"]["office"] == "out/foundry" and DEFAULTS["badge_prefix"] == "FB1")
     finally:
         os.environ.update(saved)

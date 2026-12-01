@@ -691,10 +691,7 @@ def write_pending(held):
     if not held:
         f.unlink(missing_ok=True)
         return
-    tmp = f.with_suffix(".tmp")
-    tmp.write_text("".join((h["_raw"] if "_raw" in h else json.dumps(h, ensure_ascii=False)) + "\n" for h in held),
-                   encoding="utf-8", newline="\n")
-    os.replace(tmp, f)
+    fp.atomic_write(f, "".join((h["_raw"] if "_raw" in h else json.dumps(h, ensure_ascii=False)) + "\n" for h in held))
 
 
 def held_id(now=None):
@@ -984,21 +981,16 @@ def write_state(state, path=None):
     """state.json in its own format, written whole or not at all: a temporary file beside it, then a replace. A note
     or log entry of the wrong shape is refused (ValueError) before anything is written."""
     check_shape(state)
-    path = path or STATE
-    try:
-        fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
-    except OSError:  # a transient open failure passes on one retry
-        time.sleep(0.2)
-        fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(state, indent=1, ensure_ascii=False) + "\n")
-        if path.exists():
-            os.chmod(tmp, path.stat().st_mode)  # mkstemp's file is private; keep the old file's mode
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    fp.atomic_write(path or STATE, json.dumps(state, indent=1, ensure_ascii=False) + "\n")
+
+
+def state_lock():
+    """The lock every command that writes the state or the map holds from reading the state to writing the page
+    (<office>/.state.lock; foundry_profile.file_lock). Two edits made in the same moment each read what the other
+    wrote, so neither is lost, and `office.py freeze on` and a sweep's own freeze take it too, so a freeze cannot
+    begin between a command's look for one and its write. It is always taken before the office's own lock, never
+    inside it."""
+    return fp.file_lock(pending_file().parent / ".state.lock")
 
 
 def starter_state(now=None):
@@ -2995,7 +2987,7 @@ def build(write=True):
     warns = consistency(state, lanes, facts, now, crew)
     if write:
         OUT.parent.mkdir(parents=True, exist_ok=True)
-        OUT.write_text(render(state, lanes, facts, warns, now, crew), encoding="utf-8", newline='\n')
+        fp.atomic_write(OUT, render(state, lanes, facts, warns, now, crew))  # whole or not at all
     return state, lanes, facts, warns, now, crew
 
 
@@ -5064,34 +5056,55 @@ def main(argv):
         print(f"refused: {why_wt}")
         return 3
     if sweeps:
-        why, dead = hold_why(sweeps)
-        if cmd in ("promote", "init"):
-            print(f"refused: {why}")
-            return 3
-        if cmd in EDITS:
-            try:
-                rc = hold_edit(argv[1:], dt.datetime.now().astimezone())
-            except office.Refused as e:
-                print(f"NOT held and not written: {e}. {why}. Run the command again.")
-                return 5
-            if rc:
-                return rc
-            print(f"held, not written: {why}. It is applied with this time by the next writing command run in the main "
-                  "checkout after it ends (board.py pending lists what is held).")
-            return 4 if dead else 0
-        result = build(write=False)
-        print(f"the map was NOT rebuilt: {why}")
-        if cmd == "check":
-            return check(*result, rebuilt=False)
-        for w in result[3]:
-            print(f"  ! {w}")
-        return 0
-    apply_pending()
-    rc = (init_state() if cmd == "init" else promote() if cmd == "promote" else
-          edit_state(argv[1:]) if cmd in EDITS else 0)
-    if rc and cmd in EDITS + ("init",):
-        return rc
-    result = build()
+        return held_command(cmd, argv, sweeps)
+    return write_command(cmd, argv)
+
+
+def held_command(cmd, argv, sweeps):
+    """A command that would write while a counted run or a freeze holds the main checkout: an edit is held, a
+    build or check reads only, promote and init are refused."""
+    why, dead = hold_why(sweeps)
+    if cmd in ("promote", "init"):
+        print(f"refused: {why}")
+        return 3
+    if cmd in EDITS:
+        try:
+            rc = hold_edit(argv[1:], dt.datetime.now().astimezone())
+        except office.Refused as e:
+            print(f"NOT held and not written: {e}. {why}. Run the command again.")
+            return 5
+        if rc:
+            return rc
+        print(f"held, not written: {why}. It is applied with this time by the next writing command run in the main "
+              "checkout after it ends (board.py pending lists what is held).")
+        return 4 if dead else 0
+    result = build(write=False)
+    print(f"the map was NOT rebuilt: {why}")
+    if cmd == "check":
+        return check(*result, rebuilt=False)
+    for w in result[3]:
+        print(f"  ! {w}")
+    return 0
+
+
+def write_command(cmd, argv):
+    """A command that writes (the state, the map or both), with no freeze in the way: under the state's lock it
+    looks for a freeze once more, applies what is held, makes its edit and builds the page."""
+    try:
+        with state_lock():
+            sweeps = counted_holds()  # again, now that no freeze can begin: one set since main() looked wins
+            if not sweeps:
+                apply_pending()
+                rc = (init_state() if cmd == "init" else promote() if cmd == "promote" else
+                      edit_state(argv[1:]) if cmd in EDITS else 0)
+                if rc and cmd in EDITS + ("init",):
+                    return rc
+                result = build()
+    except fp.LockTimeout as e:
+        print(f"NOT written: another command is writing the state ({e}). Run the command again.")
+        return 5
+    if sweeps:
+        return held_command(cmd, argv, sweeps)
     if cmd in ("build", "init", "promote") + EDITS:
         print(f"wrote {out_name()}; {len(result[3])} warning(s)")
         for w in result[3]:

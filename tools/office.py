@@ -180,7 +180,6 @@ def lessons():
 CREW = crew_name()
 LESSONS = lessons()
 
-LOCK_STALE_S = 30          # a lock file older than this was left by a dead process
 APPOINT_LEAD_S = 20 * 60   # a manager appointed this close before a slot starts is that slot's manager
 SLOT_PICK_LEAD_S = 60 * 60  # appoint --slot names the slot now or the next one starting within this
 ROLES = ("FOUNDER", "MANAGER", "BUILDER", "GRADER", "REVIEWER", "SCOUT")
@@ -402,40 +401,37 @@ def shift_facts(state):
 # --- the office's files ---
 
 @contextlib.contextmanager
-
-
 def locked(d):
-    d.mkdir(parents=True, exist_ok=True)
-    p = d / ".lock"
-    t0 = time.time()
-    while True:
-        try:
-            fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            break
-        except (FileExistsError, PermissionError):  # some systems say PermissionError while the holder is deleting it
-            try:
-                if time.time() - p.stat().st_mtime > LOCK_STALE_S:
-                    p.unlink()
-                    continue
-            except (FileNotFoundError, PermissionError):
-                pass
-            if time.time() - t0 > 20:
-                raise Refused(f"the crew office is locked ({p}); a punch is in progress, try again")
-            time.sleep(0.02)
+    """Hold the office's lock (<office>/.lock) for the block: foundry_profile.file_lock. A lock whose process is
+    gone is taken over at once; one whose process runs is not taken from it, however long it holds."""
     try:
-        os.write(fd, str(os.getpid()).encode())
-        yield
-    finally:
-        os.close(fd)
-        p.unlink(missing_ok=True)
+        with fp.file_lock(Path(d) / ".lock"):
+            yield
+    except fp.LockTimeout as e:
+        raise Refused(f"the crew office is locked ({e.path}; held {e.holder or 'by a holder that cannot be read'}); "
+                      "a punch is in progress, try again") from None
+
+
+@contextlib.contextmanager
+def state_locked(d):
+    """Hold the lock board.py's writing commands hold (<office>/.state.lock). Always taken before locked(d)."""
+    try:
+        with fp.file_lock(Path(d) / ".state.lock"):
+            yield
+    except fp.LockTimeout as e:
+        raise Refused(f"a command is writing the state ({e.path}; held {e.holder or 'by a holder that cannot be read'}); "
+                      "try again") from None
 
 
 def load_key(d):
     f = d / "badge_key.json"
     if not f.exists():  # written once, never replaced: a new key would void every badge out there
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({"v": 1, "key": secrets.token_hex(32), "created": int(time.time()),
-                                 "note": "crew badges; never replace"}) + "\n", encoding="utf-8")
+        # under a lock of its own (commands read the key before they take the office lock), looked for again
+        # inside it, and written whole: two first commands make one key, and no reader sees half a file
+        with fp.file_lock(d / ".key.lock"):
+            if not f.exists():
+                fp.atomic_write(f, json.dumps({"v": 1, "key": secrets.token_hex(32), "created": int(time.time()),
+                                               "note": "crew badges; never replace"}) + "\n")
     return bytes.fromhex(json.loads(f.read_text(encoding="utf-8"))["key"])
 
 
@@ -445,20 +441,9 @@ def read_roster(d):
 
 
 def write_roster(d, roster):
-    tmp = d / "roster.json.tmp"
-    body = json.dumps(roster, indent=1, ensure_ascii=False) + "\n"
-    try:
-        tmp.write_text(body, encoding="utf-8", newline="\n")
-    except OSError:  # a transient open failure passes on one retry
-        time.sleep(0.2)
-        tmp.write_text(body, encoding="utf-8", newline="\n")
-    for _ in range(50):
-        try:
-            os.replace(tmp, d / "roster.json")
-            return
-        except OSError:  # some systems will not replace a file a reader (the map's build) has open this instant
-            time.sleep(0.05)
-    os.replace(tmp, d / "roster.json")
+    """roster.json written whole or not at all (a temp file, then a replace that is tried again while a reader
+    such as the map's build has the file open)."""
+    fp.atomic_write(d / "roster.json", json.dumps(roster, indent=1, ensure_ascii=False) + "\n")
 
 
 def read_events(d):
@@ -1431,18 +1416,18 @@ def adr_numbers(repo, ref=None):
                    if (m := re.match(r"(\d{4})-", Path(n.strip()).name))})
 
 
-def reserve_adr(d, repo, now):
+def reserve_adr(d, repo, now, taken=None):
     """The next decision-record number past every number on the main branch and the local branches and every number
     reserved before, written to the office's one counter. The caller holds the office lock, so two hires never take
-    one number."""
+    one number. `taken` is adr_numbers(repo) read by the caller before it took the lock: git can be slow, and the
+    counter alone keeps two hires apart."""
     f = d / ADR_COUNTER
     try:
         last = int(json.loads(f.read_text(encoding="utf-8")).get("last", 0))
     except (OSError, ValueError, AttributeError, TypeError):
         last = 0
-    n = max([last, *adr_numbers(repo)]) + 1
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps({"last": n, "at": now}) + "\n", encoding="utf-8")
+    n = max([last, *(adr_numbers(repo) if taken is None else taken)]) + 1
+    fp.atomic_write(f, json.dumps({"last": n, "at": now}) + "\n")
     return f"{n:04d}"
 
 
@@ -1493,6 +1478,8 @@ def cmd_hire(a, d, now):
         raise Refused(f"title {title} is flagged: its work is built on {flagged['model']} ([flagged.{title}] model), "
                       f"not {model}. Drop --model, or pass --force-model if the user said so")
     forced = refuse_bad_files(a.files, a.force_files)
+    eta_s = parse_dur(a.eta)  # refused here, before anything is reserved
+    adr_taken = adr_numbers(main_checkout()) if a.adr else None  # git, asked before the lock: it can be slow
     with locked(d):
         roster = read_roster(d)
         c = crew(d, now)
@@ -1515,10 +1502,11 @@ def cmd_hire(a, d, now):
         # with --slot hires for the slot it named from the appointment on; never a slot that has ended. A manager
         # badge with no slot recorded falls back to the clock look-ahead (hire_slot).
         hslot = hire_slot(state.get("rota", {}).get("slots"), mgr, now)
-        adr = {"adr": reserve_adr(d, main_checkout(), now)} if a.adr else {}  # under the office lock
+        # last of all under the lock, so a hire refused above uses no number up
+        adr = {"adr": reserve_adr(d, main_checkout(), now, adr_taken)} if a.adr else {}
         rec = mint(d, key, roster, prefix="EMP" if kind == "SESSION" else "TMP", name=a.name, role=role, kind=kind,
                    state=state, now=now, slot=hslot, job=a.job, done_when=a.done_when or "", lane=a.lane or "", vmdir=seat,
-                   files=a.files or "", eta_s=parse_dur(a.eta), by=mgr["id"], title=title,
+                   files=a.files or "", eta_s=eta_s, by=mgr["id"], title=title,
                    **({"model": model} if model else {}), **adr)
         write_roster(d, roster)
     plate(d, rec)
@@ -2889,14 +2877,16 @@ def cmd_freeze(a, d, now):
         if not why:
             raise Refused("freeze on needs --why: the run it covers, in a few words (\"counted run of G1\")")
         max_s = parse_dur(a.max, unit=True) if a.max else None
-        with locked(d):
+        # the state's lock first (board.py holds it from its look for a freeze to its write), then the office's
+        with state_locked(d), locked(d):
             roster = read_roster(d)
             mgr = manager_of(d, key, roster, a.by, crew(d, now))
+            fz = freeze_facts(d, now)  # read again under the lock: a sweep may have set its own since
             if fz["on"]:
                 raise Refused(f"a freeze is already on ({freeze_text(fz, now)}). Lift it first (freeze off), then set "
                               "the new one")
             body = {"by": mgr["id"], "why": why, "lane": a.lane or None, "at": now, "max_s": max_s}
-            f.write_text(json.dumps(body, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+            fp.atomic_write(f, json.dumps(body, ensure_ascii=False) + "\n")
             append_event(d, {"at": now, "id": mgr["id"], "ev": "freeze", "on": True, "why": why,
                              **({"lane": a.lane} if a.lane else {}), **({"max_s": max_s} if max_s is not None else {})})
         print(f"FREEZE on {freeze_text(freeze_facts(d, now), now)}")
@@ -2907,6 +2897,7 @@ def cmd_freeze(a, d, now):
     with locked(d):
         roster = read_roster(d)
         mgr = manager_of(d, key, roster, a.by, crew(d, now))
+        fz = freeze_facts(d, now)  # read again under the lock: it is this freeze, as it stands now, that is lifted
         if not fz["on"]:
             print("no freeze is on: nothing to lift, nothing written")
             return 0
@@ -3183,8 +3174,7 @@ def cmd_round(a, d, now):
                     seen = {}
                 seen = {k: v for k, v in (seen if isinstance(seen, dict) else {}).items() if k in stamps}
                 seen.update({name: stamps[name] for name in r["handins"]})
-                (d / SEEN_FILE).write_text(json.dumps({"seen": seen, "at": now, "by": mgr["id"]}, indent=1) + "\n",
-                                           encoding="utf-8", newline="\n")
+                fp.atomic_write(d / SEEN_FILE, json.dumps({"seen": seen, "at": now, "by": mgr["id"]}, indent=1) + "\n")
         wrote = {"heartbeat": mgr["id"], "handins_seen": r["handins"]}
     r["by"], r["wrote"] = (mgr["id"] if mgr else None), wrote
     if a.json:

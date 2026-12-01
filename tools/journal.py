@@ -355,10 +355,7 @@ def carried(x):
 
 def atomic_write(path, text):
     """Write text to path via a temp file and os.replace, as board.write_state does."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(tmp, path)
+    fp.atomic_write(path, text)
 
 
 def write_outboxes(d, entries):

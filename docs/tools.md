@@ -214,7 +214,7 @@ Flags of `run` and `take`:
 
 **Reads.** The profile's `[resource]` table; `rq.seats` in the office (one seat a line), which overrides the profile's list when present.
 
-**Writes.** In the office: `rq.queue.json`, `rq.requeue.json`, `rq.released.json`, `rq.mutex`, and for each seat a lock folder and a last-release note. The first seat uses `rq.lock` and `rq.last`; another seat `S` uses `rq.lock.S` and `rq.last.S`.
+**Writes.** In the office: `rq.queue.json`, `rq.requeue.json`, `rq.released.json`, `rq.mutex.lock`, and for each seat a lock folder and a last-release note. The first seat uses `rq.lock` and `rq.last`; another seat `S` uses `rq.lock.S` and `rq.last.S`.
 
 ---
 
@@ -557,6 +557,7 @@ It runs every tool's `selftest`, the two hooks' selftests, and every file under 
 | `tests/board_edits_test.py` | The board's edit commands, the freeze marker, the stage-exit reader and the starter roadmap |
 | `tests/board_guard_test.py` | The board's counted-run guard: held edits and their replay |
 | `tests/board_ends_test.py` | An end the user set for a manager's slot (`ends` in `rota.days`) |
+| `tests/lock_test.py` | Shared files under several processes at once: parallel `board.py` edits, locks left by a process that is gone or held by one that runs, one badge key, a queue waiter after the host slept |
 | `tests/sweep_gym_test.py` | The sweep and the starter gym together: two lanes through the real runner, a command that is not found, a killed one |
 | `tests/sweep_test.py` | The sweep: its selftest, then a scratch shared resource, the freeze, a stop |
 | `tests/gym_init_test.py` | `gym_init.py` and the gym it starts: the selftest, a dev run and counted runs through its `run.py` |

@@ -553,7 +553,7 @@ def put(path, text):
     tmp = path.with_name(path.name + ".tmp")
     tmp.unlink(missing_ok=True)
     tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(tmp, path)
+    fp.replace_file(tmp, path)
 
 
 def run(c, cmd, rest, opts, root):
