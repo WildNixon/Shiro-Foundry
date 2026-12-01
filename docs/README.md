@@ -8,6 +8,7 @@ Commands are written relative to a project that has the Foundry installed: `pyth
 
 | Page | What it holds |
 |---|---|
+| [WHY.md](WHY.md) | Why this exists: the problem, where the rules came from, what the first outside review showed |
 | [getting-started.md](getting-started.md) | Requirements, install, `founder.py init`, the starter gym, and a complete first day with real commands and output |
 | [concepts.md](concepts.md) | The levels, badges, slots and shifts, the gym, the shared resource, the freeze, the journal, pushes, "the user's own words" |
 | [tools.md](tools.md) | Every tool: who runs it, every command and flag, exit codes, the files it reads and writes |

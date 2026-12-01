@@ -52,6 +52,7 @@ It is the project-neutral form of a routine worked out over several weeks of run
 
 | Page | What it answers |
 |---|---|
+| [Why this exists](docs/WHY.md) | The problem, where the rules came from, and what the first outside review showed |
 | [Getting started](docs/getting-started.md) | Install, found a project, a first day with real commands and output |
 | [Concepts](docs/concepts.md) | Levels, badges, slots and shifts, the gym, the freeze, the journal, pushes |
 | [Tools](docs/tools.md) | Every command of every tool, with flags, exit codes and files |
