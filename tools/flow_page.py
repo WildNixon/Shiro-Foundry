@@ -138,7 +138,10 @@ ROAD_SHELL = {
 def canvas_html(data, fallback_svg, shell=ROAD_SHELL):
     """The canvas, its tool bar and panel; the old static SVG shows where scripts are off. `shell`: this graph's
     view buttons and words (the road graph's unless another graph passes its own)."""
-    blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    # Every "<" as \u003c (still the same JSON): inside a <script> element not only "</script>" matters. A text
+    # that holds "<!--" and then "<script" puts the parser in a state where the element's own end tag no longer
+    # ends it, and the page's script after it is swallowed.
+    blob = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     on = ' class="on"'  # not written inside the f-string: a backslash in a replacement field needs Python 3.12
     views = "".join(f'<button type="button" data-view="{v}"{on if i == 0 else ""}>{name}</button>' for i, (v, name) in enumerate(shell["views"]))
     return (f'<div class="gbar"><div class="seg" role="group" aria-label="View">{views}</div>'

@@ -74,6 +74,8 @@ Only through `flow.py graph ... --by "<badge line>"`, and never during a freeze 
 | Writing a brief for a milestone | `graph show M3`, and name the node in the brief so the employee reads the same links |
 | The last edit was wrong | `graph undo --by LINE` (again: puts it back) |
 | selftest or the page says TAMPERED | Stop editing. `graph verify` names the entry. Find who changed the file (`git log -- <paths.flow>`) and file a failure. The hook refuses a restore of the files or of their folder from any agent's shell, yours too, so the restore is the user's own step: ask the user to run `git checkout <last good sha> -- <paths.flow>` themselves, then `graph verify` |
+| `graph verify` says the asset is one edit behind its log | A run was cut short between logging an edit and writing the file. Nothing was changed by hand. The next graph edit finishes it, or `graph repair --by LINE` does it now |
+| TAMPERED, and the cause is found and filed | `graph repair --by LINE` writes the asset again from its signed log; a change made outside `flow.py graph` is discarded. It does not mend a log whose own chain or signatures are broken: that goes to the user |
 
 ## Edit a plan chart
 

@@ -111,6 +111,7 @@ A node has typed pins: a milestone's `done` links to another's `after`; a decisi
 | A decision now gates a milestone | `flow.py graph link D3 M5 --by LINE` (only some requirement ids: `--ids REQ-06`) |
 | The roadmap gained a milestone | `flow.py graph node add M9 --by LINE`, and `board.py milestone sync` so the state lists it too |
 | The last edit was wrong | `flow.py graph undo --by LINE` |
+| `graph verify` says the asset is one edit behind its log (a run was cut short), or TAMPERED and you know why | `flow.py graph repair --by LINE`: the asset is written again from the log |
 
 Only the manager on the clock and the founder edit it, with their badge line. An edit writes tracked files, so in the main checkout every edit command is refused (exit 3) while a freeze is on or a counted run or sweep is in the queue ([concepts.md](concepts.md#the-freeze-during-a-counted-run)). Anyone reads it, at any time:
 

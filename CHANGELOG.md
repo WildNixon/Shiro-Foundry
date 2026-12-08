@@ -12,6 +12,17 @@ Plan 1 of [the review's action plans](docs/ACTION-PLAN.md): the gym and the swee
 - Lane names are parsed from `run.py`, not matched as text: a lane commented out of `LANES` is no lane, either kind of quote names one. `gym_init.py check` uses the same reader.
 - `gym_init.py check` adds a note where the starter runner's counted run is stricter than the check: a prereg found under another name, or a pin that is not `contract.sha256`.
 - `sweep.py` makes its start checks holding `sweep.claim` in the office, so two sweeps started in the same moment cannot both start.
+Plan 4: crash safety of the graph and of held edits.
+
+- `flow.py graph`: an edit is logged first and the asset written second. A run cut short in between leaves an asset one edit behind its log, which `graph verify` calls sound and the next edit finishes. Before, the asset was written first, and a failed log append left it TAMPERED for good, with no command to mend it.
+- New `flow.py graph repair --by LINE`: the asset written again from its signed edit log. It mends an asset left behind, missing or changed by hand, and a log that ends in half a line.
+- An append to the edit log that fails part way is taken back out, so the log never ends in half a line.
+- `board.py`: held edits are no longer marked failed when `state.json` cannot be read or written at the moment of the replay. They stay held and apply once the state is mended. Before, one merge marker in the state lost every held edit. `board.py pending` says which held edits did not apply and are not tried again.
+- `flow.py`: a push block's link to the block after it is no longer read as a milestone. Before, `graph link Q1 Q2` was accepted and then failed the selftest.
+- `flow.py selftest --logic` builds its "empty project" with every input under its temp folder. Before, an absolute `paths.office` pointed it at the real office and it failed for good.
+- Chart pages: every `<` in the embedded data is written as `\u003c`. Before, a title holding `<!--` and then `<script` left the data element open and the page drew nothing.
+- The map escapes a run's `n` in the two places that did not.
+
 Plan 3: the hand-in check's walls. Each of these ended in READY before.
 
 - `handin --commits` naming some of a branch's commits: a file another commit changed outside the badge is now a PROBLEM. The manager merges the branch, not a list of commits.

@@ -490,6 +490,16 @@ def page_checks():
           js_unknown(js_strip("const a={key:1,other:b};a.prop=c?d:a;[...a].map(x=>x.y+zz)")[0]) == ["b", "c", "d", "zz"],
           js_unknown(js_strip("const a={key:1,other:b};a.prop=c?d:a;[...a].map(x=>x.y+zz)")[0]))
 
+    # the data element must end where it is meant to: a title that holds "<!--" and then "<script" would otherwise
+    # leave it open and swallow the page's script (the page then draws nothing, with no error)
+    import flow_page as fpage
+    hostile = 'strip <!-- comments and <script> tags, and </script> too'
+    part = fpage.canvas_html({"nodes": [{"id": "a", "title": hostile}], "edges": []}, "")
+    m = re.search(r'<script[^>]*application/json[^>]*>(.*?)</script>', part, re.S)
+    check("the chart data holds no '<' at all, so no text in it can change how the page is read",
+          m is not None and "<" not in m[1] and json.loads(m[1])["nodes"][0]["title"] == hostile
+          and part.count("<!--") == 0, part[:300])
+
     scratch = Path(tempfile.mkdtemp(prefix="planflow-pages-")).resolve()
     try:
         plan_page, flow_page, logs = build_pages(scratch / "proj", scratch / "pages")

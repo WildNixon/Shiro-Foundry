@@ -897,8 +897,12 @@ def apply_pending():
                 write_pending(held)
             try:
                 applied = read_state(required=True, fill=False)[0].get("_applied")
-            except SystemExit:
-                applied = None
+            except SystemExit as e:
+                # The state cannot be read just now (a merge marker in it, a half-saved file). That says nothing
+                # about the held edits: they stay as they are, unmarked, and the next writing command tries again.
+                print(f"  ! the held edits were not applied this time: the state cannot be read ({e}). They stay held, "
+                      "as they were; mend state.json and run a writing command again")
+                return 0
             todo = list(held)
             while todo:
                 h = todo.pop(0)
@@ -914,8 +918,21 @@ def apply_pending():
                 fresh += 1
                 try:
                     state, _ = read_state(required=True, fill=False)
+                except (SystemExit, OSError) as e:  # the state went unreadable part way: stop, mark nothing
+                    print(f"  ! the held edits were not all applied this time: the state cannot be read ({e}). "
+                          f"{len(todo) + 1} stay held, as they were")
+                    write_pending(left + [h] + todo)
+                    return done
+                try:
                     argv, why = replay_argv(list(h["argv"]), h.get("ref"), state)
                     rc = why or edit_state(argv, at=parse_updated(h["at"]), state=state, applied=h["id"])
+                except OSError as e:
+                    # the write itself failed (a full disk, a file another program holds): not the edit's fault.
+                    # It stays held, unmarked, with the ones after it.
+                    print(f"  ! the held edits were not all applied this time ({type(e).__name__}: {e}); "
+                          f"{len(todo) + 1} stay held, as they were")
+                    write_pending(left + [h] + todo)
+                    return done
                 except (Exception, SystemExit) as e:  # one bad line must not lose the others
                     rc = f"{type(e).__name__}: {e}"
                 if rc == 0:
@@ -2320,7 +2337,7 @@ def lane_history(lanes):
         for v, run_id, n, ts in l["history"]:
             cls, glyph = VERDICT.get(v, ("s-warn", "?"))
             when = f" · {local_dt(ts):%Y-%m-%d %H:%M}" if ts else ""
-            sq.append(f'<span class="sq {cls}" title="{esc(l["lane"])} {esc(v)}{f" n={n}" if n is not None else ""} · '
+            sq.append(f'<span class="sq {cls}" title="{esc(l["lane"])} {esc(v)}{f" n={esc(n)}" if n is not None else ""} · '
                       f'{esc(run_id or "")}{when}"><span aria-hidden="true">{glyph}</span></span>')
         rows.append(f'<div class="hrow"><span class="hl">{esc(l["lane"])}</span>'
                     f'<span class="hsq">{"".join(sq) or "<span class=meta>no run</span>"}</span></div>')
@@ -2619,7 +2636,7 @@ def render(state, lanes, facts, warns, now, crew):
             if l and l["prereg"]:
                 bits.append("prereg")
             return f"{esc(lane_name)} · " + (", ".join(bits) if bits else "no lane yet")
-        n = f" n={l['n']}" if l["n"] is not None else ""
+        n = f" n={esc(l['n'])}" if l["n"] is not None else ""
         when = f" · {l['when']:%Y-%m-%d}" if l["when"] else ""
         return f"{esc(lane_name)} {esc(l['verdict'])}{n}{when}"
 
@@ -5050,6 +5067,10 @@ def main(argv):
             print(f"  {h.get('at')}  {' '.join(map(str, h.get('argv', [])))}"
                   + (f"   (the {REF_WORDS.get(ref.get('kind'), 'item')}: {str(ref['key'])[:60]})" if ref.get("key") else "")
                   + (f"   FAILED: {h['failed']}" if h.get("failed") else ""))
+        failed = sum(1 for h in held if h.get("failed") and "_raw" not in h)
+        if failed:
+            print(f"  {failed} of these did not apply (FAILED) and are not tried again: make them by hand, then take "
+                  f"their lines out of {pending_file().as_posix()}")
         return 0
     why_wt = worktree_write_refusal(cmd, ROOT, P.main, write_targets(cmd, STATE, OUT))
     if why_wt:

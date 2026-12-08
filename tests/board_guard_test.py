@@ -279,6 +279,36 @@ def main():
     rc, o = run("check")
     expect("the check has no warning about the state's `_applied` key", "_applied" not in o, o[-400:])
 
+    # a state that cannot be read when the held edits would be applied (a merge marker in it): the edits are not
+    # marked failed for it. They stay held, as they were, and apply once the state is mended.
+    freeze(time.time() - 30)
+    run("note", "--by", "MGR-9", "held across a broken state 1")
+    run("note", "--by", "MGR-9", "held across a broken state 2")
+    held_two = pending.read_bytes()
+    (office / "freeze.json").unlink()
+    good_state = state.read_bytes()
+    state.write_bytes(b"<<<<<<< HEAD\n" + good_state)
+    rc, o = run("build")
+    expect("held edits are not marked failed because the state could not be read: the file is as it was",
+           pending.read_bytes() == held_two and "stay held" in o and "FAILED" not in o and "did not apply" not in o, o)
+    state.write_bytes(good_state)
+    rc, o = run("build")
+    expect("... and they apply once the state is mended",
+           rc == 0 and "applied 2 of 2" in o and notes()[:2] == ["held across a broken state 2", "held across a broken state 1"]
+           and pending.read_bytes() == failed_only, (o, notes()[:3]))
+
+    # a counted run's `n` is the lane's own text: it reaches the page escaped
+    series = proj / "gym" / "series"
+    series.mkdir(parents=True)
+    (series / "G1.json").write_text(json.dumps({"meta": {"lane": "G1"}, "points": [
+        {"run_id": "20300110-113607-0a1f", "verdict": "FAIL", "n": '5<x9z a="1">', "ts": 1894300567.0}]}), encoding="utf-8")
+    rc, o = run("build")
+    page = out.read_text(encoding="utf-8")
+    expect("a run's n that holds markup is escaped wherever the map prints it",
+           rc == 0 and "20300110-113607-0a1f" in page and "<x9z" not in page and "5&lt;x9z" in page, o[-300:])
+    shutil.rmtree(proj / "gym")
+    run("build")
+
     # a line of the pending file that is not a held edit (a list, a string, not JSON, an object with no argv) is
     # kept as it is, reported and skipped: it never stops a writing command or the `pending` list
     odd_lines = b'[1, 2]\n"x"\nnot json at all\n{"at": "2030-01-11T05:00:00-06:00"}\n'

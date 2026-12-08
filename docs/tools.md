@@ -434,6 +434,7 @@ Edits take the badge line of the manager on the clock, or of the founder. A crew
 | `flow.py graph node set ID --note TEXT --by LINE` | Sets a node's note |
 | `flow.py graph node rm ID --by LINE` | Refused while a link touches it |
 | `flow.py graph undo --by LINE` | Takes back the last edit (again: puts it back) |
+| `flow.py graph repair --by LINE` | Writes the asset again from its signed edit log. Mends an asset a cut-short run left one edit behind, one that is missing, one changed outside `flow.py graph` (that change is discarded: the log is the record), and a log that ends in half a line. A log whose own chain or signatures are broken is not mended |
 
 Anyone may read, with no badge:
 

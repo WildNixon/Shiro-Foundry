@@ -297,31 +297,58 @@ def office_key(d):
         return None
 
 
+def log_problems(log, key=None, off=None):
+    """(lines, the hash of the last sound entry). The edit log by itself: every entry readable, in order, following
+    the one before, and signed when the office key is at hand."""
+    lines, prev = [], None
+    for i, e in enumerate(log, 1):
+        if not isinstance(e, dict) or "unreadable" in e or e.get("seq") != i or e.get("prev") != prev:
+            lines.append(f"TAMPERED: edit log entry {i} is unreadable, out of order or does not follow the one before")
+            break
+        if key and off and e.get("sig") != off.sign(key, canon({k: v for k, v in e.items() if k != "sig"})):
+            lines.append(f"TAMPERED: edit log entry {i} ({e.get('op')} by {e.get('by')}) does not carry the office's signature")
+        prev = sha(e)
+    return lines, prev
+
+
+def behind(g, log):
+    """True when the asset is exactly what the edit before the last one left: the last edit was logged and the run
+    was cut short before the asset was written (write() logs first). Nothing was changed by hand."""
+    if not log or not isinstance(log[-1], dict):
+        return False
+    if g is None:
+        return len(log) == 1
+    if len(log) < 2 or not isinstance(log[-2], dict):
+        return False
+    return g.get("head") == log[-1].get("prev") and body_hash(g) == log[-2].get("graph")
+
+
 def verify(root, office_dir=None):
     """(ok, lines). Not ok: the asset differs from what the last logged edit left, or the chain or a signature
-    is broken. No asset at all is ok (not seeded yet)."""
+    is broken. No asset at all is ok (not seeded yet). An asset that is one logged edit behind its log (a run cut
+    short between the two writes) is ok and said: it is sound, and the next edit or `graph repair` finishes it."""
     g, bad = load(root)
     log = read_log(root)
     if g is None and not bad and not log:
         return True, [f"no graph asset yet: flow.py reads links from {ROADMAP}'s prose until the manager runs graph seed"]
     lines = list(bad)
+    d, off = office()
+    d = Path(office_dir) if office_dir else d
+    key = office_key(d) if d else None
+    if log and not bad:
+        chain, prev = log_problems(log, key, off)
+        if not chain and behind(g, log):
+            last = log[-1]
+            return True, [f"graph ok, one edit behind its log: edit {len(log)} ({last.get('op')} by {last.get('by')}) was logged "
+                          f"and {ASSET.as_posix()} was not yet written (a run was cut short). The next graph edit, or "
+                          "`flow.py graph repair --by <the manager's line>`, writes it"]
     if g is None:
         return False, lines or [f"{LOG.as_posix()} exists but {ASSET.as_posix()} does not"]
     if not log:
         return False, lines + [f"{ASSET.as_posix()} has no edit log beside it: it was not written by flow.py graph"]
-    d, off = office()
-    d = Path(office_dir) if office_dir else d
-    key = office_key(d) if d else None
-    prev, ok = None, not bad
-    for i, e in enumerate(log, 1):
-        if "unreadable" in e or e.get("seq") != i or e.get("prev") != prev:
-            lines.append(f"TAMPERED: edit log entry {i} is unreadable, out of order or does not follow the one before")
-            ok = False
-            break
-        if key and off and e.get("sig") != off.sign(key, canon({k: v for k, v in e.items() if k != "sig"})):
-            lines.append(f"TAMPERED: edit log entry {i} ({e.get('op')} by {e.get('by')}) does not carry the office's signature")
-            ok = False
-        prev = sha(e)
+    chain, prev = log_problems(log, key, off)
+    lines += chain
+    ok = not bad and not chain
     if ok and log[-1].get("graph") != body_hash(g):
         lines.append(f"TAMPERED: {ASSET.as_posix()} is not what the last logged edit left "
                      f"(entry {len(log)}, {log[-1].get('op')} by {log[-1].get('by')}); it was changed outside flow.py graph")
@@ -430,31 +457,129 @@ def manager(by, office_dir=None):
     return rec, d, off, key
 
 
-def write(root, g, entry_fields, off, key, d):
-    """Under the office lock: append the signed log entry and write the asset it describes."""
-    root = Path(root)
-    (root / ASSET).parent.mkdir(parents=True, exist_ok=True)
+def ordered(g):
+    """The graph in the order the asset keeps it (what body_hash is taken of)."""
     g["nodes"] = dict(sorted(g["nodes"].items(), key=lambda kv: (TYPES.index(kv[1]["type"]), sortkey(kv[0]))))
     g["edges"] = sorted(g["edges"], key=lambda e: (sortkey(e["to"]), sortkey(e["from"])))
+    return g
+
+
+def write_asset(root, g):
+    """The asset written whole or not at all."""
+    fp.atomic_write(Path(root) / ASSET, json.dumps({"v": g["v"], "head": g["head"], "nodes": g["nodes"], "edges": g["edges"]},
+                                                   indent=1, ensure_ascii=False) + "\n")
+
+
+def append_log(root, entry):
+    """One line at the end of the edit log, on disk before this returns. A write that fails part way (a full disk)
+    is taken back out, so the log never ends in half a line."""
+    f = Path(root) / LOG
+    f.parent.mkdir(parents=True, exist_ok=True)
+    size = f.stat().st_size if f.exists() else 0
+    try:
+        with open(f, "a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:  # a file system without fsync: the line is written all the same
+                pass
+    except BaseException:
+        try:
+            os.truncate(f, size)
+        except OSError:
+            pass
+        raise
+
+
+def write(root, g, entry_fields, off, key, d):
+    """Under the office lock: append the signed log entry, then write the asset it describes. The log goes first:
+    an entry holds the whole change (kind, key, before, after) and the hash of the graph after it, so a run cut
+    short between the two writes leaves an asset that is one edit behind and can be brought up from the log
+    (catch_up). The other order left an asset no entry described, which read as tampering and could not be mended."""
+    root = Path(root)
+    ordered(g)
     log = read_log(root)
     entry = {"seq": len(log) + 1, "at": int(time.time()), **entry_fields, "prev": sha(log[-1]) if log else None,
              "graph": body_hash(g)}
     entry["sig"] = off.sign(key, canon(entry))
     g["head"] = sha(entry)
-    tmp = root / (ASSET.as_posix() + ".tmp")
-    tmp.write_text(json.dumps({"v": g["v"], "head": g["head"], "nodes": g["nodes"], "edges": g["edges"]}, indent=1,
-                              ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    for _ in range(50):
-        try:
-            os.replace(tmp, root / ASSET)
-            break
-        except OSError:  # a file a reader has open this instant may refuse the replace; try again shortly
-            time.sleep(0.05)
-    else:
-        os.replace(tmp, root / ASSET)
-    with open(root / LOG, "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+    append_log(root, entry)
+    write_asset(root, g)
     return entry
+
+
+def rebuild(log):
+    """The graph the edit log describes: every entry's change applied in order from nothing, each checked against
+    the hash the entry carries. Returns (graph, None), or (None, why) at the first entry that does not fit."""
+    g = empty()
+    for i, e in enumerate(log, 1):
+        try:
+            put(g, e["kind"], e["key"], e["after"])
+            ordered(g)
+        except (KeyError, TypeError, ValueError, AttributeError) as x:
+            return None, f"edit log entry {i} cannot be applied ({type(x).__name__})"
+        if body_hash(g) != e.get("graph"):
+            return None, f"edit log entry {i} does not lead to the graph it names"
+    g["head"] = sha(log[-1]) if log else None
+    return g, None
+
+
+def catch_up(root):
+    """Under the office lock, before an edit: when the asset is one logged edit behind (behind()), write it from the
+    log. Returns the entry that was finished, or None when there was nothing to do or the log does not rebuild."""
+    g, bad = load(root)
+    log = read_log(root)
+    if bad or not behind(g, log) or log_problems(log)[0]:
+        return None
+    new, why = rebuild(log)
+    if why:
+        return None
+    write_asset(root, new)
+    return log[-1]
+
+
+def repair(root, by, office_dir=None):
+    """`graph repair`: the asset written again from its signed edit log, by the manager's badge. It mends an asset a
+    cut-short run left behind, one changed outside flow.py graph (the change is discarded: the log is the record),
+    one that is missing, and a log whose last line is half written. A log whose chain or signatures are broken is
+    not mended: that is not a crash."""
+    rec, d, off, key = manager(by, office_dir)
+    why = freeze_refusal("graph repair", root, d)
+    if why:
+        raise Refused(why)
+    with off.locked(d):
+        log = read_log(root)
+        if not log:
+            raise Refused("there is no edit log to repair from" + ("" if load(root)[0] is None else
+                          f": {ASSET.as_posix()} was not written by flow.py graph"))
+        cut = False
+        if isinstance(log[-1], dict) and "unreadable" in log[-1] and not log_problems(log[:-1], key, off)[0]:
+            log, cut = log[:-1], True  # half a line at the end: an append that was cut short
+        chain, _ = log_problems(log, key, off)
+        if chain or not log:
+            raise Refused("the edit log itself is not sound, so nothing is rebuilt from it: " + "; ".join(chain or ["it holds no whole entry"]))
+        new, why = rebuild(log)
+        if why:
+            raise Refused(f"the edit log does not rebuild ({why}); nothing was written")
+        g, bad = load(root)
+        same = g is not None and not bad and body_hash(g) == body_hash(new) and g.get("head") == new["head"]
+        if same and not cut:
+            print(f"nothing to repair: {ASSET.as_posix()} is what its {len(log)} logged edit(s) left")
+            return 0
+        if cut:
+            f = Path(root) / LOG
+            text = f.read_text(encoding="utf-8")
+            fp.atomic_write(f, "".join(line + "\n" for line in text.splitlines()[:-1] if line.strip()))
+            print(f"took a half-written last line out of {LOG.as_posix()} (an append that was cut short)")
+        if not same:
+            was = ("was missing" if g is None and not bad else "could not be read" if g is None else
+                   "was one edit behind its log" if behind(g, log) else "had been changed outside flow.py graph: that change is discarded")
+            write_asset(root, new)
+            print(f"graph repaired by {rec['id']}: {ASSET.as_posix()} {was}; it now holds {len(new['nodes'])} nodes and "
+                  f"{len(new['edges'])} links, as its {len(log)} logged edit(s) left them")
+    print(f"commit {ASSET.as_posix()} and {LOG.as_posix()} with the map")
+    return 0
 
 
 def sortkey(nid):
@@ -469,6 +594,10 @@ def edit(root, by, op, change, office_dir=None):
     if why:
         raise Refused(why)
     with off.locked(d):
+        done = catch_up(root)  # an edit a cut-short run logged and did not write: finished first
+        if done:
+            print(f"finished graph edit {done.get('seq')} ({done.get('op')} by {done.get('by')}): it was logged and "
+                  f"{ASSET.as_posix()} had not been written")
         g, bad = load(root)
         if op == "seed":
             if g is not None or read_log(root):
@@ -480,7 +609,8 @@ def edit(root, by, op, change, office_dir=None):
             ok, lines = verify(root, d)
             if not ok:
                 raise Refused("the asset does not match its edit log, so no edit is added on top of it: "
-                              + "; ".join(x for x in lines if x.startswith("TAMPERED")))
+                              + "; ".join(x for x in lines if x.startswith("TAMPERED"))
+                              + ". `flow.py graph repair --by <the manager's line>` writes the asset again from the log")
         kind, k, before, after, text = change(g)
         loop = cycle(g["edges"])
         if loop:
@@ -614,6 +744,7 @@ def main(argv, root, model=None):
     s.add_argument("--type", choices=TYPES)
     s.add_argument("--note")
     sub.add_parser("undo", parents=[by])
+    sub.add_parser("repair", parents=[by])
     s = sub.add_parser("show")
     s.add_argument("id", nargs="?")
     s = sub.add_parser("trace")
@@ -651,6 +782,8 @@ def run(a, root, model):
                 print("  " * depth + link_text(e))
         return 0
 
+    if a.cmd == "repair":
+        return repair(root, a.by)
     blocks = blocks_in(root)
     if a.cmd == "seed":
         def change(g):

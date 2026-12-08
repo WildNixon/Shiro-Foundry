@@ -119,6 +119,8 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 
 ## 4. Crash safety of the graph and of held edits
 
+**Status: done** (see the changelog's Unreleased section). `graph verify` does not write: it reports an asset one edit behind as sound, and the next edit or `graph repair` writes it. `graph repair` also discards a change made by hand, which the plan left open; a log whose own chain or signatures are broken is still the user's to settle. The chart pages were run in Chromium after the escaping change: no script error on either page.
+
 | | Finding | Where |
 |---|---|---|
 | **R** Med | A graph edit replaces the asset, then appends the log. A failure in between leaves it TAMPERED for good: no repair command, and the hook blocks restoring the file with git. | `tools/flow_graph.py:444-456` |

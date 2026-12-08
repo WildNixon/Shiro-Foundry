@@ -138,6 +138,9 @@ def main():
     check("confirm twice is refused", rc == 3, out)
     rc, out = run(*G, "link", "Q1", "Q2", by=mgr["line"])
     check("push blocks link by the map's shift", rc == 0 and edges()["Q1>Q2"]["out"] == "then", out)
+    rc, out = run("selftest")
+    check("a block linked to the block after it is not read as a milestone (the selftest still passes)",
+          rc == 0 and "Q2 is a milestone" not in out and "Q2 is in" not in out, out)
     rc, out = run(*G, "link", "Q1", "M1", by=mgr["line"])
     check("a block runs a milestone", rc == 0 and (edges()["Q1>M1"]["out"], edges()["Q1>M1"]["in"]) == ("runs", "push"), out)
     rc, out = run(*G, "link", "Q9", "M1", by=mgr["line"])
@@ -304,6 +307,103 @@ def main():
     log.unlink()
     rc, out = run(*G, "verify")
     check("an asset with no log is not ok", rc == 1 and "no edit log" in out, out)
+
+    # --- a run cut short, and repair: a second project with the same office ---
+    root2 = tmp / "root2"
+    (root2 / "docs" / "progress").mkdir(parents=True)
+    (root2 / "docs" / "ROADMAP.md").write_text(ROADMAP, encoding="utf-8")
+    (root2 / "docs" / "progress" / "state.json").write_text(json.dumps(STATE), encoding="utf-8")
+    asset2, log2 = root2 / "docs" / "flow" / "road.graph.json", root2 / "docs" / "flow" / "road.edits.jsonl"
+    M = mgr["line"]
+
+    def run2(*args, by=None):
+        return run("graph", *args, by=by, at=root2)
+
+    def edges2():
+        return {f"{e['from']}>{e['to']}" for e in json.loads(asset2.read_text(encoding="utf-8"))["edges"]}
+
+    rc, out = run2("seed", by=M)
+    check("the second project is seeded", rc == 0, out)
+    before = asset2.read_text(encoding="utf-8")
+    rc, out = run2("link", "M1", "M3", "--why", "the boot path", by=M)
+    check("a link is made", rc == 0 and "M1>M3" in edges2(), out)
+    after = asset2.read_text(encoding="utf-8")
+    # the edit was logged and the asset not yet written: what a kill between the two writes leaves (the log goes first)
+    asset2.write_text(before, encoding="utf-8", newline="\n")
+    rc, out = run2("verify")
+    check("an asset one logged edit behind its log is sound, and said to be behind: not TAMPERED",
+          rc == 0 and "one edit behind its log" in out and "TAMPERED" not in out, out)
+    rc, out = run("selftest", at=root2)
+    check("... and flow.py's selftest still passes on it", rc == 0, out)
+    rc, out = run2("node", "set", "M1", "--note", "after the cut", by=M)
+    check("the next edit first finishes the one that was cut short, then makes its own",
+          rc == 0 and "finished graph edit 2" in out and "M1>M3" in edges2()
+          and json.loads(asset2.read_text(encoding="utf-8"))["nodes"]["M1"].get("note") == "after the cut", out)
+    rc, out = run2("verify")
+    check("the graph verifies plainly afterwards", rc == 0 and "graph ok: " in out and "3 edits" in out, out)
+    # the same cut again, mended by repair
+    before = asset2.read_text(encoding="utf-8")
+    run2("unlink", "M1", "M3", by=M)
+    asset2.write_text(before, encoding="utf-8", newline="\n")
+    rc, out = run2("repair", by=emp["line"])
+    check("repair is the manager's: a crew badge is refused", rc == 3 and "may read the graph but not edit" in out, out)
+    rc, out = run2("repair", by=M)
+    check("repair writes an asset that was one edit behind from its log", rc == 0 and "was one edit behind its log" in out and "M1>M3" not in edges2(), out)
+    rc, out = run2("repair", by=M)
+    check("repair with nothing to mend says so and writes nothing", rc == 0 and "nothing to repair" in out, out)
+    # changed outside flow.py graph: TAMPERED, an edit is refused and names repair, repair discards the change
+    doc = json.loads(asset2.read_text(encoding="utf-8"))
+    doc["nodes"]["M2"]["note"] = "typed by hand"
+    asset2.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8", newline="\n")
+    rc, out = run2("verify")
+    rc2, out2 = run2("node", "set", "M3", "--note", "x", by=M)
+    check("an asset changed by hand is TAMPERED, and an edit on top of it is refused and names repair",
+          rc == 1 and "changed outside flow.py graph" in out and rc2 == 3 and "graph repair" in out2, out + out2)
+    rc, out = run2("repair", by=M)
+    check("repair puts back what the log says and says the hand change is discarded",
+          rc == 0 and "that change is discarded" in out and "note" not in json.loads(asset2.read_text(encoding="utf-8"))["nodes"]["M2"]
+          and run2("verify")[0] == 0, out)
+    # an asset that is gone, and a log that ends in half a line
+    asset2.unlink()
+    rc, out = run2("repair", by=M)
+    check("repair writes a missing asset again", rc == 0 and "was missing" in out and asset2.exists() and run2("verify")[0] == 0, out)
+    whole = log2.read_text(encoding="utf-8")
+    with open(log2, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write('{"seq": 9, "by": "MGR')
+    rc, out = run2("verify")
+    rc2, out2 = run2("repair", by=M)
+    check("a log that ends in half a line (an append cut short) is TAMPERED until repair takes the half line out",
+          rc == 1 and rc2 == 0 and "half-written last line" in out2 and log2.read_text(encoding="utf-8") == whole
+          and run2("verify")[0] == 0, out + out2)
+    # a log whose chain is broken is not a crash, and is not mended
+    lines = whole.splitlines()
+    first_entry = json.loads(lines[1])
+    first_entry["key"] = "M1>M2"
+    log2.write_text("\n".join([lines[0], json.dumps(first_entry, sort_keys=True)] + lines[2:]) + "\n", encoding="utf-8", newline="\n")
+    kept = asset2.read_text(encoding="utf-8")
+    rc, out = run2("repair", by=M)
+    check("repair refuses a log whose own chain or signatures are broken, and writes nothing",
+          rc == 3 and "not sound" in out and asset2.read_text(encoding="utf-8") == kept, out)
+    log2.write_text(whole, encoding="utf-8", newline="\n")
+    # an append that fails part way leaves no half line
+    import flow_graph
+    size = log2.stat().st_size
+    real_fsync = flow_graph.os.fsync
+
+    def cut(_fd):
+        raise KeyboardInterrupt  # after the line was written and flushed: the worst moment
+
+    flow_graph.os.fsync = cut
+    try:
+        flow_graph.append_log(root2, {"seq": 99, "note": "never whole"})
+        stopped = False
+    except KeyboardInterrupt:
+        stopped = True
+    finally:
+        flow_graph.os.fsync = real_fsync
+    check("an append that is cut short is taken back out: the log is as long as before",
+          stopped and log2.stat().st_size == size and run2("verify")[0] == 0, str(log2.stat().st_size - size))
+    check("the scratch project's asset is the one the last sound edit left", after != "" and run2("verify")[0] == 0)
 
     # hand-in: a crew branch that changes the graph is sent back; the manager's is not (identity by env, no git config)
     repo = tmp / "repo"

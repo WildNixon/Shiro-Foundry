@@ -21,7 +21,7 @@ profile's (.foundry/foundry.toml, the [paths] table), named here by its default:
                      project does not have yet (no state, office, gym series or seeded graph) are NOTE lines only.
                      selftest --logic runs just the tool's own checks, with no project read
   flow.py graph ...  the road graph asset (road.graph.json under paths.flow): show, trace and verify for anyone;
-                     seed, link, unlink, confirm, node and undo for the manager's badge or the founder's
+                     seed, link, unlink, confirm, node, undo and repair for the manager's badge or the founder's
                      (flow_graph.py; graph -h)
 
 Which milestone must come first and which decision gates what is read from the road graph asset once the manager
@@ -491,7 +491,9 @@ def build_model(root, now):
         after = collections.defaultdict(list)
         for e in G["edges"]:
             after[(e["to"], e["in"])].append(e)
-        for mid in set(rms) | {e["to"] for e in G["edges"] if e["in"] == "after"}:
+        # a milestone the graph names: the target of a milestone's "done" link. A push block's link to the block
+        # after it also ends in a pin called "after" (flow_graph.LINKS), and a block is no milestone.
+        for mid in set(rms) | {e["to"] for e in G["edges"] if e["in"] == "after" and e["out"] == "done"}:
             r = rms.setdefault(mid, {"theme": "", "closes": [], "why": "", "deps": [], "dgates": [], "last": False})
             r["deps"], r["dgates"] = [e["from"] for e in after[(mid, "after")] if flow_graph.type_of(e["from"]) == "milestone"], []
         for did, d in decisions.items():
@@ -1510,6 +1512,16 @@ def logic_checks():
     with tempfile.TemporaryDirectory(prefix="foundry-flow-selftest-") as td:
         empty = Path(td) / "empty"
         empty.mkdir()
+        # every input under the temp root, whatever the profile says: an absolute paths.office (or any other) in
+        # the profile would otherwise point this "empty project" at the real one
+        global at
+        real_at, real_graph_at = at, flow_graph.at
+
+        def under(root, name):
+            p = Path(str(P.get(f"paths.{name}")))
+            return Path(root) / (name if p.is_absolute() else p)
+
+        at = flow_graph.at = under
         try:
             M = build_model(empty, dt.datetime.now().timestamp())
             F = flow_numbers(M)
@@ -1523,6 +1535,8 @@ def logic_checks():
             check("an empty project reads no graph and says so", M["graph"] is None and M["graph_ok"])
         except Exception as e:  # a traceback here is the failure this case is for
             check(f"an empty project builds without an error ({type(e).__name__}: {e})", False)
+        finally:
+            at, flow_graph.at = real_at, real_graph_at
     return bad
 
 
