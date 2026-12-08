@@ -37,12 +37,12 @@ It is the project-neutral form of a routine worked out over several weeks of run
 | `sweep.py` | A counted sweep of every gym lane, one at a time, that stops the moment the tree it counts changes |
 | `board.py` | The progress map: one page built from the state, the gym's series files, the office and the roadmap, with checks that make a stale map announce itself; the manager's `brief`; every routine state edit; the decision register |
 | `journal.py` | The shift journal: holes in the skills and tools, failures of the process, improvements, and the plan you approve; lessons carry between crews |
-| `flow.py`, `flow_graph.py`, `flow_page.py` | The road to the goal as a dependency graph, the pipeline step of every milestone, where work waits |
+| `flow.py`, `flow_graph.py`, `flow_page.py` | The road to the goal as a dependency graph, the pipeline step of every milestone, where work waits; `graph repair` rewrites the graph from its signed edit log after a crash |
 | `plan_flow.py` | Plan charts: a design drawn from one TOML file, to judge before it is built |
 | `gym_init.py` | Scaffolds the smallest gym the tools can read: a runner, the kit, an example lane, prereg and contract templates |
 | `lanes_for.py` | Which gym lanes a set of changed files can move |
 | `founder.py` | `init` (scaffold a project), `doctor` (is the install whole), `audit` (the roadmap audit), `push new` (a push plan's starter) |
-| `foundry_profile.py` | Reads the project's profile for every other tool |
+| `foundry_profile.py` | Reads the project's profile for every other tool, and holds the one lock and the one whole-file write they all use for shared files |
 
 **Hooks** (`hooks/`, optional): `graph_readonly.py` refuses a direct edit of the road graph's files; `no_python_stdin.py` refuses python fed on stdin, for hosts where that hangs.
 
@@ -64,6 +64,7 @@ It is the project-neutral form of a routine worked out over several weeks of run
 | [Troubleshooting](docs/troubleshooting.md) | Refusals and warnings, and what to do about each |
 | [Adopting](docs/adopting.md) | An existing project, or one that runs older copies of these tools |
 | [Known holes](docs/HOLES.md) | What is not verified, not enforced or still missing |
+| [Action plans](docs/ACTION-PLAN.md) | The third review's 60 findings in nine plans, with what is done and what is left |
 
 ## Requirements
 
@@ -136,7 +137,9 @@ runs each tool's selftest and the test files. All of them work in temp folders. 
 
 ## Status
 
-Version 0.2.1. The tools are ports of ones in daily use, extended for general use; the general forms of the skills have not yet been run on a new project from a clean start by anyone but their authors. [Known holes](docs/HOLES.md) lists what is unverified, not enforced or missing, and [the changelog](CHANGELOG.md) what changed.
+Version 0.2.1, with unreleased fixes on top. A third review of 0.2.1 found 60 defects that were on no list; they are grouped into nine [action plans](docs/ACTION-PLAN.md), and the first four are done: the gym and the sweep working together on a new project, one lock for every shared file, the hand-in check's walls, and crash safety of the graph and of held edits. Those four were the ones where a tool could report something false or lose work. Five remain (damaged input, the hooks, install and version, speed, upkeep). The fixes pass the whole suite on Linux; they have not yet run in CI on macOS and Windows.
+
+The tools are ports of ones in daily use, extended for general use; the general forms of the skills have not yet been run on a new project from a clean start by anyone but their authors. [Known holes](docs/HOLES.md) lists what is unverified, not enforced or missing, and [the changelog](CHANGELOG.md) what changed.
 
 ## License
 

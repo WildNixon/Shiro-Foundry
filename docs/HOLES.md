@@ -1,6 +1,6 @@
 # Known holes
 
-What is not verified, not enforced or still missing at 0.2.1, most important first. The first audit's list (0.1.0) had 28 items; the changelog says which were closed and how. What is left is here, with nothing rounded up.
+What is not verified, not enforced or still missing at 0.2.1 and the unreleased fixes on top of it, most important first. The first audit's list (0.1.0) had 28 items; the changelog says which were closed and how. What is left is here, with nothing rounded up.
 
 ## Not verified
 
@@ -39,7 +39,7 @@ What is not verified, not enforced or still missing at 0.2.1, most important fir
 24. The defaults of `measure.grader_owned` and `measure.records` are written as `gym/...`. A project that moves `paths.gym` must change those two lists with it.
 25. On Windows, when Git's `bash` is not first on the PATH, the queue can find the WSL launcher's `bash.exe` instead (it fails with "no installed distributions"). Set `resource.shell` to the shell you mean.
 26. `board.py init` and `check` ignore the starter roadmap, but two commands do not: `decide ask` numbers past the starter's example decisions, and `milestone set` on an id the starter names still takes that milestone from the starter. `milestone sync` refreshes the planned ones after the founder writes the real roadmap; one already in progress keeps its starter title until it is renamed by hand.
-27. Two independent reviews of this release found 8 High and 17 Medium defects between them; all were fixed and most fixes have a test that fails without them. A third review has not been done. The walls most worth a fresh pair of eyes are the hand-in check (`office.py handin`), the sweep's "was this lane really run" rule, and the hook's shell matching.
+27. Two independent reviews of 0.2.1 found 8 High and 17 Medium defects between them; all were fixed and most fixes have a test that fails without them. A third review then found 60 more that were on no list ([the action plans](ACTION-PLAN.md)). Plans 1 to 4 are done and unreleased: the gym with the sweep, the locks, the hand-in check's walls, crash safety. Still open from that review: damaged and wrong-typed input that ends a command in a traceback (plan 5), the hooks' missed and over-eager matches (plan 6), an installer with no manifest or version check (plan 7), speed (plan 8) and the size of the two largest files (plan 9). The fixes of plans 1 to 4 have run on Linux only: the lock's check of whether a process is alive has a Windows path of its own that no run has exercised.
 
 ## The source projects
 
