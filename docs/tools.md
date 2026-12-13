@@ -88,21 +88,23 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 | Command | Who | What it does |
 |---|---|---|
 | `office.py clock-in --badge LINE` | Everyone | Presents the badge. Refused for a changed line, a revoked badge, or one already on the clock |
-| `office.py progress --badge LINE --pct N [--eta 40m\|17:50] [--note TEXT] [--waiting-on EMP-07\|MGR-3-counted] [--run DIR]` | Everyone | Posts progress. `--eta` is the time left (a bare number is minutes) or a clock time. `--waiting-on`: not STALE or OVERDUE while that badge's (or queue id's) job holds a seat or waits. `--run`: a run folder, recorded by its absolute path |
+| `office.py progress --badge LINE --pct N [--eta 40m\|17:50] [--note TEXT] [--waiting-on EMP-07\|MGR-3-counted] [--run DIR]` | Everyone | Posts progress. `--eta` is the time left, a clock time, or a date and time for a job held until then (`2030-01-15T08:00`); one more than 14 days off is refused (a bare number is minutes) or a clock time. `--waiting-on`: not STALE or OVERDUE while that badge's (or queue id's) job holds a seat or waits. `--run`: a run folder, recorded by its absolute path |
 | `office.py me --badge LINE` | Everyone | Your own record: the brief again, what the manager amended, the manager on the clock, a freeze, your place in the queue and an estimate of its start. Writes nothing |
 | `office.py status [--badge LINE] [--json]` | Everyone | `me` with a badge; the roster without one |
 | `office.py roster [--json]` | Everyone | Who is on the clock, their job, percent and approximate finish; the shared resource's seats, who holds each and who waits; a freeze or a counted run. In the JSON a badge's `plate` is its plate file, or null when none was drawn |
 | `office.py runs [--id EMP-07]` | Everyone | The run folders the crew posted, newest first |
 | `office.py fail --badge LINE --what TEXT [--lane L] [--run-id R] [--verdict V] [--plan TEXT]` | Everyone | Reports a failure. It gets a report number, `R<seq>`; the manager files it with `board.py fail --from R<seq>` |
-| `office.py clock-out --badge LINE --result done\|partial\|failed\|handed-off [--note TEXT] [--commits a,b]` | Everyone | Clocks out. A sha the repository does not hold is refused |
+| `office.py clock-out --badge LINE --result done\|partial\|failed\|handed-off\|cancelled [--note TEXT] [--commits a,b]` | Everyone | Clocks out. A sha the repository does not hold is refused. `done`, `handed-off` and `cancelled` (a badge hired by mistake and never used) close the badge: `clock-in` refuses it afterwards, and follow-up work is a new hire |
 | `office.py clock-out --by MGR_LINE --id EMP-07 --result lost [--note TEXT]` | Manager | Clocks out an employee who is gone |
 
 ### Hand-ins
 
 | Command | Who | What it does |
 |---|---|---|
-| `office.py handin --badge LINE [--base main] [--commits a,b] [--file REPORT.md]` | Employee | Run in your own worktree before clock-out. Checks the branch against the badge and writes `<office>/handins/<ID>.md` with the report file's text |
+| `office.py handin --badge LINE [--base main] [--commits a,b] [--file REPORT.md \| --text "the report"]` | Employee | Run in your own worktree before clock-out. Checks the branch against the badge and writes `<office>/handins/<ID>.md` with the report file's text |
 | `office.py handin --badge LINE --repo DIR --by MGR_LINE` | Manager | The same check, run for an employee. Logged under the manager, so it does not count as the employee being heard |
+
+`handin` takes the report once: `--file` for a file, or `--text` for a hire that cannot write one (a temp in an isolated worktree). A text report is held to every check a file is. `--file` given twice is refused. A warning says when `FOUNDRY_PROFILE`, `FOUNDRY_MAIN_BRANCH` or a `FOUNDRY_MEASURE_*` variable was set for the check: each stands in for the profile and can move the walls, so the manager runs it again without them.
 
 `--base` is the branch you were cut from (default: the profile's `main_branch`). Without `--commits`, the commits checked are those on the branch past the base. A re-run without `--file` keeps the report an earlier run filed. An earlier READY hand-in with a different report is kept as `<ID>.<n>.md`. The hand-in file's heading names the badge, its title and READY or NOT READY.
 
@@ -311,6 +313,7 @@ Each edit sets `updated`, writes the state and rebuilds the map. Each command ta
 | `board.py usage 12 [--stop 80] [--reset 2030-01-07T01:00-06:00]` | `usage` | A weekly-usage point, in percent. A later `--reset` starts a new line of points |
 | `board.py block 3 done [--note "text"]` | `shift.blocks[2]` | Statuses: `done`, `partial`, `skipped`, `in-progress`, `pending`, `blocked`, `paused` |
 | `board.py fail --what "text" [--lane L] [--run-id R] [--verdict V] [--plan P] [--owner O] [--status open\|planned\|fixed\|dropped] [--from R12,R13]` | `failures` | The next `F<nnn>`. Without `--status`, an entry with a plan and an owner is `planned`, any other `open` |
+| `board.py fail set F012 [--status open\|planned\|fixed\|dropped] [--note "text"] [--commit SHA] [--plan P] [--owner O]` | `failures` | Changes one that is filed: plans it, closes it, reopens it. Closing (`fixed`, `dropped`) takes `--note` or `--commit`, and records the day in `closed`; a note is dated and added to the notes before it. A `--what` under 10 characters is not filed (exit 3) |
 | `board.py rr --kind review\|research --by "TMP-1 x" --topic "text" [--report P] [--commit C] [--finding "a \| b"] [--action "a \| b"] [--slot day] [--date 2030-01-02]` | `research_review` | The next `RR<nnn>` |
 | `board.py log add --by MGR-1 --title "text" [--slot day] [--done "a \| b"] [--not-done "a \| b"] [--verdicts "G1 PASS \| G2 FAIL"] [--commits a,b] [--next "text"] [--crew-file crew.json \| --crew "a \| b"]` | `log` | A log entry at the top, dated from the clock. `--crew-file` takes the JSON list `office.py end-shift --out` wrote |
 | `board.py now [--headline "text"] [--position "text"] [--tree <sha>\|auto]` | `now` | At least one of the three. `--tree auto` is the last commit on this branch that is not only records (the map's files, reports, notes, run records) |
@@ -558,6 +561,7 @@ It runs every tool's `selftest`, the two hooks' selftests, and every file under 
 | `tests/board_edits_test.py` | The board's edit commands, the freeze marker, the stage-exit reader and the starter roadmap |
 | `tests/board_guard_test.py` | The board's counted-run guard: held edits and their replay |
 | `tests/board_ends_test.py` | An end the user set for a manager's slot (`ends` in `rota.days`) |
+| `tests/lessons_test.py` | The commands a real project had to work around: closing a failure, `--help`, a text hand-in, a closed badge, an estimate as a date |
 | `tests/lock_test.py` | Shared files under several processes at once: parallel `board.py` edits, locks left by a process that is gone or held by one that runs, one badge key, a queue waiter after the host slept |
 | `tests/sweep_gym_test.py` | The sweep and the starter gym together: two lanes through the real runner, a command that is not found, a killed one |
 | `tests/sweep_test.py` | The sweep: its selftest, then a scratch shared resource, the freeze, a stop |

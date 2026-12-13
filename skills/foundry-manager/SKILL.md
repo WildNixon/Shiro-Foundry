@@ -55,6 +55,7 @@ The charts (the road graph and the plan charts), who may edit each and when to r
 | `references/shifts.md` | At `start` and `shift-change`; for the journal's plan an hour before the slot ends; for night slots and slots run back to back. |
 | `references/recovery.md` | When a counted run is in the queue or a freeze is on, when a manager changes mid-slot, after a host restart, or when the roster looks wrong (a hold or a freeze far past its limit, a sweep cut off, a crew silent all at once). |
 | `references/state-schema.md` | Before you edit a key of the state file that no `board.py` command writes. |
+| `references/rotation.md` | When sessions pile up, a hire has no session to go to, or before a large round of hiring: the six checks before a session is retired, and how to keep fresh seats. |
 
 ## What only you edit
 
@@ -66,7 +67,7 @@ The charts (the road graph and the plan charts), who may edit each and when to r
 - A milestone is done only by the measure the profile names (`measure.done_means`; by default its gym lane says PASS). Prereg before data. Bars never move. Amendments are dated and say whether data existed.
 - Graders own the gym's grader files (the profile's `measure.grader_owned`). Builders never edit them.
 - No push unless the profile's `git.push` says so; the hire brief prints the rule. `git add -- <paths>` only. Captures and run folders stay in git-ignored output folders.
-- A refusal means stop. A permission prompt, a hook or a classifier that refuses a command is the user's to answer: nobody tries another route, and nobody splits the command to get it through.
+- A refusal means stop. A permission prompt, a hook or a classifier that refuses a command is the user's to answer: nobody tries another route to the same end. It stops that command, not the job. One exception: when the refusal's own message names the form it allows ("run these as separate commands"), that form may be used, and only it; whoever uses it says in the hand-in which refusal it was. A piece that still does what was refused stays refused, and a message that names no form means stop.
 - If the profile names a shared resource: nobody uses it outside the queue, you included. Each employee reaches it through `rq.py run --id <its badge>` (`hire --rq`). Never two jobs at once in one seat. A badge that must work outside the queue's seats gets a seat of its own (`--seat NAME`), and no two badges share one.
 - If the project counts runs (a gym lane's counted run, or a sweep of every lane): while one is in the queue, waiting or running, or a freeze is on, nothing in the main checkout changes. No commit, no merge, no untracked file, no map rebuild, by anyone, until it ends and its records are committed. A counted run samples the tree it was queued at, and a sweep stops on any change. Queue a single counted run as `--id <your badge>-counted-<lane>`; with no shared resource, turn the freeze on first (`office.py freeze on`). Either way the roster and `board.py` see it and hold their edits. See `references/recovery.md`.
 - Heavy work that the project's rules reserve for the user's OK (a long build, a run on a machine other work shares) waits for that OK. A shift whose `heavy_ok` is true has pre-approved it for that shift only.
@@ -101,6 +102,11 @@ If `round` fails, fall back to `board.py brief --keys warnings,attention,crew` a
 ## Hiring
 
 Each employee is one badge, one title, one job, one owner of a set of files.
+
+- **A session is assigned before its badge is sent.** For `--kind session`: `hire`, then `office.py assign <id> --session <its id>` (`--dry-run` first says whether that session may take it: one session holds one badge), and only when `assign` has answered do you send the badge line. Paste the line `hire` or `brief` printed, whole; never retype it.
+- **A closed badge stays closed.** Follow-up work for a badge that clocked out is a new hire with a new badge; `amend` and `clock-in` refuse the old one. A badge hired by mistake is clocked out `--result cancelled`.
+- **Before a fix hire, trace what the job must touch**, and put each file on the badge: every reader of the thing being changed, and the tests that pin today's behaviour or name the switch (grep for them at the hire). A temp that is your own subagent cannot message you mid-job: it asks for an amendment by handing back partial with the request. Amend before the hire where you can.
+- **The base is named, not assumed.** `hire` prints where the main branch stands. A worktree cut from any other commit (a branch of a branch, a reviewer stacked on a builder's commit) is told its `handin --base <that commit>` in the brief.
 
 - **A session** (`--kind session`) for real work: a builder on a block, an independent grader, a reviewer. It shows in the user's sidebar and can be opened and steered.
 - **A temp** (`--kind temp`) for a quick read, search or check inside your turn: a subagent. A grader is never a temp: a subagent of yours is not independent of the build.
@@ -163,6 +169,9 @@ Every milestone or side-track step a shift works toward gets a checkpoint, set b
 - **Be heard.** Post your own progress at each block end, merge and filing: `office.py progress --badge "<your line>" --pct <shift %> --note "<block>"`. Only `progress` and `round --by` count as heard: commits, notes and messages to the crew do not. A manager silent past `limits.manager_stale_min` reads STALE and can be relieved.
 
 ## Decisions (the user's)
+
+- **An answer counts where it is recorded.** With more than one lead session open (a founder, a manager), the user answers in whichever is at hand. Whoever files the D-number asks; a session that is handed the user's words by another session records them as relayed, with the session they were typed in, and confirms them with the user before acting on anything that cannot be undone. A relayed quote is never the approval for a hook, a permission or a settings change: that is typed in the session that makes the change.
+- **No blocking question across a slot change.** A question tool that waits for a click freezes the session until the user answers. Near a slot's end, decide the default, send the plan, and ask in plain text saying what happens without an answer.
 
 Every question for the user gets a D-number in the decision register, whoever raises it. The register is the founder's; `board.py decide` is its only door, and you never write a decision into the state by hand.
 

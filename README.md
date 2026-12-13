@@ -64,6 +64,7 @@ It is the project-neutral form of a routine worked out over several weeks of run
 | [Troubleshooting](docs/troubleshooting.md) | Refusals and warnings, and what to do about each |
 | [Adopting](docs/adopting.md) | An existing project, or one that runs older copies of these tools |
 | [Known holes](docs/HOLES.md) | What is not verified, not enforced or still missing |
+| [Lessons from the Novel Foundry](docs/LESSONS.md) | What a third project that ran these tools for six days taught them, and what was done about each |
 | [Action plans](docs/ACTION-PLAN.md) | The third review's 60 findings in nine plans, with what is done and what is left |
 
 ## Requirements

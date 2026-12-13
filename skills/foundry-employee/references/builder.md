@@ -44,6 +44,10 @@ You change the product or its tooling. Each rule below is here because breaking 
 
 ## Before the hand-in
 
+- Write a check's output to your own worktree's output folder, in a file named with your badge id, and quote counts from that file. The session scratchpad can be shared between sessions: another run's output there has been handed in as one's own.
+- A check's result belongs to the commit it ran on. A code commit after it voids it; a docs-only commit does not. Say "passes at <sha>", never "passes".
+- To show a new test fails on the base: commit your fix first, then take the base's files from `git show <base>:<file>` or `git archive` into a scratch folder. Never check the base out over work that is not committed.
+- A helper script that rewrites files reads and writes bytes (or `newline=""`), splits lines on `\n` only, and ends with `git status` clean: text mode turns LF into CRLF on Windows, and `splitlines()` also splits on characters that are not line ends.
 - If your branch changes files the profile's hand-in check covers (`measure.handin_check_paths`, for example shipped code), `office.py handin` runs that check (`measure.handin_check`). Run it yourself first when your brief says so, and give its numbers in the hand-in. A change to a shared library grows or moves everything that links it.
 - A budget (size, time, memory) that the project keeps is raised only by that budget's own rule, and only after asking the manager. Check first whether the change can be made smaller.
 - Post each run folder with `progress --run`, and name it by absolute path in the report. A run lands in your worktree's output folder, not the main checkout's.

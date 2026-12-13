@@ -248,6 +248,26 @@ def cmd_doctor(argv):
     if wt and not Path(wt).is_absolute() and ignored(root, wt) is False:
         say("PROBLEM", f"git.worktrees ({wt}) is not git-ignored: the first crew worktree would make the main checkout "
                        "read as dirty to a counted run (add it to .gitignore)")
+    # the branch the crew is cut from and the hand-in check's walls stand against (main_branch in the profile)
+    mb = str(P.get("main_branch") or "main")
+    rc_mb, _, _ = git(root, "rev-parse", "--verify", "--quiet", mb + "^{commit}")
+    rc_here, here, _ = git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    here = here.strip() if rc_here == 0 else ""
+    if rc_here == 0 and rc_mb != 0:
+        say("PROBLEM", f"main_branch is {mb!r}, and this repository has no such branch: every hand-in check is refused or "
+                       "checks nothing. Name the branch the crew's work is merged into")
+    elif here and here not in (mb, "HEAD"):
+        say("note", f"the main checkout is on {here}, and main_branch is {mb}: the crew is cut from {mb} and `handin` checks "
+                    f"every branch against it. If the work of this project is merged into {here} for now (a long-lived "
+                    f"branch ahead of {mb}), set main_branch = \"{here}\" in the profile, and set it back in the commit "
+                    f"that merges {here} into {mb}; otherwise put the main checkout back on {mb}")
+    # git records the executable bit: on Windows a fresh worktree then shows files changed by their mode alone
+    if os.name == "nt":
+        rc_fm, fm, _ = git(root, "config", "--get", "core.fileMode")
+        if rc_fm == 0 and fm.strip().lower() == "true":
+            say("note", "core.fileMode is true on Windows: a file committed as executable shows as modified in every new "
+                        "worktree, and `handin` then says the tree is not clean. `git config core.fileMode false` in the "
+                        "main checkout settles it (the user's step: it changes the repository's own config)")
     say("ok" if P.path("state").is_file() else "PROBLEM",
         f"state {P.rel('state')}" + ("" if P.path("state").is_file() else " is missing (`board.py init`)"))
     if P.path("state").is_file() and read_json(P.path("state")) is None:

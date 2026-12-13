@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+Lessons from a third project, the Novel Foundry, that ran these tools for six days ([what it taught and what was done](docs/LESSONS.md)).
+
+- `board.py fail set F012 [--status ...] [--note ...] [--commit SHA] [--plan ...] [--owner ...]`: a filed failure is planned, closed and reopened by a command. There was none, and each manager used a script of its own.
+- `board.py fail` does not file a `--what` under 10 characters.
+- Every `board.py` command answers `--help` with its usage and runs nothing. Before, most refused it and `brief --help` ran the brief.
+- `office.py handin --text "the report"` for a hire that cannot write a report file; `--file` given twice is refused.
+- `office.py clock-in` refuses a badge that clocked out done, handed-off or cancelled; `cancelled` is a new clock-out result, for a badge hired by mistake.
+- `office.py hire` prints the `assign` line for a session badge (assign, then send) and where the main branch stands, with when `handin --base` is needed.
+- The refusal rule, in both skills and in every brief: a refusal stops that command, not the job, and the one form its own message names may be used. Before, the rule forbade what the worktree guard's message asks for.
+- `--eta` takes a date and time, and an estimate more than 14 days off is refused before it is written (one such value stopped every roster from printing).
+- `journal.py approve` records the user's approval of a plan made ready just before a slot change.
+- `office.py handin` warns when `FOUNDRY_PROFILE`, `FOUNDRY_MAIN_BRANCH` or a `FOUNDRY_MEASURE_*` variable was set for the check.
+- `founder.py doctor` says when the main checkout is on another branch than `main_branch`, when that branch does not exist, and when `core.fileMode` is true on Windows.
+- Skills: assign before sending a badge, a closed badge stays closed, trace a fix hire's files, name the base, an answer counts where it is recorded, no blocking question across a slot change, patch first for the founder, a pass says what it did not measure, a check result belongs to its commit. New `references/rotation.md` for the manager.
+- New test, `tests/lessons_test.py`. Three plans (10 to 12) in the action plans for what that project built and this repository has not got: a general manager with an inbox and size budgets, independence in the grade record, rotation tools.
+
 Plan 1 of [the review's action plans](docs/ACTION-PLAN.md): the gym and the sweep on a real project.
 
 - A sweep of the starter gym can finish more than one lane. `sweep.py` sets `FOUNDRY_SWEEP` in each lane's environment, and with it set the starter runner leaves its own record folders out of its clean checks: before, the first lane's uncommitted records made every later lane refuse. A counted run started by hand still refuses until the records before it are committed.

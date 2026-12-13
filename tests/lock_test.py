@@ -103,7 +103,7 @@ def board_cases(base):
     notes = [x.get("text") for x in p.state().get("notes", [])]
     check(f"{n} notes written in the same moment are all kept",
           all(c == 0 for c, _ in got) and sorted(notes) == sorted(f"note {i}" for i in range(n)), (got, notes))
-    got = together(p, [("board.py", "fail", "--what", f"failure {i}") for i in range(8)])
+    got = together(p, [("board.py", "fail", "--what", f"failure number {i} of eight") for i in range(8)])
     fails = p.state().get("failures", [])
     ids = [f.get("id") for f in fails]
     check("8 failure reports filed in the same moment are all kept, each under its own number",

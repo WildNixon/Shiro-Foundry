@@ -8,7 +8,7 @@ Each line is a mistake crew sessions made more than once. The first four parts h
 - Read the main branch's files by absolute path with the Read or Grep tool, or with `git show <main>:<path>` (or `git log <main>`) from your own worktree, which shares the main checkout's object store. Never aim git at another checkout (`git -C <path>`): an isolated worktree's harness refuses it.
 - Another employee's branch is already in your repo: `git log <main>..<branch>`, `git show <sha>`. Do not fetch for it.
 - No push, and no fetch from a remote, unless the brief says the profile allows it.
-- In an isolated worktree (a temp, or a session started with worktree isolation), run one git command per shell call, chained with nothing (`&&`, `;` or `|`). The harness refuses git chained with other tools there. Use this form from your first git command. Once a command has been refused, stop and report it; do not split that command to get it through.
+- In an isolated worktree (a temp, or a session started with worktree isolation), run one git command per shell call, chained with nothing (`&&`, `;` or `|`). The harness refuses git chained with other tools there. Use this form from your first git command. The same harness refuses a here-document and a folder change in front of a command, and its message says to run them as separate commands: that form, and only it, may be used after such a refusal, and your hand-in says so. Write a helper script with the file tools and run it by its path. Any other refusal: stop that command and report it.
 - An Edit or Write to another worktree's files is refused by a hook. That refusal is the rule working: send a patch.
 - Search with the Grep tool, and scope it to your own worktree's path. A recursive search from the main checkout also walks every worktree copied under it.
 
@@ -44,7 +44,7 @@ Each line is a mistake crew sessions made more than once. The first four parts h
 
 *Example: the interpreter.*
 - "Run Python by the full path the brief prints, never bare `python` or `py`. On this host the bare name is a store alias that leaks memory at every launch, and the selftests need free memory to run: check it with the project's watcher before each selftest."
-- "Never feed Python on standard input: no `python -`, and no heredoc into Python. It hangs here, and a hook refuses it. Write the script to a file, then run that file."
+- "Never feed Python on standard input: no `python -`, and no heredoc into Python. A heredoc mangles backslashes and Windows paths, and a script file can be run again; on some hosts it also hangs. A hook refuses the common spellings. Write the script to a file, then run that file." (Say why truly: a crew that tests a rule's stated reason and finds it false on its host stops trusting the rule.)
 - "`python -c` with nested quotes breaks in this shell. Use a script file."
 
 *Example: the shell.*

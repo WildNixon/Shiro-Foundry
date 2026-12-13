@@ -30,7 +30,10 @@ A title is a card of rules, not a rank. It says what an employee does, what it m
 
 ## Hiring cases
 
-- **A fix round on a reviewed branch** goes to its builder's own session under a new badge: `hire`, then `assign` the old session. The brief names the review report and the branch to keep. The old badge stays closed.
+- **A fix round on a reviewed branch** goes to its builder's own session under a new badge, while that session is still open: `hire`, then `assign` the old session. The brief names the review report and the branch to keep. The old badge stays closed. If the app has archived the session (a message cannot reach it), the fix round is a new session the user starts, cut on the reviewed branch.
+- **A hire that cannot write a report file** (a temp in an isolated worktree, where the harness refuses the file tools for it): its report is its final message, and it hands in with `handin --text "<the report>"`, which is held to every check a `--file` hand-in is.
+- **A job that runs longer than a few minutes** is told to time one piece first, print its progress unbuffered, and post `office.py progress` with an estimate. You chase at the estimate, not when the roster says STALE.
+- **A session the user must start** gets its brief as a file (`<office>/briefs/<badge id>-start-here.md`), so the user pastes one line: "Read <that file> and do it." Its first line names the project folder: a session opened in the parent folder loads none of the project's skills or settings.
 - **A grader's cross-lane request** (a builder must amend another lane's contract or harness) widens that builder's badge in the same step: `office.py amend <builder id> --by "<your line>" --add-files <those files>`, then tell the builder.
 - **A reprint.** `office.py brief EMP-07 --by "<your line>"` reprints the badge line and the brief from the roster, for a bench re-badge or a refused session start; `amend` ends by printing it. `office.py me --badge "<its line>"` is the employee's own copy, for a session that was cleared.
 - **Known tooling bugs** and their workarounds go in `state.tooling_known` (one line each); `hire` prints them into every brief. Remove a line when its fix is merged.
@@ -113,7 +116,7 @@ Shorter: the skeleton plus the question and the shape of the answer you want bac
 - Never ask any employee to run `journal.py plan`, `carry`, `ready`, `approve` or `set`: it runs `journal.py add` only, drafts plan text in its report, and you enter it.
 - A temp is isolated in its own worktree: the harness refuses any git command aimed at another directory. So it reads another branch's or commit's files with `git show <sha>:<path>` from its own worktree (into its scratchpad when it must run them). Say so in the brief, and give it the sha, not a worktree to look in.
 - To test a branch tip, have it cut its branch from that sha (`git switch -c claude/<job> <sha>`).
-- Tell it to run one git command per shell call, chained with nothing, from its first git command: the harness refuses chained git lines there. A command that is still refused is stopped and reported, not split.
+- Tell it to run one command per shell call, chained with nothing, from its first git command: the harness refuses chained lines, here-documents and a folder change in front of a command there, and its message says to run them apart. That form, and only it, may be used (the standing rule on refusals). A helper script is written with the file tools and run by its path. Facts about the main checkout come from you; a note sent mid-job names files by a commit the temp has.
 
 ## The manager line
 

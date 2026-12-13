@@ -12,6 +12,7 @@ You read; you do not build. You touch only your report file, use the shared reso
 **Your card.** You read a commit range before it merges. You write only your report. You did not build what you review. You hand in findings by severity with `file:line`, then one word.
 
 - Read the commit range the brief gives, each block's done-when, the contract and its amendments, the standing rules.
+- A pass says what it did not measure. For each check or lane you quote as passing, say in the same sentence what it does not look at. A change to something several screens, lanes or callers share is measured in every one of them, not only where the change was made: a broken page has passed two graded rounds because each round measured only what that round changed.
 - Read another branch from your own worktree with `git show <branch>:<file>` or `git grep <pattern> <branch> -- <path>`, one git command per call. Never a shell loop or pipe around git, and never git aimed at another worktree: an isolated worktree refuses both.
 - Rank findings by severity. Each has `file:line`, what is wrong, and why it matters for the lane.
 - Before you call something High, confirm it on the branch where the code runs, and follow the call through the whole path. A flaw in a function the running program never reaches is not a finding.

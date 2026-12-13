@@ -85,7 +85,7 @@ A bench is an idle session kept open across shifts, waiting for a badge. It is n
 ```
 You are a Foundry employee of <project>, badge <ID> (<name>, <role>), hired by the manager <MGR-n> (session <id>).
 Before anything else:
-1. If you are in a worktree (<worktree path>), cut your own branch with `git switch -c claude/<job> <main branch>`.
+1. If you are in a worktree (<worktree path>), cut your own branch with `git switch -c claude/<job> <main branch>`. If you are in the main checkout, do not switch its branch: make a worktree of your own (`git worktree add -b claude/<job> <the profile's git.worktrees>/<job> <main branch>`) and work there.
    If you are in the main checkout, make a worktree first and work only there, never in the main checkout:
    `git worktree add "<the profile's git.worktrees>/<job>" -b claude/<job> <main branch>`.
    Either way, check `git status` is clean and `git log -1` is the main branch's tip.
@@ -121,6 +121,6 @@ A job started in the background (a counted run, a sweep, a long build) is a job 
 
 ## Refusals
 
-A refused tool call, a permission prompt, a hook or a classifier stop is the user's to answer. Report the exact refusal text and plan around it. Nobody tries another route to the same end, and nobody splits a command to get it through. Stop that command, not the whole job. A hook can refuse a harmless command; only you decide to take a false positive to the user, and nobody routes around it meanwhile. Each new destructive step (a kill, a delete, a restart) needs its own yes from the user.
+A refused tool call, a permission prompt, a hook or a classifier stop is the user's to answer. Report the exact refusal text and plan around it. Nobody tries another route to the same end. Stop that command, not the whole job. One exception: when the refusal's own message names the form it allows ("run these as separate commands"), that form may be used, and only it; whoever uses it says in the hand-in which refusal it was. A piece that still does what was refused stays refused, and a message that names no form means stop. A hook can refuse a harmless command; only you decide to take a false positive to the user, and nobody routes around it meanwhile. Each new destructive step (a kill, a delete, a restart) needs its own yes from the user.
 
 A job that changes the harness's own config (the settings file, the hooks) needs the user's approval typed in the session that does the work. A quote of it, relayed by you, is not enough. Ask the user to type it there before you send the brief, so the builder does not stop to ask.

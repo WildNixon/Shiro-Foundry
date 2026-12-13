@@ -231,7 +231,7 @@ python scripts/foundry/board.py checkpoint set G1 --note "contract ab12cd3; prer
  "status": "planned", "from": "R7", "shift": "start"}
 ```
 
-`id` is `F` and three digits, in order, never reused. `status` is `open`, `planned`, `fixed` or `dropped`. `from` is the crew's report it files (`R<seq>` from `office.py fail`), or a list of them. The check warns about reports with no entry, and about a lane whose latest run is FAIL, VOID, MARGINAL or STARVED with no entry naming it.
+`id` is `F` and three digits, in order, never reused. `status` is `open`, `planned`, `fixed` or `dropped`; `board.py fail set F001 --status ...` changes it, and adds `closed` (the day it was closed), `commit` (the fix) and `note` (dated, each new one after the last) when given. `from` is the crew's report it files (`R<seq>` from `office.py fail`), or a list of them. The check warns about reports with no entry, and about a lane whose latest run is FAIL, VOID, MARGINAL or STARVED with no entry naming it.
 
 ```
 python scripts/foundry/board.py fail --what "the app exits 1 when the config folder is missing" --lane G1 --plan "create the folder at start; add a test" --owner "EMP-01 / the next slot" --from R7

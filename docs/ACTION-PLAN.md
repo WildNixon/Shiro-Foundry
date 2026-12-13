@@ -17,6 +17,9 @@ The plans are in the order to do them. Each is sized to be one branch.
 | 7 | [Install, version and doctor](#7-install-version-and-doctor) | improvement | 4 | M |
 | 8 | [Speed](#8-speed) | optimization | 5 | S–M |
 | 9 | [Upkeep](#9-upkeep) | improvement | 4 | L |
+| 10 | [The general manager, its inbox and size budgets](#10-the-general-manager-its-inbox-and-size-budgets) | port from the Novel Foundry | | L |
+| 11 | [Independence in the grade record](#11-independence-in-the-grade-record) | port | | S–M |
+| 12 | [Rotation, worktree clean-up and review rounds](#12-rotation-worktree-clean-up-and-review-rounds) | port | | M |
 
 Plans 1 to 3 are the ones that can make the tools say something false (a PASS-shaped result for a run that never happened, a lost failure report, a READY for a branch that strays). Do those before another project adopts this.
 
@@ -259,6 +262,66 @@ Do this last and on its own branch: it moves a lot of lines and would make every
 2. Split `office.py` (badge and clock; hand-in; round and hand-off) and `board.py` (state and schema; edits; render). Keep `office.py` and `board.py` as the entry points so no skill's command line changes.
 3. One argv parser in `board.py` that returns values and positions; delete the copies and the dead code above.
 4. Add coverage to one CI job as a report, with no threshold at first.
+
+---
+
+Plans 10 to 12 came from the [Novel Foundry's lessons](LESSONS.md), not from the review. Its smaller lessons are already in (the changelog's Unreleased section). These three are things that project built or drafted on its own copy of the tools. **Port them from that project's files, not from this description:** what is below was read off session transcripts, and the code was not seen.
+
+## 10. The general manager, its inbox and size budgets
+
+**Why.** Most slots run with the user away. The manager stalled on questions, nobody ordered the queue across shifts, and nobody watched drift, size and usage in one place. The project's owner asked for a level between founder and manager; it ran for five days.
+
+**What the project has**
+
+- A badge (`GM-n`) minted on the user's own words, outside the headcount, unable to hire, refused wherever the manager's line is asked for. One session cannot hold it and the manager's.
+- A tool, `gm.py`: `pulse` (progress against the goal, flow, alignment; exit 1 when something needs correcting), `size`, `act --kind reorder|resize|stop|fix-round|review|research|workflow|unblock|escalate --what --why --serves` (logged, and refused when the text touches what is the user's), `inbox ask|list|show|rule|escalate|close`, `never`, `stand-down`.
+- A skill, `foundry-gm`, with the list of what it never does: raise a limit, approve a paid step, answer in the user's name, grade, merge, build, hire.
+- An inbox: a manager's question goes to `gm.py inbox ask` first and gets a D-number only when the general manager escalates it. Three kinds go straight to the user with a copy filed: a hook or permission refusal, anything about a key, a stop at the usage limit. `board.py decide ask` grew `--from-inbox Q<n>` and `--exception hook|key|usage`.
+- Size budgets in `.foundry/gm.toml`: for each area of the code, its globs, an expected size and a most. Only the user moves one.
+
+**What went wrong there, to fix in the port**
+
+1. A general manager whose session was stale still counted as "at the desk", so a question waited on nobody for nine hours. A stale one is absent.
+2. "Expected" was read as a cap: a brief said "at most" the expected figure and a fixer deleted lines to add tests. The tool prints that expected is not a limit; briefs say only "stays under the most".
+3. Limits were hit again and again, each a question to the user. Size room is measured at the hire and before a merge, on the tree as it would be after it; a new lane's grader is not hired without room.
+4. The pulse's goal command timed out on a checkout with dozens of worktrees. Its time limit is a profile key, and it does not walk git-ignored folders.
+5. The inbox was used four times in five days; direct messages went around it. Decide whether it earns its place before porting it whole.
+6. Three lead sessions meant three places the user answered. One register entry per question, with who asks and where the words were typed.
+
+**Steps**
+
+1. Bring over `gm.py`, the skill, the profile section and the badge command from the project, with their tests.
+2. Make them project-neutral: the areas, the user-owned words and the goal command are profile keys.
+3. Fix the six faults above, each with a test.
+4. Add the level to `docs/concepts.md` and the levels tables in the three skills.
+
+**Done when** a project with no general manager behaves exactly as today, and one with it passes the project's own selftest for the tool.
+
+## 11. Independence in the grade record
+
+**Why.** A goal that says "graded by someone who did not build it" needs the record to say so. The starter runner's grade says nothing, and the project's first version wrote "not met" whoever ran it.
+
+**What the project has.** `gym/run.py counted <lane> --grader LINE --builder LINE`, and `regrade <lane> <run id> --run-dir DIR` writing a new record beside the old one. Each line is checked by the office (`verify_line`); a line the office refuses is a refusal. The record says `independence: met` only when both are given, one is a grader's badge and the other a builder's (a fixer's counts), they are two badges, and the office holds two different sessions for them. A regrade under another prereg than the series' is refused.
+
+**Steps**
+
+1. The two options and the block in `profile/gym/run.py`, with the office found through the profile and optional: a gym with no office still runs, and its record says independence was not checked.
+2. `regrade` as a new record that never edits an old grade file.
+3. `office.py hire --lane` warns when the lane's checkpoint names no current builder: the grader then cannot be shown independent of anyone.
+4. Known limit to write down: the session tie rests on the roster. A real tie needs the office to sign a one-time token for the grader's session.
+
+## 12. Rotation, worktree clean-up and review rounds
+
+**Why.** In six days the project made about forty sessions and 164 worktrees. Spent sessions were archived 33 at once, finished worktrees removed in two batches after they had slowed every check, and graded work waited hours for a session nobody had asked the user to open. Separately, a designer and a reviewer looped thirteen rounds toward a verdict that had no measure behind it.
+
+**Steps**
+
+1. `office.py rotate --by LINE`: a read-only list of every session badge as SPENT, HOLD (with the reason) or NEVER, by the six checks of `references/rotation.md` that a tool can make (clocked out, hand-in filed, branch merged, worktree clean, no job in the queue, no freeze).
+2. `office.py retire <badge> --archived --words "..."`: records that the user had the session archived; `assign` then refuses that session id.
+3. `office.py worktrees`: lists worktrees whose branch is merged into the main branch, that are clean and that no badge on the clock names, with the `git worktree remove` line for each. It removes nothing itself.
+4. `office.py round` and `board.py brief` warn when the main checkout is not on the main branch (the project built this).
+5. A "rounds" section in the manager skill for a maker and an independent reviewer: a round cap stated before round one (the project's own research said gains end at three to five), the verdict word defined by a registered measure before round one, and "a fault the user finds that the measure missed becomes a lane or a veto".
+6. `office.py hire` for a user-started session writes the start-here brief file.
 
 ---
 

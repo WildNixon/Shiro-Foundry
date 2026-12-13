@@ -12,6 +12,7 @@ Keep it short. A rule that holds in every project belongs in the skills, not her
 
 ## The host
 
+- (Only what is true of this machine, checked on it. A host note carried from another project and false here teaches the crew to doubt the rules.)
 - (The interpreter to use and why. Example: "Run Python by its full path; the bare alias on this machine starts a different one.")
 - (What the shell here cannot do. Example: "Never feed python on stdin: it hangs. Write a script file and run it.")
 - (What is not installed on the host and where it runs instead.)
@@ -44,6 +45,7 @@ Keep it short. A rule that holds in every project belongs in the skills, not her
 
 ## Before a builder hands in
 
+- (The one command to run before a hand-in, and nothing else that claims to be it. Two files that each name a different one is the commonest cause of a NOT READY nobody understands.)
 - (The checks every change runs: format, lint, tests.)
 - (The extra check for a change to shipped code.)
 

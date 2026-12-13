@@ -72,6 +72,7 @@ CLOSED = ("fixed", "covered", "dropped")
 PLAN_LEAD_S = 3600          # the plan is ready for the user this long before the slot ends
 END_KEPT_S = 4 * 3600       # a manager's `due --end` still reads this long after it passed
 RECENT_S = 24 * 3600        # journal.md and a first plan list entries closed inside this
+CARRIED_READY_S = 12 * 3600  # a plan made ready before a slot change may still be approved this long after
 TAKE_MAX = 10               # lessons one `take` brings in: each becomes an open entry that needs a plan
 
 
@@ -829,9 +830,18 @@ def cmd_approve(a, d, now):
         rec = manager(d, a.by, now)
         f = facts(d, office.read_state(), now)
         entries = f["entries"]
+        carried = None
         if not f["ready_at"]:
-            raise office.Refused("no ready plan for this shift: run journal.py ready first, so the user approves a file they can read")
-        asked = [n for n in f["pending"] if n not in f["late"]]
+            # A plan made ready just before a slot change, and answered by the user just after it: the shift it was
+            # made ready for has ended, but the user was shown that file and these are its entries, not planned
+            # again since. The next manager records the answer; it does not make the user read the plan twice.
+            prev = f["readies"][-1] if f["readies"] else None
+            still = [n for n in (prev or {}).get("ids", []) if n in entries and entries[n]["status"] == "planned"
+                     and not entries[n]["approved"] and entries[n]["plan"]["at"] <= prev["at"]]
+            if not prev or not still or now - prev["at"] > CARRIED_READY_S:
+                raise office.Refused("no ready plan for this shift: run journal.py ready first, so the user approves a file they can read")
+            carried = prev
+        asked = [n for n in f["pending"] if n not in f["late"]] if carried is None else still
         if a.only and a.exc:
             raise office.Refused("--only and --except: give one")
         ids = asked
@@ -850,6 +860,9 @@ def cmd_approve(a, d, now):
         render_md(d, now)
     rest = [n for n in f["pending"] if n not in ids]
     print(f"approved by the user ({words!r}): {ids_text(ids)}")
+    if carried:
+        print(f"  from the plan {carried.get('by')} made ready at {office.hhmm(carried['at'], now)}, before the slot changed "
+              f"({carried.get('file')}): the user was shown that file")
     if rest:
         print(f"  not approved: {ids_text(rest)}; plan it again, leave it (set --status left) or drop it, on the user's words")
     return 0

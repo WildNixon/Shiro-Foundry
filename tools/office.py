@@ -185,7 +185,8 @@ SLOT_PICK_LEAD_S = 60 * 60  # appoint --slot names the slot now or the next one 
 ROLES = ("FOUNDER", "MANAGER", "BUILDER", "GRADER", "REVIEWER", "SCOUT")
 TOP = ("FOUNDER", "MANAGER")  # outside the headcount, never OVERDUE, never hired
 KINDS = ("SESSION", "TEMP")
-RESULTS = ("done", "partial", "failed", "handed-off", "lost", "relieved")
+RESULTS = ("done", "partial", "failed", "handed-off", "lost", "relieved", "cancelled")  # cancelled: hired and never used
+CLOSED = ("done", "handed-off", "cancelled")  # a clock-out with one of these ends the badge: it does not clock in again
 FIELDS = ("ID", "NAME", "ROLE", "KIND", "SHIFT", "SLOT", "ISSUED")
 QR_ALNUM = set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:")
 _SLOTS = [{"id": "day", "start": "06:00"}, {"id": "swing", "start": "14:00"}, {"id": "night", "start": "22:00"}]
@@ -286,15 +287,35 @@ def parse_dur(s, unit=False):
     return int(float(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60)
 
 
+ETA_MAX_S = 14 * 86400  # no job's estimate is further off than this: a larger figure is a mistake (an epoch, say)
+
+
 def parse_eta(s, now):
-    """A clock time (17:50, today or the next day) or a duration from now -> epoch seconds."""
-    m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", str(s))
-    if not m:
-        return now + parse_dur(s)
-    d = local(now).replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
-    if d.timestamp() < now - 3600:
-        d += dt.timedelta(days=1)
-    return d.timestamp()
+    """A clock time (17:50, today or the next day), a date and time (2030-01-15T08:00 or "2030-01-15 08:00", local:
+    a job held until then), or a duration from now -> epoch seconds. Refused when it cannot be a real time or lies
+    more than ETA_MAX_S ahead: one such value in the time clock stopped every roster from printing."""
+    text = str(s).strip()
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", text)
+    try:
+        if m:
+            d = local(now).replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
+            if d.timestamp() < now - 3600:
+                d += dt.timedelta(days=1)
+            t = d.timestamp()
+        elif re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}", text):
+            d = dt.datetime.strptime(text.replace("T", " "), "%Y-%m-%d %H:%M")
+            t = d.replace(tzinfo=local(now).tzinfo).timestamp()
+            if t < now - 3600:
+                raise Refused(f"--eta {text!r} is in the past")
+        else:
+            t = now + parse_dur(s)
+    except (ValueError, OverflowError, OSError):
+        raise Refused(f"cannot read the time {text!r}: write a clock time (17:50), a date and time (2030-01-15T08:00) "
+                      "or a duration (90m, 2h, 1h30m)") from None
+    if t - now > ETA_MAX_S:
+        raise Refused(f"--eta {text!r} is more than {ETA_MAX_S // 86400} days from now: write a clock time (17:50), a "
+                      "date and time (2030-01-15T08:00) or a duration (90m, 2h)")
+    return t
 
 
 # --- the state the manager keeps (the shift, its headcount, the rota's slots) ---
@@ -1553,6 +1574,16 @@ def cmd_hire(a, d, now):
               "in-depth review")
     if rec.get("adr"):
         print(f"  ADR {rec['adr']} reserved for {rec['id']} ({(d / ADR_COUNTER).as_posix()})")
+    if kind == "SESSION":
+        print(f"  assign before you send this badge:  {tool()} assign {rec['id']} --session <its session id> --by \"<your line>\"  "
+              "(one session holds one badge: `assign --dry-run` says first whether that session may take it). Send the "
+              "badge line only when assign has answered, and paste it whole, never retyped")
+    mb = main_branch()
+    rc_b, tip = git(["rev-parse", "--short=10", mb], main_checkout())
+    if rc_b == 0 and tip.strip():
+        print(f"  base: {mb} is at {tip.strip()} now. A worktree cut there hands in as it is; one cut from another commit "
+              f"(a branch of a branch, a reviewed commit) hands in with `handin --base <that commit>`, and its brief "
+              "says so")
     for w in forced:
         print(f"  ! --force-files: {w}")
     if unchecked_note(a.files):
@@ -1763,10 +1794,14 @@ def brief(rec, mgr, state=None):
         f"not only at the end:  {tool('journal.py')} add --badge \"<your line>\" "
         "--kind hole|failure|improvement --what \"...\" --fix \"<a draft fix>\"  (no run outcome or verdict in it)",
         JOURNAL_LINE,
-        f"Before you clock out, in your worktree:  {cmd} handin --badge \"<your line>\" [--file <your report>]",
+        f"Before you clock out, in your worktree:  {cmd} handin --badge \"<your line>\" [--file <your report> | "
+        "--text \"<your report>\" if you cannot write a file]",
         "At the end: hand in, clock out, message the manager, and stop. Never clear yourself (auto mode refuses it): "
         "the manager retitles a bench and the user /clears it.",
-        "A permission or classifier refusal means stop and report it; never try another route to the same end.",
+        "A refusal by a hook, a permission prompt or a classifier stops that command, not the job. Report it; never try "
+        "another route to the same end. One exception: when the refusal's own message names the form it allows (\"run "
+        "these as separate commands\"), you may use that form and only it, and you say in your hand-in which refusal it "
+        "was. A piece that still does what was refused stays refused.",
     ]
     if has_resource():
         lines.append("While a counted sweep or run is queued or running (the roster says COUNTED SWEEP or run), commit "
@@ -1927,6 +1962,13 @@ def cmd_clock_in(a, d, now):
         me = next(b for b in crew(d, now)["badges"] if b["id"] == rec["id"])
         if me["on"]:
             raise Refused(f"{rec['id']} is already on the clock (in at {hhmm(me['in_at'], now)})")
+        if me.get("result") in CLOSED:
+            # amend already refuses a badge that clocked out; clock-in let the same badge start again, and a job
+            # reported done then ran on under a record that said it was finished
+            nxt = ("the user starts a new founder badge (`office.py found`)" if rec["role"] == "FOUNDER" else
+                   "the user appoints the next manager (`office.py appoint`)" if rec["role"] == "MANAGER" else
+                   "follow-up work is a new hire: ask the manager, who hires again and sends you the new badge line")
+            raise Refused(f"{rec['id']} clocked out {me['result']}: that badge is closed and does not clock in again; {nxt}")
         append_event(d, {"at": now, "id": rec["id"], "ev": "in"})
     print(f"{rec['id']} {rec['name']} clocked in at {hhmm(now, now)}"
           + ("" if rec["role"] == "FOUNDER" else f"; approximate finish {hhmm(now + rec.get('eta_s', 0), now)}"))
@@ -2475,6 +2517,13 @@ def handin_checks(rec, repo, base, commits, c, report=None):
                        "and committed by whoever queued the counted run (the manager, or a grader), never by the "
                        "badge that built what is measured (measure.records in the profile). Take the change out; if a "
                        "counted run wrote them in your worktree, tell the manager, who commits them." + how)
+    moved = sorted(k for k in os.environ if k in ("FOUNDRY_PROFILE", "FOUNDRY_MAIN_BRANCH")
+                   or k.startswith(("FOUNDRY_MEASURE_", "FOUNDRY_PATHS_FLOW")))
+    if moved and rec.get("role") not in TOP:
+        # the walls stand where the profile puts them, and these variables stand in for the profile
+        warn.append(f"this check ran with {', '.join(moved)} set in its environment: each stands in for the profile and "
+                    "can move or empty the walls (the main branch, the measure's files, the run records). The manager "
+                    "runs the hand-in check again without them before the merge")
     if differs:
         warn.append(f"this worktree's profile and the main checkout's differ in {', '.join(sorted(set(differs)))}: the walls "
                     "were checked against both lists. Merge the main branch into yours if it is only behind; a change of "
@@ -2630,8 +2679,18 @@ def cmd_handin(a, d, now):
     # a check the manager runs for an employee (--by) is logged under the manager, as amend is, so it
     # does not count as the employee being heard
     by = manager_of(d, key, roster, a.by, c)["id"] if a.by else None
+    files = a.file or []
+    if len(files) > 1:
+        raise Refused(f"--file was given {len(files)} times ({', '.join(files)}): a hand-in holds one report. Put them in one "
+                      "file, or name the others in it")
+    a.file = files[0] if files else None
+    text = (getattr(a, "text", None) or "").strip()
+    if getattr(a, "text", None) is not None and not text:
+        raise Refused("--text is empty: give the report's words, or leave it out for the check alone")
+    if a.file and text:
+        raise Refused("give the report once: --file or --text, not both")
     if a.file and not Path(a.file).is_file():
-        raise Refused(f"--file {a.file!r}: no such file")
+        raise Refused(f"--file {a.file!r}: no such file" + (" (a hire that cannot write one passes its report with --text)"))
     base = a.base or main_branch()
     bad, warn, facts = handin_checks(rec, Path(a.repo) if a.repo else Path.cwd(), base, commits, c, report=a.file)
     out = d / "handins" / f"{rec['id']}.md"
@@ -2639,6 +2698,8 @@ def cmd_handin(a, d, now):
     body = ""
     if a.file:
         body = Path(a.file).read_text(encoding="utf-8", errors="replace")
+    elif text:
+        body = text
     elif out.is_file():  # a re-run without --file keeps the report an earlier run filed
         old = out.read_text(encoding="utf-8", errors="replace")
         body = old.split(mark, 1)[1].strip() if mark in old else ""
@@ -2671,8 +2732,8 @@ def cmd_handin(a, d, now):
         print(f"  PROBLEM  {x}")
     for x in warn:
         print(f"  warning  {x}")
-    print(f"  written: {out.as_posix()}" + ("" if a.file else "  (the report an earlier run filed is kept)" if body else
-                                             "  (no --file: the check only; pass your report with --file)"))
+    print(f"  written: {out.as_posix()}" + ("" if a.file or text else "  (the report an earlier run filed is kept)" if body else
+                                             "  (no report: the check only; pass yours with --file, or --text if you cannot write a file)"))
     if kept:
         print(f"  the earlier hand-in, with another report, is kept as {kept.as_posix()}")
     print("  fix the problems and run it again; then clock out with the same commits" if bad else
@@ -5560,7 +5621,9 @@ def main(argv):
     s.add_argument("--badge", required=True)
     s.add_argument("--base", help="the branch you were cut from (default: the profile's main_branch)")
     s.add_argument("--commits")
-    s.add_argument("--file")
+    s.add_argument("--file", action="append", help="your report, a file (give it once)")
+    s.add_argument("--text", help="your report as text, for a hire that cannot write a report file (a temp in an "
+                                  "isolated worktree); held to every check a --file hand-in is")
     s.add_argument("--repo", help="the checkout to check (default: the current directory)")
     s.add_argument("--by", help="the manager's line, when the manager runs the check for an employee")
     s = sub.add_parser("fail")

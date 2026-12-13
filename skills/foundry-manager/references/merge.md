@@ -25,6 +25,8 @@ It merges at a slot boundary (the hand-off), or earlier when a follow-up builds 
 
 ## The gate
 
+- A check's result counts on the commit it ran on. A code commit after it voids it; a docs-only commit does not. Quote "ready, at commit <sha>" and what changed since.
+- Crew checks that bind a port or another machine-wide thing run one at a time (through `rq.py` when the project has a shared resource): two worktrees' test servers on one port have answered each other's tests.
 - Run the project's merge gate from `.foundry/rules.md` on the merged tree. `<py> <tools>/lanes_for.py <range>` lists the gym lanes whose inputs the range touches (`--explain` says why): each gets a dev run before its next counted run, and a past PASS of that lane no longer covers the new code.
 - A full check at each slot's end, if the rules name one (the counted sweep of every lane is `sweep.py run`: `shifts.md`, "Closing a shift of work").
 

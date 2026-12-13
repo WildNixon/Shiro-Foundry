@@ -259,7 +259,7 @@ NOT_PASSING = ("FAIL", "VOID", "MARGINAL", "STARVED")  # a lane's latest run in 
 BLOCK_STATUSES = ("done", "partial", "skipped", "in-progress", "pending", "blocked", "paused")  # what `block` may set
 # the edit commands' options: each command takes only its own, anything else is refused (and nothing written)
 EDIT_OPTS = {"note": ("by",), "usage": ("stop", "reset"), "block": ("note",),
-             "fail": ("what", "lane", "run-id", "verdict", "plan", "owner", "status", "from"),
+             "fail": ("what", "lane", "run-id", "verdict", "plan", "owner", "status", "from", "note", "commit"),
              "rr": ("kind", "by", "topic", "report", "commit", "finding", "action", "slot", "date"),
              "decide": ("by", "question", "options", "recommend", "needed-before", "brief", "words", "note", "id"),
              "log": ("by", "title", "slot", "done", "not-done", "verdicts", "commits", "next", "crew-file", "crew"),
@@ -3804,10 +3804,16 @@ def edit_state(argv, at=None, write=True, state=None, applied=None):
                            "[--reset <ISO time of the weekly reset>]",
                   "block": 'usage: board.py block <n> <status> [--note "text"]; statuses: ' + ", ".join(BLOCK_STATUSES),
                   "fail": 'usage: board.py fail --what "text" [--lane L] [--run-id R] [--verdict V] [--plan P] [--owner O] '
-                          "[--status " + "|".join(FAIL_STATUSES) + "] [--from R12,R13]",
+                          "[--status " + "|".join(FAIL_STATUSES) + "] [--from R12,R13]\n"
+                          "       board.py fail set F<nnn> [--status " + "|".join(FAIL_STATUSES) + '] [--note "text"] '
+                          '[--commit <sha>] [--plan P] [--owner O]   (change one that is filed: close it, plan it, reopen it)',
                   "rr": 'usage: board.py rr --kind review|research --by "<badge> <name>" --topic "text" [--report <path>] '
                         '[--commit <sha>] [--finding "a | b"] [--action "a | b"] [--slot <slot id>] [--date YYYY-MM-DD]'
                   }.get(cmd) or usage_of(cmd)
+    asked = args[:args.index("--")] if "--" in args else args
+    if "--help" in asked or "-h" in asked:  # the command's own usage, and nothing done
+        print(usage_line)
+        return 0
     opts, pos, flags = {}, [], set()
     while args:
         a = args.pop(0)
@@ -3979,7 +3985,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None):
         u.setdefault("points", []).append({"at": now.isoformat(timespec="minutes"), "weekly": int(pct) if pct == int(pct) else pct})
         said = f"usage {pct:g}% recorded ({len(u['points'])} point(s) this week)"
     elif cmd in ("fail", "rr"):
-        if pos:
+        if pos and not (cmd == "fail" and pos[0] == "set"):
             print(usage_line)
             return 2
         split = lambda s: [x.strip() for x in str(s or "").split("|") if x.strip()]
@@ -3987,11 +3993,55 @@ def edit_state(argv, at=None, write=True, state=None, applied=None):
         def next_id(items, prefix):
             nums = [int(m.group(1)) for x in items for m in [re.fullmatch(prefix + r"(\d+)", str(x.get("id", "")))] if m]
             return f"{prefix}{(max(nums) if nums else 0) + 1:03d}"
-        if cmd == "fail":
-            st = opts.get("status") or ("planned" if opts.get("plan") and opts.get("owner") else "open")
-            if not opts.get("what") or st not in FAIL_STATUSES:
+        if cmd == "fail" and pos[:1] == ["set"]:
+            # one that is filed: its status, plan or owner, with a dated note of why. Before this there was no
+            # command for it, and each manager closed failures with a script of its own.
+            fs = state.get("failures") if isinstance(state.get("failures"), list) else []
+            f = next((x for x in fs if isinstance(x, dict) and x.get("id") == (pos[1] if len(pos) == 2 else None)), None)
+            took = {k: opts[k] for k in ("status", "note", "commit", "plan", "owner") if k in opts}
+            if len(pos) != 2 or len(took) != len(opts) or not took:
                 print(usage_line)
                 return 2
+            if f is None:
+                print(f"{pos[1]} is not a filed failure (the ids are F001, F002, ...; `board.py brief` lists the open ones)")
+                return 2
+            st = took.get("status")
+            if st is not None and st not in FAIL_STATUSES:
+                print(f"--status is one of {', '.join(FAIL_STATUSES)}")
+                return 2
+            if st in ("fixed", "dropped") and not (took.get("note") or took.get("commit")):
+                print(f"closing {f['id']} as {st} takes --note \"why\" (or --commit <sha> for the fix): the next manager "
+                      "reads why it was closed")
+                return 3
+            if took.get("commit") and not re.fullmatch(r"[0-9a-f]{7,40}", took["commit"]):
+                print("--commit takes a sha (7 to 40 hex digits), as the commit's own output prints it")
+                return 2
+            was = f.get("status", "open")
+            for k in ("plan", "owner"):
+                if k in took:
+                    f[k] = took[k]
+            if st is not None:
+                f["status"] = st
+                if st in ("fixed", "dropped"):
+                    f["closed"] = f"{now:%Y-%m-%d}"
+                else:
+                    f.pop("closed", None)
+            if took.get("commit"):
+                f["commit"] = took["commit"]
+            if took.get("note"):
+                f["note"] = (f["note"] + "; " if f.get("note") else "") + f"{now:%m-%d} {took['note']}"
+            said = (f"{f['id']} is {f.get('status', 'open')}" + (f" (was {was})" if f.get("status", "open") != was else "")
+                    + (f", fix {took['commit']}" if took.get("commit") else ""))
+        elif cmd == "fail":
+            st = opts.get("status") or ("planned" if opts.get("plan") and opts.get("owner") else "open")
+            if pos or not opts.get("what") or st not in FAIL_STATUSES or opts.get("note") or opts.get("commit"):
+                print(usage_line)
+                return 2
+            if len(opts["what"].strip()) < 10:
+                # a placeholder filed as a failure takes a number for good and reads as a real one on the map
+                print(f"--what {opts['what']!r} is too short to be a failure (under 10 characters): say what happened, in "
+                      "a sentence. Nothing was filed")
+                return 3
             froms = [x for x in re.split(r"[,\s]+", opts.get("from", "")) if x]
             if any(not re.fullmatch(r"R\d+", x) for x in froms):
                 print("--from takes report ids R<seq>, comma-separated; " + usage_line)
@@ -5027,9 +5077,19 @@ def main(argv):
     cmd = argv[1] if len(argv) > 1 else "build"
     if cmd == "selftest":
         return selftest()
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__)
+        return 0
     if cmd not in ("build", "init", "check", "open", "promote", "brief", "pending", "stamp") + EDITS:
         print(__doc__)
         return 2
+    rest = argv[2:argv.index("--", 2)] if "--" in argv[2:] else argv[2:]
+    if "--help" in rest or "-h" in rest:
+        # asking how a command is used never runs it: an edit command prints its own usage, the others the tool's
+        if cmd in EDITS:
+            return edit_state(argv[1:], write=False, state={})
+        print(__doc__)
+        return 0
     if cmd == "brief":
         keys = next((x.split("=", 1)[1] for x in argv[2:] if x.startswith("--keys=")), None)
         if "--keys" in argv[2:]:
