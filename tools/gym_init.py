@@ -483,6 +483,18 @@ def check():
         except (OSError, ValueError, AttributeError) as e:
             problems.append(f"{shown(f)} is not a series the board can read ({e})")
             continue
+        meta, lane_f, pre = doc.get("meta") or {}, lane_files(f.stem), GYM / "prereg" / f"{f.stem}.json"
+        if pts and lane_f and pre.is_file():
+            m = re.search(r"^GRADER_VERSION\s*=\s*[\"']([^\"']+)", lane_f[0].read_text(encoding="utf-8", errors="replace"), re.M)
+            try:
+                pid = json.loads(pre.read_text(encoding="utf-8")).get("prereg_id")
+            except (OSError, ValueError, AttributeError):
+                pid = None
+            now = {"grader": m.group(1) if m else None, "prereg": pid}
+            off = [f"{k} {meta.get(k)!r} there, {v!r} now" for k, v in now.items() if v and meta.get(k) and meta[k] != v]
+            if off:
+                problems.append(f"{shown(f)} holds {len(pts)} point(s) of another instrument ({'; '.join(off)}): the next counted "
+                                f"run is refused until the file is moved aside (git mv it to {f.name}.archived-<date>)")
         if names and f.stem not in names:
             notes.append(f"{shown(f)} is the series of {f.stem}, which is not in run.py's LANES")
         for i, p in enumerate(pts):

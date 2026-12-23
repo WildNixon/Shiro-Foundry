@@ -44,6 +44,9 @@ How a shell command is matched to a protected file:
 
 - A bare name that is distinctive is matched wherever it stands. Distinctive means two or more dots
   (`road.graph.json`) or 16 characters or more. `cd docs/flow && rm road.graph.json` is refused.
+  As the destination of a copy or a redirect it does not count in an absolute path that is another file (`/tmp/road.graph.json`) or in a longer name (`road.graph.json.bak`):
+  copying the file away runs.
+  Nor does a command that only reads (`grep`, `cat`, `jq`, `diff` and the like), whatever words it looks for.
 - Any other name (`state.json`, `config.toml`) is matched by its path tail, the last two path parts
   (`progress/state.json`). A command that writes some other `state.json` runs. The price: `cd docs/progress &&
   rm state.json` is not seen, so prefer a distinctive name for a file that matters.
@@ -51,7 +54,7 @@ How a shell command is matched to a protected file:
 
 `Edit`, `Write` and `NotebookEdit` are always matched by the whole path.
 
-What counts as a write of a named file. The line is cut into commands (`;`, `&&`, `||`, a new line) and each
+What counts as a write of a named file. The line is cut into commands (`;`, `&`, `&&`, `||`, a new line that is not a continuation) and each
 command into the stages of its pipe; a writer counts only in the stage that names the file:
 
 - A redirect onto the file, anywhere on the line.

@@ -34,7 +34,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-VERSION = "0.2.1"
+VERSION = "1.0.0"
 
 DEFAULTS = {
     "project": "",                 # the project's name as people say it; empty: the main checkout's folder name
@@ -356,6 +356,11 @@ def load(start=None, strict=True):
                 problems.append(f"{c}: {e}")
             break
     _env_overrides(data)
+    # a gym that lives elsewhere takes its walls along: the default lists follow paths.gym unless they were written
+    gym = str(data["paths"]["gym"]).replace("\\", "/").strip("/")
+    for k in ("grader_owned", "records"):
+        if gym != "gym" and data["measure"][k] == DEFAULTS["measure"][k]:
+            data["measure"][k] = [gym + w[len("gym"):] for w in DEFAULTS["measure"][k]]
     p = Profile(data, root, main, file)
     p.problems = problems
     if problems and strict:
@@ -400,6 +405,11 @@ def selftest():
             check("slots in order", [s["id"] for s in p.slots()] == ["day", "swing", "night"])
             check("tool line quotes a spaced path", p.tool("office.py").endswith('office.py"'))
             check("missing key", p.get("nope.nothing", 7) == 7)
+            os.environ["FOUNDRY_PATHS_GYM"] = "tests/gym"
+            p = load(root)
+            check("the measure's default lists follow paths.gym", p.get("measure.grader_owned")[0] == "tests/gym/prereg"
+                  and p.get("measure.records")[0] == "tests/gym/series")
+            os.environ.pop("FOUNDRY_PATHS_GYM")
             os.environ["FOUNDRY_PATHS_OFFICE"] = str(Path(td) / "office")
             os.environ["FOUNDRY_LIMITS_USAGE_STOP"] = "95"
             os.environ["FOUNDRY_RESOURCE_SEATS"] = "a, b"

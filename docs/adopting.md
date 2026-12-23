@@ -18,7 +18,7 @@ python shiro-foundry/install.py --project ~/myproject --check
 python shiro-foundry/install.py --project ~/myproject
 ```
 
-`--check` lists what would be written. The installer keeps any file that exists and differs, unless you pass `--force`. If your project already uses `scripts/foundry/` for something else, pass `--tools-dir <another path>` and set `paths.tools` in the profile to match.
+`--check` lists what would be written. The installer keeps any file that exists and differs, unless you pass `--force`; a file an earlier install wrote and nobody changed is updated. If your project already uses `scripts/foundry/` for something else, pass `--tools-dir <another path>` and set `paths.tools` in the profile to match.
 
 ### 2. `founder.py init` keeps what exists
 
@@ -48,7 +48,7 @@ Every path can be changed in `.foundry/foundry.toml`. The keys that most often d
 | If your project... | Set |
 |---|---|
 | keeps its roadmap elsewhere | `paths.roadmap` |
-| already has a `gym/` folder that means something else | `paths.gym`, and the `gym/...` paths in `measure.grader_owned` and `measure.records` |
+| already has a `gym/` folder that means something else | `paths.gym` (`measure.grader_owned` and `measure.records` follow it while they hold their defaults) |
 | already uses `out/` for something that is not git-ignored | `paths.office` and `paths.flow_out`, to folders that are git-ignored |
 | has a main branch that is not `main` | `main_branch` |
 | has a test command | `commands.test`: every builder's brief names it |
@@ -114,6 +114,19 @@ If the project already has a measure with its own runner, keep it. The board nee
 Keep `crew_max` low, plan one milestone, and run one slot through to its hand-off before planning a push. The first day in [getting-started.md](getting-started.md#a-first-day) is the same from here.
 
 Commit the profile, the rules file, the state, the map and the tools by path. The office (`out/foundry/`) is never committed.
+
+## Upgrading from an earlier release
+
+```
+python shiro-foundry/install.py --project ~/myproject --check
+python shiro-foundry/install.py --project ~/myproject
+python scripts/foundry/founder.py doctor
+```
+
+Add `--hooks` if you installed them. The installer knows what it wrote (`.foundry-install.json`, and the files of 0.2.1), updates those and keeps what you changed. From 0.2.1 two steps are yours:
+
+- `doctor` names `__pycache__` as a PROBLEM when it is not git-ignored: add `__pycache__/` to `.gitignore`, and `git rm -r --cached` any that was committed.
+- Your gym's `gym/run.py` and `gym/gym_kit.py` are yours, so they are not updated. Compare them with `scripts/foundry/templates/gym/`: a sweep of more than one lane needs the new runner. Keep your own `LANES` table. The change is the grader's, at a slot boundary with nothing counted in the queue.
 
 ## Moving from the older per-project tools
 

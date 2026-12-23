@@ -23,6 +23,7 @@ Conventions on this page:
 | [`flow_page.py`](#flow_pagepy) | The canvas the chart pages share (a library, no commands) | Nobody directly |
 | [`plan_flow.py`](#plan_flowpy) | Plan charts | Founder and manager make; everyone reads |
 | [`lanes_for.py`](#lanes_forpy) | Which gym lanes a change can move | Manager |
+| [`git_guard.py`](#git_guardpy) | Git hooks: an agent's push and a commit during a freeze | You |
 | [`gym_init.py`](#gym_initpy) | Start a gym, add a lane, check the gym | Founder or the first grader |
 | [`foundry_profile.py`](#foundry_profilepy) | Print the profile in force | Anyone |
 
@@ -120,7 +121,7 @@ The walls always stand against the profile's main branch as well as `--base`. `-
 | The branch changes a path under `measure.grader_owned` (any role but grader) | PROBLEM: `your branch changes the measure's files ...` |
 | The branch changes a path under `measure.records` (any badge that is neither a grader nor the manager) | PROBLEM: `your branch changes a run's records ...` |
 | Changed files outside the files the badge owns | PROBLEM (a warning when the badge also lists a pattern that cannot be checked) |
-| The repository's own git config sets `user.name` or `user.email` | PROBLEM |
+| The repository's own git config sets a `user.name` or `user.email` that none of the main branch's last 200 commits before the branch was made with | PROBLEM |
 | A flagged title's commit lacks the profile's trailer line | PROBLEM |
 | The profile's `measure.handin_check` command exits non-zero | PROBLEM |
 | No commit past the base | warning |
@@ -247,7 +248,7 @@ The command of one lane is `measure.counted` in the profile, with `<lane>` repla
 
 **The tree.** Before the first lane the main checkout must be clean. Before each later lane, and again after every lane, it must still be at the commit the sweep started at, and clean apart from the run's own records (`measure.records`). Anything else stops the sweep at once (exit 4); a lane during which the tree changed carries the note `tree changed during this lane: ...` on its `runs.tsv` row. HEAD's reflog is compared as well, so a commit that was made and reset away again during a lane is a change too.
 
-**A lane's exit code.** A lane that exits non-zero does not stop the sweep: its exit code is recorded and the grader reads the run. The exit codes listed in `measure.no_verdict_exits` (default `[2, 3]`, the scaffolded runner's "refused" and "the runner failed") mean the command ran and gave no verdict. Such a lane carries `no verdict (exit <n>)` on its `runs.tsv` row, `status` lists it under its own heading, the last summary line counts the two kinds apart, and the sweep itself exits 1.
+**A lane's exit code.** A lane that exits non-zero does not stop the sweep: its exit code is recorded and the grader reads the run. The exit codes listed in `measure.no_verdict_exits` (default `[2, 3]`, the scaffolded runner's "refused" and "the runner failed") mean the command ran and gave no verdict. So does a lane whose command was ended by a signal or could not be started (an exit code below 0, or 126 and up), and one that left its series file without a new point: a crash exits 1, as a FAIL does. Such a lane carries `no verdict (exit <n>)` on its `runs.tsv` row, `status` lists it under its own heading, the last summary line counts the two kinds apart, and the sweep itself exits 1.
 
 **A lane the queue never ran.** A lane counts as run only when its log holds both of `rq.py`'s lines with the lane's own token: `rq: started [<token>]` and `rq: finished exit <n> [<token>]`. Without both (the queue refused, waited too long, stopped at the prepare line, could not start the shell, failed itself, ended the command at its limit, or was stopped) the row carries `not run (the queue: exit <n>): ...` with `rq.py`'s last line, and the sweep stops (exit 6).
 
@@ -258,7 +259,7 @@ The command of one lane is `measure.counted` in the profile, with `<lane>` repla
 | Code | Meaning |
 |---|---|
 | 0 | Every lane was run and gave a verdict, whatever the word (or `--check-only` passed, or `sweep-STOP` paused it) |
-| 1 | Every lane was run, and at least one gave no verdict (its exit code is in `measure.no_verdict_exits`) |
+| 1 | Every lane was run, and at least one gave no verdict |
 | 2 | Usage, or a refusal before anything was written (no `measure.counted`, no lanes, a bad `--out`, an unknown `--queued-at`) |
 | 3 | A freeze stands in the way: someone else's is on or `freeze.json` cannot be read, another sweep is still running, or the freeze this sweep ran under was lifted or replaced before a lane |
 | 4 | The main checkout is not clean, its HEAD moved (or moved and came back), or it changed during a lane |
@@ -499,6 +500,21 @@ A range is anything `git diff --name-only` takes (`a..b`, `a...b`), or one commi
 **Reads.** `lane-inputs.toml` in the gym folder; the gym's `run.py` as text, for the lane names; `measure.not_built`, `measure.unit_manifests`; git. It never imports anything under the gym folder. **Writes** nothing.
 
 ---
+
+## git_guard.py
+
+Optional git hooks for two rules the other tools can only print. Switching it on is your step.
+
+| Command | What it does |
+|---|---|
+| `git_guard.py install` | Writes `pre-push`, `pre-commit` and `pre-merge-commit` into the repository's hooks folder. A hook that is not its own is kept, and the line to add to it is printed |
+| `git_guard.py uninstall` | Removes its own hooks |
+| `git_guard.py status` | Which are in place |
+| `git_guard.py selftest` | Its own checks |
+
+What each hook refuses, and what it cannot see: [hooks.md](hooks.md#gits-own-hooks-git_guardpy). `founder.py doctor` notes whether it is installed.
+
+**Exit codes.** 0 done, or allowed. 1 a hook refused, or `status` found one missing. 2 a command line it does not know, or no git repository. 3 `install` kept a hook that is not its own.
 
 ## gym_init.py
 

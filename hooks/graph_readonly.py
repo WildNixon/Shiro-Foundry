@@ -117,6 +117,11 @@ COMMAND_END = re.compile(r"[;\n|&]")
 
 # set by configure(): the protected files as regexes, and the refusal text
 PROTECT = []
+# what only reads its arguments, whatever words stand among them
+READERS = {"grep", "egrep", "fgrep", "rg", "cat", "head", "tail", "wc", "jq", "less", "more", "diff", "cmp", "ls", "stat", "file",
+           "sha256sum", "md5sum", "get-content", "select-string"}
+COMMENT = re.compile(r"(?<![^\s;&|()])#")
+REDIR_TARGET = re.compile(r">[>|]?[ \t]*(\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|<>()]+)")
 PATH = None      # a whole path that is a protected file (or its .tmp)
 NAMED = None     # a protected file's name anywhere in a text
 REDIRECT = None  # a redirect whose target is a protected file
@@ -382,6 +387,19 @@ def dir_target(word: str, inside: bool = False, git: bool = False) -> bool:
     return DIR is not None and (bool(DIR.search(n)) or (inside and n == "."))
 
 
+def lands_on_file(word: str) -> bool:
+    """Whether a destination (of a copy or a redirect) is a protected file. Its name alone is enough, since the shell
+    may stand in the folder, except in an absolute path that is another file (/tmp/road.graph.json) and in a longer
+    name (road.graph.json.bak)."""
+    if is_file(word):
+        return True
+    hits = list(NAMED.finditer(word))
+    if not hits:
+        return False
+    full = re.match(r"(?:[\\/~]|[A-Za-z]:[\\/])", word) is not None
+    return not full and re.match(r"\.(?!tmp$)\w", word[hits[-1].end():]) is None
+
+
 def names_file(word: str) -> bool:
     """Whether a shell word names a protected file: its path under any spelling, or its name as NAMED reads it."""
     return bool(NAMED.search(word)) or is_file(word)
@@ -463,6 +481,13 @@ def strip_messages(cmd: str, depth: int = 0) -> str:
         c = cmd[i]
         if c not in "\"'":
             j = min((p for p in (find('"', i), find("'", i)) if p != -1), default=n)
+            m = COMMENT.search(cmd, i, j)
+            if m:  # a comment runs to the end of its line; an apostrophe in it opens nothing
+                out.append(cmd[i:m.start()])
+                i = find("\n", m.start())
+                if i == -1:
+                    break
+                continue
             out.append(cmd[i:j])
             i = j
             continue
@@ -472,14 +497,14 @@ def strip_messages(cmd: str, depth: int = 0) -> str:
             continue
         before = cmd[max(0, i - 240):i]
         message = bool(MESSAGE_OPT.search(before)) and "git" in before.lower()
-        first, nl = find(c, i + 1), find("\n", i + 1)
+        first = find(c, i + 1)
         close = first
         if c == '"' and first != -1:
             real = find_plain(i + 1)
-            if real != -1 and real != first and (message or nl == -1 or real < nl) and not is_guarded_path(cmd[i + 1:first - 1]):
+            if real != -1 and real != first and not is_guarded_path(cmd[i + 1:first - 1]):
                 close = real
-        if close == -1 or (not message and nl != -1 and nl < close):
-            out.append(c)  # unclosed on its line: keep the quote, go on after it
+        if close == -1:  # a quoted text may run over many lines, as it does in the shell
+            out.append(c)  # never closed: keep the quote, go on after it
             i += 1
             continue
         body = cmd[i + 1:close]
@@ -489,9 +514,9 @@ def strip_messages(cmd: str, depth: int = 0) -> str:
         elif is_guarded_path(body):
             out.append(cmd[i:close + 1])
         elif message or any(ch.isspace() for ch in body):
-            out.append('""')
-        else:
-            out.append(cmd[i:close + 1])
+            out.append('"_"')  # still one argument: what follows it keeps its place
+        else:  # an operator inside quotes is a letter like any other ('s/a/b/;s/c/d/', '->')
+            out.append(c + re.sub(r"[;|&<>]", "_", body) + c)
         i = close + 1
     return "".join(out)
 
@@ -627,6 +652,8 @@ def stage_writes(raw: str, words, inside: bool, fed_dir: bool, fed_file: bool) -
     verb, args = command_of(words)
     if verb == "git":
         return git_writes(args, inside)
+    if verb in READERS:  # `grep install <file>`: the word is what it looks for
+        return False
     named = any(names_file(w) for w in words)
     if named and (in_place(words) or WRITERS.search(raw)):
         return True
@@ -636,7 +663,7 @@ def stage_writes(raw: str, words, inside: bool, fed_dir: bool, fed_file: bool) -
     ci = next((k for k, w in enumerate(words) if base_name(w) in COPIERS), None)
     if ci is not None:  # copying it away is a read; copying onto it, or into its folder, is a write
         plain, dest = copy_args(words[ci + 1:])
-        if any(names_file(w) or dir_target(w, inside) for w in (dest if dest else plain[1:])):
+        if any(lands_on_file(w) or dir_target(w, inside) for w in (dest if dest else plain[1:])):
             return True
     if verb in REMOVERS:
         if any(dir_target(w, inside) for w in args) or fed_dir:
@@ -665,7 +692,9 @@ def line_writes(seg: str, inside: bool):
             words.append(u)
             continue
         verb, args = command_of(words)
-        if verb in CD:
+        if verb in ("popd", "pop-location"):
+            inside = False
+        elif verb in CD:
             inside = any(dir_target(a, False) for a in args)
         elif stage_writes(" ".join(raws), words, inside, fed_dir, fed_file):
             return True, inside
@@ -688,22 +717,38 @@ def segment_writes(seg: str, inside: bool):
     return False, inside
 
 
+def redirect_writes(cmd: str) -> bool:
+    """Whether a redirect in the command lands on a protected file."""
+    for m in REDIRECT.finditer(cmd):
+        t = REDIR_TARGET.match(cmd, m.start())
+        if not t or not NAMED.search(t.group(1)) or lands_on_file(unquote(t.group(1))):
+            return True  # a target that cannot be read whole counts as the file
+    return False
+
+
 def shell_writes(cmd: str) -> bool:
     cmd = cmd or ""
     if HINT is None or not HINT.search(cmd):  # the cheap check first; most commands stop here
         return False
-    cmd = strip_messages(strip_heredocs(cmd))
+    # a line that ends in a continuation, or in a pipe, goes on in the next one
+    cmd = re.sub(r"(?<=\s)[\\`]\r?\n|(?<=\|)[ \t]*\r?\n", " ", strip_heredocs(cmd))
+    cmd = strip_messages(cmd)
     if not HINT.search(cmd):
         return False
-    if NAMED.search(cmd) and REDIRECT.search(cmd):
+    if NAMED.search(cmd) and redirect_writes(cmd):
         return True
-    inside = False
-    for seg in re.split(r"[;\n]|&&|\|\|", cmd):
-        if not HINT.search(seg) and not inside:
-            continue
-        hit, inside = segment_writes(seg, inside)
-        if hit:
-            return True
+    inside, outer = False, []  # `outer`: where the shell stood when each open ( ... ) began
+    for seg in re.split(r"[;\n]|&&|\|\||(?<![>&|])&(?![>&])", cmd):
+        depth, before = seg.count("(") - seg.count(")"), inside
+        outer += [inside] * max(0, depth)
+        if HINT.search(seg) or inside:
+            hit, inside = segment_writes(seg, inside)
+            if hit:
+                return True
+        if depth == 0 and seg.lstrip().startswith("("):
+            inside = before
+        for _ in range(min(len(outer), max(0, -depth))):  # a subshell's cd ends with it
+            inside = outer.pop()
     return False
 
 
@@ -754,6 +799,22 @@ def selftest() -> int:
                          f"Clear-Content {s}", f"New-Item -Force {s}", f"del {s}"]
         good_cmds += [f"cat \"{p}\"", f"Get-Content \"{p}\"", f"cp \"{p}\" /tmp/copy.json",
                       f"Copy-Item \"{p}\" C:/tmp/copy.json", f"git log -- \"{p}\""]
+    # the third review: arguments a quoted text shifted, lines that go on, operators in quotes, `&`, subshells
+    bad_cmds += [f'cp "/tmp/my file.json" {g}', f'Copy-Item "C:/my x/a.json" {g}', 'cp "/tmp/my file.json" docs/flow/',
+                 f'git stash push -m "wip on x" {g}', f'git -c "user.name=A B" checkout -- {g}',
+                 f"cp /tmp/x \\\n  {g}", f"rm -f \\\n {g}", f"echo x | tee \\\n {g}", f"echo x > \\\n {g}",
+                 "ls docs/flow |\n xargs rm", f'python -c "\nimport x\n" && cp /tmp/x {g} && echo "all done"',
+                 f'echo "a\nb"; rm {g}; echo "c d"', f"sed -i 's/a/b/;s/c/d/' {g}", f'sed -i "s/a/x&&y/" {g}',
+                 "true & rm -rf docs/flow", f"sleep 1 & git checkout -- {g}", "cd docs/flow && cp /tmp/x road.graph.json",
+                 "cd docs/flow && echo x > road.graph.json", "(cd docs/flow && rm -f *.json)", "(cd docs/flow; ls; rm *)",
+                 f"# it's a note\nrm {g}", f"cat {g} > {l}"]
+    good_cmds += [f'gh pr create --body "Fix\n\nrm {g} is now refused\n"', f'echo "one\nrm {g}\n" > notes.md',
+                  f"git commit -m \"{'x' * 300}\" -m \"para\nrm {g} no\"", f"# never rm {g}\nls",
+                  f"grep '->' {g}", f'grep -n "=>" {g}', f"cp {g} /tmp/road.graph.json", f"cp {g} {g}.bak",
+                  f"git show main:{g} > /tmp/road.graph.json", f"grep -n install {g}", f"grep -c move {g}",
+                  "grep -rn copy tools docs/flow", "(cd docs/flow && ls); rm -f *.json", "(cd docs/flow && ls) && cp /tmp/x .",
+                  "(cd docs/flow); rm *.json", "pushd docs/flow && ls && popd && rm -f *.json", f"cat {g} 2>&1 | head",
+                  f"jq . {g} &> /tmp/out.txt"]
     good_cmds += [f"git commit -m \"never rm {g} by hand\"", f"echo \"don't rm {g}\" > notes.md"]
     # the same file under another spelling: `.` and `..`, trailing dots and spaces, an NTFS stream, any case
     bad_paths += ["docs/progress/../flow/road.graph.json", "docs/flow/./road.graph.json", "docs/flow/road.graph.json.",

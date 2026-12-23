@@ -211,6 +211,12 @@ def limit_s(name):
         return fallback * 60
 
 
+def rules_from_main():
+    """From here on the profile in force is the main checkout's. A worktree has a copy of its own, and the hand-in
+    check must not take the rules it judges a branch by from that branch."""
+    _PROFILES[_env_key()] = fp.load(main_checkout())
+
+
 def main_branch():
     return str(prof().get("main_branch") or "main")
 
@@ -1969,10 +1975,11 @@ def path_fold(top):
     return lambda p: str(p)
 
 
-def owned_patterns(files, base=None):
+def owned_patterns(files, base=None, was=None):
     """A badge's --files text as (patterns that can be checked, entries that cannot): free text ("the review file
     only") and absolute paths are not patterns, as in files_warnings. A bare word ("none", "tests") is free text
-    too, unless `base` holds a file or folder of that name ("docs", "Makefile")."""
+    too, unless `base` holds a file or folder of that name ("docs", "Makefile"), or `was(name)` says it did before
+    the branch took it away."""
     pats, loose = [], []
     text = re.sub(r"\s\([^)]*\)", "", files or "")  # "docs/x.md (new, see {a,b})": the note goes first
     for raw in [p.strip() for p in re.split(r"[,;](?![^{]*\})", text) if p.strip()]:  # not inside {a,b}
@@ -1980,7 +1987,7 @@ def owned_patterns(files, base=None):
         pat = pat[2:] if pat.startswith("./") else pat
         bare = not re.search(r"[/.*]", pat)
         if (not pat or re.search(r"\s", pat) or pat.startswith("/") or re.match(r"^[A-Za-z]:", pat)
-                or (bare and not (base and (Path(base) / pat).exists()))):
+                or (bare and not (base and ((Path(base) / pat).exists() or (was and was(pat)))))):
             loose.append(raw)
             continue
         todo = [pat]
@@ -2229,6 +2236,7 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     """The pre-hand-in checks as (problems, warnings, facts). A problem is something the manager would send back;
     a warning is something the hand-in must say."""
     bad, warn, facts = [], [], {}
+    rules_from_main()
     rc, top = git(["rev-parse", "--show-toplevel"], repo)
     if rc != 0:
         raise Refused(f"{repo} is not a git checkout; run handin from your own worktree")
@@ -2243,6 +2251,10 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     rc, _ = git(["rev-parse", "--verify", "--quiet", base + "^{commit}"], top)
     if rc != 0:
         raise Refused(f"no base {base!r} in this repo (--base names the branch you were cut from)")
+    for name in dict.fromkeys((base, main_branch())):  # git reads a bare name as the tag first
+        if all(git(["show-ref", "--verify", "--quiet", f"refs/{k}/{name}"], top)[0] == 0 for k in ("tags", "heads")):
+            bad.append(f"a tag named {name} hides the branch {name} from git, so nothing can be checked against the branch: "
+                       f"tell the manager, who removes the tag (git tag -d {name})")
     if commits:
         shas = []
         for s in commits:
@@ -2259,7 +2271,7 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     if not shas and not bad:
         warn.append(f"no commit of yours on {branch.strip()} past {base}: a report-only job names its report file in the "
                     "clock-out note; a job done in the main checkout passes --commits a,b")
-    pats, loose = owned_patterns(rec.get("files", ""), top)
+    pats, loose = owned_patterns(rec.get("files", ""), top, lambda p: git(["cat-file", "-e", f"{base}:{p}"], top)[0] == 0)
     # the tree: every untracked file by its own path; the report passed with --file is not a
     # leftover while it is untracked (an edited tracked report is); and in the main checkout, which every employee
     # there shares, only paths this badge owns are this badge's to commit
@@ -2290,7 +2302,9 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     def commit_files(sha_list):
         out_ = []
         for s in sha_list:
-            _, out = git(["show", "--no-renames", "--name-only", "-z", "--format=", s], top)
+            # the user's own git settings must not change the list: a signature is printed in it, a submodule left out
+            _, out = git(["show", "--no-show-signature", "--ignore-submodules=none", "--no-renames", "--name-only", "-z",
+                          "--format=", s], top)
             out_ += names(out)
         return sorted(set(out_))
 
@@ -2331,9 +2345,15 @@ def handin_checks(rec, repo, base, commits, c, report=None):
         else:  # the main branch: every commit past it, whatever --base or --commits named
             _, out = git(["rev-list", f"{b}..HEAD"], top)
             in_commits = sorted(set(changed) | set(commit_files(out.split())))
+        # Where the branch last stood level with the base: the newest commit of the base's own line that HEAD holds.
+        # After merges both ways git knows several merge bases and `b...HEAD` takes any one of them, which can put
+        # the base's own later changes on the branch.
+        ahead = git(["rev-list", "--first-parent", b, "^HEAD"], top)[1].split()
+        rc, sync = git(["rev-parse", "--verify", "--quiet", (ahead[-1] + "^1") if ahead else b + "^{commit}"], top)
+        sync = sync.strip() if rc == 0 else ""
         since_fork, now_differs = [], []
-        for into, spec in ((since_fork, [f"{b}...HEAD"]), (now_differs, [b, "HEAD"])):
-            rc, out = git(["diff", "--no-renames", "--name-only", "-z", *spec], top)
+        for into, spec in ((since_fork, [sync, "HEAD"] if sync else [f"{b}...HEAD"]), (now_differs, [b, "HEAD"])):
+            rc, out = git(["diff", "--ignore-submodules=none", "--no-renames", "--name-only", "-z", *spec], top)
             if rc == 0:
                 into += names(out)
             else:
@@ -2341,7 +2361,7 @@ def handin_checks(rec, repo, base, commits, c, report=None):
                             "against the road graph, the measure's files and the run records; say so in the hand-in")
         _, mbs = git(["merge-base", "--all", b, "HEAD"], top)
         return (in_commits, sorted(set(since_fork) - set(in_commits)),
-                sorted(set(now_differs) - set(since_fork) - set(in_commits)), mbs.split())
+                sorted(set(now_differs) - set(since_fork) - set(in_commits)), [sync] if sync else mbs.split())
 
     views = [(b, wall_view(b)) for b in wall_bases]
     facts["tree_files"] = views[0][1][1]
@@ -2354,7 +2374,10 @@ def handin_checks(rec, repo, base, commits, c, report=None):
 
         def hit(f):
             g = fold(f)
-            return any((g == w or g.startswith(w + "/")) if whole else g.startswith(w) for w in pre)
+            # `w` under a changed entry `g`: git lists no folders, so `g` is a link or a file put where the walled
+            # path's folder belongs
+            return any((g == w or g.startswith(w + "/") or (re.search(r"[*?\[{]", w) and owns([w], g))) if whole
+                       else g.startswith(w) for w in pre) or any(w.startswith(g + "/") for w in pre)
 
         a, b, seen = [], [], set()
         for _, (in_commits, _, _, _) in views:
@@ -2381,7 +2404,8 @@ def handin_checks(rec, repo, base, commits, c, report=None):
 
     def prof_list(key):
         v = prof().get(key) or []
-        return [str(w).replace("\\", "/").strip("/") for w in (v if isinstance(v, list) else [v]) if str(w).strip("/\\")]
+        out = [re.sub(r"^(\./)+", "", str(w).strip().replace("\\", "/")).strip("/") for w in (v if isinstance(v, list) else [v])]
+        return [w for w in out if w]
 
     # the road graph is the manager's: flow.py graph takes the manager's badge
     road, how = named([prof().rel("flow").strip("/") + "/road."], whole=False)
@@ -2404,7 +2428,9 @@ def handin_checks(rec, repo, base, commits, c, report=None):
                        "badge that built what is measured (measure.records in the profile). Take the change out; if a "
                        "counted run wrote them in your worktree, tell the manager, who commits them." + how)
     if pats:
-        outside = [f for f in changed if not owns(pats, f)]
+        # what the branch as a whole changed counts too, as for the walls: a merge that kept one side, or a commit
+        # --commits did not name, comes along when the branch is merged
+        outside = [f for f in sorted(set(changed) | set(facts["tree_files"])) if not owns(pats, f)]
         if outside:
             line = (f"{len(outside)} changed file(s) outside the files your badge owns ({rec.get('files')}): "
                     + ", ".join(outside[:6]) + (" …" if len(outside) > 6 else ""))
@@ -2429,10 +2455,13 @@ def handin_checks(rec, repo, base, commits, c, report=None):
         if dup:
             warn.append(f"{len(dup)} of your commits are already in {base} as copies ({', '.join(dup[:4])}): name only "
                         "the new ones, or the manager's merge conflicts")
-    # git config: a linked worktree writes the main repo's .git/config
-    for k in ("user.name", "user.email"):
+    # git config: a linked worktree writes the main repo's .git/config. A repository may have an identity of its
+    # own (a work address in one project); the main branch's commits from before this branch then carry it. One no
+    # such commit was made with is what a test or a script left behind.
+    fork = git(["merge-base", base, "HEAD"], top)[1].strip() or base
+    for k, fmt in (("user.name", "%an%n%cn"), ("user.email", "%ae%n%ce")):
         rc, v = git(["config", "--local", "--get", k], top)
-        if rc == 0 and v.strip():
+        if rc == 0 and v.strip() and v.strip() not in git(["log", "-200", f"--format={fmt}", fork], top)[1].splitlines():
             bad.append(f"the repo's own git config sets {k} = {v.strip()!r}: a test or script ran `git config` in a "
                        "worktree, which rewrites every checkout's identity; tell the manager (do not unset it yourself "
                        "unless you set it), and set a scratch identity by GIT_AUTHOR_*/GIT_COMMITTER_* env instead")
@@ -2456,8 +2485,9 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     fl = flagged_of(title_of(rec))
     if fl and fl["trailer"] and shas:
         bare = []
-        for s in shas:
-            _, msg = git(["log", "-1", "--format=%B", s], top)
+        _, whole = git(["rev-list", "--reverse", f"{base}..HEAD"], top)  # a commit --commits did not name is flagged work too
+        for s in dict.fromkeys(shas + ([] if in_main else whole.split())):
+            _, msg = git(["log", "-1", "--no-show-signature", "--format=%B", s], top)
             if fl["trailer"] not in [l.strip() for l in msg.splitlines()]:
                 bare.append(s[:8])
         if bare:
@@ -2518,6 +2548,7 @@ def cmd_handin(a, d, now):
     by = manager_of(d, key, roster, a.by, c)["id"] if a.by else None
     if a.file and not Path(a.file).is_file():
         raise Refused(f"--file {a.file!r}: no such file")
+    rules_from_main()
     base = a.base or main_branch()
     bad, warn, facts = handin_checks(rec, Path(a.repo) if a.repo else Path.cwd(), base, commits, c, report=a.file)
     out = d / "handins" / f"{rec['id']}.md"

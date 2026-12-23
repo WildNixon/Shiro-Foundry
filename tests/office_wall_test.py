@@ -242,6 +242,17 @@ def main():
     check("path_fold folds case only where the checkout's file system does",
           (fold("Gym/Prereg/X") == fold("gym/prereg/x")) == insensitive and fold("a/b") == "a/b", fold("Gym/Prereg/X"))
     git("reset", "-q", "--hard")
+
+    # an identity in the repository's own config: the project's when main was made with it, else a leftover
+    def identity(email):
+        git("config", "--local", "user.email", email)
+        found, _, _ = officemod.handin_checks({"id": "EMP-07", "role": "BUILDER", "files": "gym/"}, repo, "main", [], c)
+        git("config", "--local", "--unset-all", "user.email")
+        return any("own git config sets user.email" in b for b in found)
+
+    mains = git("log", "-1", "--format=%ae", "main").stdout.strip()
+    check("the identity main was made with is the project's own", mains != "" and not identity(mains), mains)
+    check("an identity no commit on main was made with is a leftover", identity("scratch@example.invalid"))
     check("the test wrote no identity into the repo's git config",
           git("config", "--local", "--get", "user.name").stdout.strip() == "" and first != "", "user.name is set")
 

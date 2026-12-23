@@ -42,6 +42,7 @@ It is the project-neutral form of a routine worked out over several weeks of run
 | `gym_init.py` | Scaffolds the smallest gym the tools can read: a runner, the kit, an example lane, prereg and contract templates |
 | `lanes_for.py` | Which gym lanes a set of changed files can move |
 | `founder.py` | `init` (scaffold a project), `doctor` (is the install whole), `audit` (the roadmap audit), `push new` (a push plan's starter) |
+| `git_guard.py` | Optional git hooks: an agent's push refused by the profile's rule, a commit refused during a freeze |
 | `foundry_profile.py` | Reads the project's profile for every other tool |
 
 **Hooks** (`hooks/`, optional): `graph_readonly.py` refuses a direct edit of the road graph's files; `no_python_stdin.py` refuses python fed on stdin, for hosts where that hangs.
@@ -78,7 +79,7 @@ python Shiro-Foundry/install.py --project /path/to/your/project --check   # what
 python Shiro-Foundry/install.py --project /path/to/your/project           # tools + skills into the project
 ```
 
-`--skills user` puts one copy of the skills in `~/.claude/skills` for every project; `--hooks` also copies the hooks (switching them on in `.claude/settings.json` is your own step: see [Hooks](docs/hooks.md)). The installer copies files and nothing else: it never runs git, deletes nothing, and keeps any file that differs unless you pass `--force`.
+`--skills user` puts one copy of the skills in `~/.claude/skills` for every project; `--hooks` also copies the hooks (switching them on in `.claude/settings.json` is your own step: see [Hooks](docs/hooks.md)). The installer copies files and nothing else: it never runs git and deletes nothing. Run it again to upgrade: a file an earlier install wrote is updated, one your project changed since is kept unless you pass `--force`.
 
 Then, in your project:
 
@@ -128,14 +129,14 @@ Every path can be changed in the profile.
 ## Tests
 
 ```
-python tests/run_all.py --keep-going
+python tests/run_all.py --keep-going --jobs 4
 ```
 
-runs each tool's selftest and the test files. All of them work in temp folders. CI runs the same on Linux, macOS and Windows for Python 3.11 to 3.14.
+runs each tool's selftest and the test files, four at a time. `tests/first_day_test.py` is the whole routine in one: an empty repository, a crew, a hand-in sent back and one accepted, two counted runs, a milestone done. All of them work in temp folders. CI runs the same on Linux, macOS and Windows for Python 3.11 to 3.14.
 
 ## Status
 
-Version 0.2.1. The tools are ports of ones in daily use, extended for general use; the general forms of the skills have not yet been run on a new project from a clean start by anyone but their authors. [Known holes](docs/HOLES.md) lists what is unverified, not enforced or missing, and [the changelog](CHANGELOG.md) what changed.
+Version 1.0.0, all Python, standard library only. The tools are ports of ones in daily use, extended for general use; the general forms of the skills have not yet been run on a new project from a clean start by anyone but their authors. [Known holes](docs/HOLES.md) lists what is unverified, not enforced or missing, and [the changelog](CHANGELOG.md) what changed.
 
 ## License
 

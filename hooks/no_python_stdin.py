@@ -10,11 +10,24 @@ import json
 import re
 import sys
 
-# python, python3, python3.12, py, optionally a path or .exe, then a lone "-" as an argument
-# only where a command starts (line start, after ; & | ( or a backtick) or after a path separator, so prose
-# that mentions "python -" inside a note or commit message is not blocked
-PAT = re.compile(r"(?:^|[;&|(`]\s*|[/\\])(?:python(?:3(?:\.\d+)?)?|py)(?:\.exe)?\s+(?:-[A-Za-z]+\s+)*-(?=\s|$|<|\||;|&|\))",
-                 re.MULTILINE)
+# python, python3, python3.12, py, optionally a path or .exe, then a lone "-" as an argument, or no script at all
+# with a redirect or a pipe to read one from. Only where a command starts (a line's start, after ; & | ( or a
+# backtick, after do, then or else, behind an assignment or a wrapper such as sudo) or after a path separator, so
+# prose that mentions "python -" inside a note is not blocked
+_PY = r"(?:python(?:3(?:\.\d+)?)?|py)(?:\.exe)?"
+_LEAD = r"(?:(?:[A-Za-z_]\w*=\S*|sudo|env|exec|nohup|command|time|nice|timeout[ \t]+\S+)[ \t]+)*"
+_START = r"(?:^[ \t]*|[;&|(`]\s*|\b(?:do|then|else)\s+)" + _LEAD
+_FLAGS = r"[ \t]+(?:-(?:[XW][ \t]+\S+|[A-Za-z]\S*)\s+)*"
+_BARE = r"(?:[ \t]+-[uIBEsSOq]+)*[ \t]*"  # flags that still leave python waiting for a script
+PAT = re.compile(rf"(?:{_START}|[/\\]){_PY}(?:{_FLAGS}-(?=\s|$|<|\||;|&|\))|{_BARE}<)"
+                 rf"|\|\s*{_LEAD}(?:\S*[/\\])?{_PY}{_BARE}(?=$|[;&|)\r])", re.MULTILINE)
+# a commit message, a pull request's text or a note, in quotes: prose, unless it runs a command of its own
+PROSE = re.compile(r"((?:\s-[a-zA-Z]*m|\s--(?:message|body|title|note|what|fix))(?:\s+|=))(\"(?:[^\"\\]|\\.)*\"|'[^']*')", re.S)
+
+
+def drop_prose(cmd: str) -> str:
+    return PROSE.sub(lambda m: m.group(0) if m.group(2)[0] == '"' and ("$(" in m.group(2) or "`" in m.group(2))
+                     else m.group(1) + '"_"', cmd)
 
 REASON = ("Blocked: `python -` reads the script from stdin, which can hang the call in this shell. "
           "Write the script to a file (a scratch folder is fine) and run it by path: `<python> <file>`.")
@@ -136,7 +149,7 @@ JOIN_BAD = ["cat <<EOF \\\n&& python -\nx\nEOF", "cat <<EOF \\\r\n&& python -\r\
 
 
 def blocked(cmd: str) -> bool:
-    return bool(PAT.search(strip_heredoc_bodies(cmd or "")))
+    return bool(PAT.search(drop_prose(strip_heredoc_bodies(cmd or ""))))
 
 
 def selftest() -> int:
@@ -151,6 +164,12 @@ def selftest() -> int:
             "git commit -F - <<'EOF'\nfix\n\npython - hung here\nEOF"]
     bad += ["cat > a <<EOF\nx\nEOF\npython - <<EOF\nprint(1)\nEOF",  # a command after a heredoc's end still counts
             "python - <<'EOF'\npython -\nEOF", "cat <<A <<B\na\nA\nb\nB\npython -"]
+    bad += ["for i in 1; do\n  python3 - <<E\nx\nE\ndone", "  python -", "X=1 python -", "sudo python3 -", "timeout 5 python3 -",
+            "if true; then python -; fi", "python -X utf8 -", "python3 <<'EOF'\nprint(1)\nEOF", "cat a.py | python3",
+            "cat a.py | python3 -u", "python3 < a.py", "git commit -m \"$(python - <<E\nx\nE\n)\""]
+    good += ["git commit -m \"no hang (python - in a shell)\"", "git commit -m \"fix\n\npython - hung\nhere\"", "echo x | python3 -c 'x'",
+             "echo x | python3 a.py", "cat a | python3 -m json.tool", "python3 a.py < in.txt", "python -m pytest | tee out",
+             "ls | grep python3 | wc -l", "which python3; ls", "python3 -m json.tool <<< x"]
     bad += OPEN_BAD
     good += ["cat <<EOF\r\nx\r\nEOF\r\nls\r"]  # a CRLF heredoc ends at `EOF\r`; its data is still data
     bad += FAKE_BAD + WORD_BAD + JOIN_BAD
@@ -171,8 +190,9 @@ def main() -> int:
         data = json.load(sys.stdin)
     except Exception:
         return 0
-    cmd = (data.get("tool_input") or {}).get("command", "")
-    if blocked(cmd):
+    inp = data.get("tool_input") if isinstance(data, dict) else None
+    cmd = inp.get("command") if isinstance(inp, dict) else None
+    if isinstance(cmd, str) and blocked(cmd):
         print(REASON, file=sys.stderr)
         return 2
     return 0

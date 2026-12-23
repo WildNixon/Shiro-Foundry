@@ -301,6 +301,17 @@ def lock_off(out):
             pass
 
 
+def series_points(lane):
+    """How many points the lane's series file holds, or None when there is no such file or it is of another shape
+    (a project's own runner may keep its records elsewhere: then the exit code alone speaks)."""
+    try:
+        doc = json.loads((P.path("gym") / "series" / f"{lane}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    pts = doc.get("points") if isinstance(doc, dict) else None
+    return len(pts) if isinstance(pts, list) else None
+
+
 def no_verdict_exits():
     """measure.no_verdict_exits: the exit codes of measure.counted that mean the lane's command ran and gave no
     verdict. Default 2 and 3, the scaffolded gym runner's "refused, nothing written" and "the runner failed"."""
@@ -690,6 +701,7 @@ def cmd_run(a):
                 print("\n".join(changed), flush=True)
                 code = 4
                 break
+            points = series_points(lane)
             t0 = time.time()
             with open(out / "started.tsv", "a", encoding="utf-8") as f:
                 f.write(f"{lane}\t{stamp(t0)}\t{start}\n")
@@ -705,8 +717,12 @@ def cmd_run(a):
             not_run = bool(note)
             changed = [] if not_run else tree_change(start, mark)
             # the command ran and ended by itself, with an exit code that says it gave no verdict
-            silent = not not_run and rc in no_verdict
-            notes = ([note] if note else []) + ([f"no verdict (exit {rc})"] if silent else [])
+            # none either: one a signal ended (below 0) or a shell could not start (126 and up), and one that left a
+            # series file it was given without a new point (a crash exits 1, as a FAIL does)
+            same = points is not None and series_points(lane) == points
+            silent = not not_run and (rc in no_verdict or rc < 0 or rc >= 126 or same)
+            notes = ([note] if note else []) + ([f"no verdict (exit {rc}" + ("; no new point in its series" if same else "")
+                                                 + ")"] if silent else [])
             if changed:
                 notes.append("tree changed during this lane: " + "; ".join(c.strip() for c in changed))
             note = "; ".join(notes)

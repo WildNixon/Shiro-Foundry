@@ -201,7 +201,10 @@ def paired_bootstrap(pairs, B=2000, seed=0, alpha=0.05):
     for u, a, b in pairs:
         if a is None or b is None:
             continue
-        by[u].append(float(b) - float(a))
+        d = float(b) - float(a)
+        if not math.isfinite(d):  # one NaN makes the sorted means, and so the CI, arbitrary
+            raise ValueError("unit %r has a delta that is not a finite number (%r - %r)" % (u, b, a))
+        by[u].append(d)
     per = [sum(by[u]) / len(by[u]) for u in sorted(by, key=str)]
     n = len(per)
     if n == 0:
@@ -232,7 +235,7 @@ def sign_test(b, c):
     if n == 0:
         return 1.0
     k = min(b, c)
-    tail = sum(math.comb(n, i) for i in range(k + 1)) / 2.0 ** n
+    tail = sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n  # integers: 2.0 ** 1024 overflows
     return min(1.0, 2.0 * tail)
 
 
@@ -258,6 +261,8 @@ def decide(n, min_n, lo=None, hi=None, bar=0.0, direction="up", void=None, starv
         return "FAIL", "guard bar failed: %s" % "; ".join(map(str, guards_failed))
     if lo is None or hi is None:
         return "MEASURING", "no CI yet"
+    if not (math.isfinite(lo) and math.isfinite(hi)):
+        return "VOID", "instrument void: the CI [%r, %r] is not made of finite numbers (n reported as 0)" % (lo, hi)
     up = direction == "up"
     if (lo > bar) if up else (hi < bar):
         return "PASS", "CI [%.4g, %.4g] clears the bar %.4g at n=%d" % (lo, hi, bar, n)

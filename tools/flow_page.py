@@ -255,7 +255,7 @@ status(){const m=D.meta;let t;
   if(m.notes_n)t+=' · '+m.notes_n+' prose mention'+(m.notes_n===1?'':'s')+' without a link';
   return t+' · '+m.live+' on the clock at the build ('+esc(m.built)+')'},
 intro(){const c={};SC.nodes.forEach(x=>c[x.type]=(c[x.type]||0)+1);
-  return'<h3>'+(S.view==='push'?'This push':S.view==='sub'?'Inside '+esc(S.sub):'Road to '+esc(D.meta.goal))+'</h3><p>'+Object.keys(c).map(k=>c[k]+' '+k+(c[k]===1?'':'s')).join(', ')+', '+SC.edges.length+' links in view.</p>'
+  return'<h3>'+(S.view==='push'?'This push':S.view==='sub'?'Inside '+esc(S.sub):'Road to '+esc(D.meta.goal))+'</h3><p>'+(Object.keys(c).length?Object.keys(c).map(k=>c[k]+' '+k+(c[k]===1?'':'s')).join(', ')+', '+SC.edges.length+' links in view.':'Nothing to draw here yet'+(S.view==='push'?': the current shift has no blocks.':'.'))+'</p>'
   +'<h4>Node types</h4>'+['milestone','decision','stage','block','lane'].map(t=>'<p><span class="tag t-'+t+'">'+t+'</span> pins in: '+(PINS[t].i.join(', ')||'none')+'; out: '+(PINS[t].o.join(', ')||'none')+'</p>').join('')
   +'<h4>Links</h4><p>solid: must come first · dashed amber: a decision gates it (dotted: only some IDs) · thin grey: feeds a stage · purple: the push\'s blocks · faint: not confirmed by the manager</p>'
   +'<h4>Reading it</h4><p>Click a node to light everything before and after it. Double-click a milestone to open it. A white dot in a header means crew are on the clock for it.</p>'},

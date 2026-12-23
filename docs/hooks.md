@@ -62,6 +62,23 @@ note    hook graph_readonly.py is in .claude/hooks but .claude/settings.json doe
 
 It prints `ok      hook graph_readonly.py installed` once the file is there and `settings.json` names it.
 
+## Git's own hooks: `git_guard.py`
+
+Separate from the Claude Code hooks, and optional too:
+
+```
+python scripts/foundry/git_guard.py install      # once, for the repository and all its worktrees
+python scripts/foundry/git_guard.py status
+python scripts/foundry/git_guard.py uninstall
+```
+
+It writes `pre-push`, `pre-commit` and `pre-merge-commit` into the repository's hooks folder. A hook of yours that is already there is kept, and the line to add to it is printed (exit 3).
+
+- **A push** is judged only in a shell an agent runs (Claude Code sets `CLAUDECODE` there; `FOUNDRY_AGENT=1` says the same for another harness). With `git.push = false` it is refused. With `true`, the agent may push the branch it stands on and nothing else. Your own terminal is not affected.
+- **A commit** in the main checkout is refused for everyone during a freeze. Worktrees are never frozen.
+
+`--no-verify` goes past both. `cherry-pick`, `reset`, `rebase` and a fast-forward merge run none of these hooks.
+
 ## `graph_readonly.py`
 
 The road graph is edited only through `flow.py graph ...`, which takes the manager's or the founder's badge and logs the edit ([charts.md](charts.md#the-road-graph-asset)). This hook refuses a direct write of its two files, in any checkout or worktree. It refuses everyone, the manager too: the manager's way in is the tool.
@@ -76,7 +93,7 @@ Reading (`Read`, `Grep`, `cat`, `git show`, `git log`, `git diff`) and committin
 
 **How a path is matched** (`Edit`, `Write`, `NotebookEdit`, and a path in a shell command). The path is read as the file system would read it, from its text alone and without regard to case: `\` is `/`, `.` and `..` are resolved, and in each part trailing dots and spaces and an NTFS stream suffix are dropped. So `docs/progress/../flow/road.graph.json`, `docs/flow/./road.graph.json`, `road.graph.json.` and `road.graph.json::$DATA` are all the graph. The hook never touches the disk, so a name only the disk can resolve is not seen (see the list below).
 
-**What counts as a write of a named file.** The line is cut into commands (`;`, `&&`, `||`, a new line) and each command into the stages of its pipe; a writer counts only in the stage that names the file:
+**What counts as a write of a named file.** The line is cut into commands (`;`, `&`, `&&`, `||`, a new line that is not a continuation) and each command into the stages of its pipe; a writer counts only in the stage that names the file:
 
 - A redirect onto the file, anywhere on the line.
 - A writer word in the same stage as the file: `tee`, `rm`, `mv`, `del`, `erase`, `ren`, `rename`, `move`, `truncate`, `shred`, `unlink`, `dd`, `install`, `patch`, `touch`, `Set-Content`, `Add-Content`, `Clear-Content`, `Out-File`, `Remove-Item`, `Move-Item`, `Rename-Item`, `New-Item` and their aliases; `sed` or `perl` in place (`-i`, `-i.bak`, `-pi.bak`, `--in-place`). So `cat a | tee <file>` is refused and `cat <file> | tee /tmp/copy.json`, `git diff <file> | tee x` and `Get-Content <file> | Set-Content C:/tmp/copy.json` run. A stage that takes its arguments from the pipe is a write when an earlier stage named the file: `ls <file> | xargs rm`, `Get-Item <file> | Remove-Item`.
@@ -104,7 +121,7 @@ Blocked: docs/flow/road.graph.json and docs/flow/road.edits.jsonl are written on
 
 You can add other files to `hooks.protect`. How a shell command is matched to a protected file then matters:
 
-- A bare name that is distinctive is matched wherever it stands. Distinctive means two or more dots (`road.graph.json`) or 16 characters or more. So `cd docs/flow && rm road.graph.json` is refused.
+- A bare name that is distinctive is matched wherever it stands. Distinctive means two or more dots (`road.graph.json`) or 16 characters or more. So `cd docs/flow && rm road.graph.json` is refused. As the destination of a copy or a redirect it does not count in an absolute path that is another file (`/tmp/road.graph.json`) or in a longer name (`road.graph.json.bak`): copying the file away runs. Nor does a command that only reads (`grep`, `cat`, `jq`, `diff` and the like), whatever words it looks for.
 - Any other name (`state.json`, `config.toml`) is matched by its path tail, the last two path parts (`progress/state.json`). A command that writes some other `state.json` runs. The price: `cd docs/progress && rm state.json` is not seen. Prefer a distinctive name for a file that matters.
 - A file at the top of the repository has only its name, and is matched by it.
 
@@ -129,7 +146,7 @@ What gets past the hook is caught afterwards: `flow.py graph verify` fails when 
 
 ## `no_python_stdin.py`
 
-Refuses a shell command that feeds python its script on stdin: `python -`, `python3 - <<EOF`, `... | py -`. In some harness shells such a python never sees the end of its input, and the call hangs until it times out.
+Refuses a shell command that feeds python its script on stdin: `python -`, `python3 - <<EOF`, `python3 <<EOF`, `... | py -`, `cat a.py | python3`. In some harness shells such a python never sees the end of its input, and the call hangs until it times out.
 
 The refusal tells the agent what to do instead:
 

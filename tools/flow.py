@@ -1313,7 +1313,7 @@ h3{font-size:13px;margin:0 0 6px}.sub{color:var(--ink2);margin:0 0 10px;max-widt
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:8px;margin:14px 0}
 .tile{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
 .tile b{display:block;font-size:22px;font-weight:600}.tile span{font-size:12px;color:var(--ink2)}.tile small{display:block;color:var(--muted);font-size:11px}
-.find{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:8px}
+.find{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:8px}
 .f{background:var(--surface);border:1px solid var(--border);border-left:4px solid var(--axis);border-radius:8px;padding:8px 12px}
 .f b{display:block;font-size:13px}.f p{margin:2px 0 0;color:var(--ink2);font-size:13px}.f i{font-style:normal;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .f.act{border-left-color:var(--s7)}.f.user{border-left-color:var(--warn)}.f.watch{border-left-color:var(--serious)}
@@ -1332,7 +1332,7 @@ h3{font-size:13px;margin:0 0 6px}.sub{color:var(--ink2);margin:0 0 10px;max-widt
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--ink2);margin:2px 0 6px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .legend i.dash{height:0;border-top:2px dashed var(--warn);border-radius:0;width:16px;vertical-align:3px;background:none!important}
-.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:10px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:10px}
 .board{display:grid;grid-template-columns:repeat(5,minmax(170px,1fr));gap:8px;min-width:900px}
 .bcol{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px}
 .bcol h4{margin:0 0 6px;font-size:12px;color:var(--ink2);display:flex;justify-content:space-between}.bcol h4 span{color:var(--ink);font-weight:600}

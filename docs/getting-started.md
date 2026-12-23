@@ -67,13 +67,13 @@ python scripts/foundry/founder.py init --project "My Project"
 wrote   .foundry/foundry.toml: the profile; fill in the limits with the user
 wrote   .foundry/rules.md: the rules file; replace each bracketed line or delete it
 wrote   docs/ROADMAP.md: a starter roadmap in the shape the tools read
-added   .gitignore: /out/foundry/, /out/flow/, /.claude/worktrees/, /out/sweeps/
+added   .gitignore: /out/foundry/, /out/flow/, /.claude/worktrees/, /out/sweeps/, __pycache__/
 wrote   docs/progress/state.json: the starter state (board.py init)
 
 Next: `founder.py doctor`, then the goal and the requirements with the user (/foundry-founder found).
 ```
 
-`init` never overwrites: a file that exists is kept and named. It git-ignores the office, the built pages, the sweep folders (`/out/sweeps/`) and the folder the crew's worktrees live in (`git.worktrees`); with `--gym`, the gym's run folders (`/out/gym/`) too.
+`init` never overwrites: a file that exists is kept and named. It git-ignores the office, the built pages, the sweep folders (`/out/sweeps/`) and the folder the crew's worktrees live in (`git.worktrees`); with `--gym`, the gym's run folders (`/out/gym/`) too. `__pycache__/` is ignored as well, because the tools and the gym are Python and an untracked cache would stop a counted run.
 
 The starter roadmap's first line is `<!-- STARTER ...`: its rows are examples. While that line is there, the new state takes no milestone and no decision from it, and the check does not compare the two. When the founder writes the real roadmap, that line goes, and two commands bring the state into line (section 1 below). Its options:
 
@@ -94,7 +94,7 @@ python scripts/foundry/founder.py doctor
 ```
 ok      python 3.14.3 (...)
 ok      profile ~/myproject/.foundry/foundry.toml
-ok      tools: all 13 present in scripts/foundry
+ok      tools: all 14 present in scripts/foundry
 ok      skill foundry-founder (project)
 ok      skill foundry-manager (project)
 ok      skill foundry-employee (project)
@@ -108,9 +108,10 @@ note    roadmap docs/ROADMAP.md is still the starter: the founder has not writte
 note    no shared resource named: rq.py and the queue's freeze are off
 note    hook graph_readonly.py is in .claude/hooks but .claude/settings.json does not run it
 note    hook no_python_stdin.py is in .claude/hooks but .claude/settings.json does not run it
+note    git guard not installed: no push, and no commit during a freeze, are held only by the rule (git_guard.py install)
 ok      segno is installed: badges get QR plates
 
-doctor: 0 problem(s), 4 note(s)
+doctor: 0 problem(s), 5 note(s)
 ```
 
 `doctor` exits 1 when it printed a `PROBLEM` line. A `note` is not a problem. `doctor --selftest` also runs each tool's selftest. Run before `init`, the missing state and roadmap are PROBLEM lines; that is expected. The PROBLEM lines are explained in [troubleshooting.md](troubleshooting.md#doctors-problem-lines).
@@ -429,7 +430,7 @@ usage 12% recorded (1 point(s) this week)
 Each hire is one badge, one title, one job and one set of files. `--kind session` is a session you can open and steer. `--kind temp` is a subagent inside the manager's turn.
 
 ```
-python scripts/foundry/office.py hire --by "<the manager's line>" --name m1-builder --title builder --kind session --job "M1: the app starts and shows one screen; write the G1 contract first" --eta 3h --lane G1 --files "src/, gym/contracts/G1-artifacts.md" --done-when "the contract is committed; the app starts; a dev run is dry-graded GO by the G1 grader"
+python scripts/foundry/office.py hire --by "<the manager's line>" --name m1-builder --title builder --kind session --job "M1: the app starts and shows one screen; write the G1 contract first" --eta 3h --lane G1 --files "src/, gym/contracts/G1-artifacts.md" --done-when "the contract is committed; the app starts; a dev run is dry-graded GO by the G1 grader" --force-files
 ```
 
 ```
@@ -451,6 +452,8 @@ Lane: G1
 Files you own: src/, gym/contracts/G1-artifacts.md (touch nothing else; git add -- <paths> only; no push)
 ...
 ```
+
+`--force-files` is there because `src/` does not exist yet: a badge that names a missing folder is refused as a likely typo unless the job is to create it.
 
 The brief goes on with the branch rule, the tests to run, and the exact `progress`, `fail`, `handin` and `clock-out` commands. The manager finishes it, starts the session with it, and records the session:
 

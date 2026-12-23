@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.0.0 (2026-12-23)
+
+The first release whose whole first day runs as a test, from an empty repository to a milestone a counted run proved. Writing that test, and a third independent review, found the defects below. Upgrading: [docs/adopting.md](docs/adopting.md#upgrading-from-an-earlier-release).
+
+### Broken for a new project, now fixed
+
+- A sweep of two or more lanes counted only the first with the scaffolded gym: its records, not yet committed, made the runner refuse every lane after it. The runner now passes over the other lanes' uncommitted records, and a run that changes one of them is VOID.
+- Python's `__pycache__` folders were not git-ignored, so in a repository with no Python lines in its `.gitignore` every counted run was refused, and the first `git add -A` committed the caches. `founder.py init` ignores them, the gym's runner writes none, and `doctor` names them.
+- A repository with a git identity of its own (`user.email` in `.git/config`) had every hand-in sent back. An identity the main branch's commits carry is now the project's own; any other is still a leftover.
+- The guide's first `hire` was refused, because it names a folder the job is to create.
+
+### The hand-in check
+
+- The badge's own file list, and a flagged title's trailer, are checked against the whole branch, not only the commits named: `merge -s ours` and `--commits` went past them.
+- The rules come from the main checkout's profile, never from the copy in the branch being judged.
+- `measure.grader_owned` and `measure.records` take globs and `./`; either used to switch the wall off in silence.
+- Work after merges both ways is no longer held for the main branch's own later changes.
+- A deleted folder in the badge's list, a submodule marked `ignore = all`, a signature shown in the log, a tag named like the main branch, and a link in place of a walled folder no longer change what is checked.
+
+### The sweep, the runner and the kit
+
+- A lane whose command could not start, was ended by a signal, or crashed with exit 1 was listed as having given a verdict. It is now "no verdict", and the sweep exits 1.
+- The series point is written last: a grade or a chart that failed used to leave a PASS behind with exit 3.
+- A series of another grader or prereg is refused before the run, not after it; `gym_init.py check` says so too.
+- A kit that does not load is exit 3, not 1.
+- `gym_kit.decide` could say PASS on a CI with a NaN in it, and `sign_test` overflowed at 1,024 pairs.
+
+### The hooks
+
+- `graph_readonly.py` missed a write behind a quoted argument with a space, a continued line, a multi-line quoted text, an operator inside quotes, or a single `&`. It refused plain reads (`grep '->'`, `grep install`), copying the graph away under its own name, prose over several lines, and commands after a subshell or `popd`.
+- `no_python_stdin.py` missed indented and wrapped commands (`sudo`, `timeout`, `X=1`), `python3 <<EOF` and `cat a.py | python3`, refused some commit messages, and crashed on input of the wrong type.
+
+### New
+
+- `git_guard.py`: optional git hooks. An agent's push is refused by the profile's rule, and a commit in the main checkout is refused during a freeze.
+- `install.py` upgrades: it records what it wrote and updates that, and keeps what the project changed. 0.2.1's files are known, so no `--force` is needed.
+- The default measure lists follow `paths.gym`.
+- `tests/run_all.py --jobs N`. New tests: the first day, the sweep with the real runner, the hand-in review's cases, the git guard and the installer.
+- The workflow page fits a phone's width, and an empty view says that it is empty.
+- CI also runs on `claude/**` branches.
+
 ## 0.2.1 (2026-11-24)
 
 The first release with a green CI run on every system.

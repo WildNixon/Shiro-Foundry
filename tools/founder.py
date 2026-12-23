@@ -38,9 +38,9 @@ sys.path.insert(0, str(HERE))
 import foundry_profile as fp  # noqa: E402
 
 TOOLS = ("foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py", "journal.py", "flow.py",
-         "flow_graph.py", "flow_page.py", "plan_flow.py", "lanes_for.py", "sweep.py", "gym_init.py")
+         "flow_graph.py", "flow_page.py", "plan_flow.py", "lanes_for.py", "sweep.py", "gym_init.py", "git_guard.py")
 SELFTESTS = ("foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py", "journal.py", "plan_flow.py",
-             "sweep.py")
+             "sweep.py", "lanes_for.py", "git_guard.py")
 SKILLS = ("founder", "manager", "employee", "flow", "bench", "gym")
 MET = ("PASS", "Decided")
 STARTER_BANNER = ("<!-- STARTER: every row below is an example of the shape the tools read. "
@@ -162,6 +162,9 @@ def cmd_init(argv):
             continue
         if ignored(root, rel) is not True and f"/{rel}/" not in have.split():
             add.append(f"/{rel}/")
+    # the tools' and the gym's own caches: untracked, they stop every counted run; `git add -A` would commit them
+    if ignored(root, f"{P.rel('tools')}/__pycache__") is not True and "__pycache__/" not in have.split():
+        add.append("__pycache__/")
     if add:
         with open(gi, "a", encoding="utf-8", newline="\n") as f:
             head = "# Shiro Foundry: the crew office, built pages, run folders and crew worktrees\n"
@@ -248,6 +251,9 @@ def cmd_doctor(argv):
     if wt and not Path(wt).is_absolute() and ignored(root, wt) is False:
         say("PROBLEM", f"git.worktrees ({wt}) is not git-ignored: the first crew worktree would make the main checkout "
                        "read as dirty to a counted run (add it to .gitignore)")
+    if ignored(root, f"{P.rel('tools')}/__pycache__") is False:
+        say("PROBLEM", "Python's __pycache__ folders are not git-ignored: running a tool would make the main checkout "
+                       "read as dirty to a counted run (add `__pycache__/` to .gitignore)")
     say("ok" if P.path("state").is_file() else "PROBLEM",
         f"state {P.rel('state')}" + ("" if P.path("state").is_file() else " is missing (`board.py init`)"))
     if P.path("state").is_file() and read_json(P.path("state")) is None:
@@ -276,6 +282,12 @@ def cmd_doctor(argv):
         else:
             say("note", f"hook {h} not installed" + (": the road graph's files are protected only by the rule"
                                                       if h.startswith("graph") else " (only needed where the shell hangs on python stdin)"))
+    if git(root, "rev-parse", "--git-dir")[0] == 0 and (HERE / "git_guard.py").is_file():
+        import git_guard  # noqa: PLC0415
+        gone = git_guard.missing(P.main)
+        say("note" if gone else "ok", "git guard not installed: no push, and no commit during a freeze, are held only by the "
+            "rule (git_guard.py install)" if gone and len(gone) == len(git_guard.HOOKS) else
+            f"git guard: {', '.join(gone)} missing (git_guard.py install)" if gone else "git guard installed")
     try:
         import segno  # noqa: F401
         say("ok", "segno is installed: badges get QR plates")
