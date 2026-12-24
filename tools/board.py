@@ -261,18 +261,9 @@ BLOCK_STATUSES = ("done", "partial", "skipped", "in-progress", "pending", "block
 EDIT_OPTS = {"note": ("by",), "usage": ("stop", "reset"), "block": ("note",),
              "fail": ("what", "lane", "run-id", "verdict", "plan", "owner", "status", "from"),
              "rr": ("kind", "by", "topic", "report", "commit", "finding", "action", "slot", "date"),
-             "decide": ("by", "question", "options", "recommend", "needed-before", "brief", "words", "note", "id"),
-             "log": ("by", "title", "slot", "done", "not-done", "verdicts", "commits", "next", "crew-file", "crew"),
-             "now": ("headline", "position", "tree"),
-             "rota": ("date", "slot", "shift", "manager", "ends", "note", "rr-min"),
-             "checkpoint": ("lane", "milestone", "builder", "grader", "note", "block"),
-             "blocker": ("what", "owner", "needs", "shift", "note", "by"),
-             "checklist": (),
-             "shift": ("crew-max", "heavy-ok", "milestone", "when", "by", "words", "file"),
-             "queue": ("file", "at", "note", "by"),
-             "milestone": ("status", "note", "words", "title", "lane")}
+             "decide": ("by", "question", "options", "recommend", "needed-before", "brief", "words", "note", "id",
+                        "from-inbox", "exception")}
 EDIT_FLAGS = {"milestone": ("force", "prune"), "decide": ("refresh",)}  # options that take no value
-EDITS = tuple(EDIT_OPTS)  # the state edits a command line makes, held during a counted run like note
 FILE_OPTS = ("--file", "--crew-file")  # options whose value is a JSON file (or the JSON itself, as a held edit keeps it)
 MILESTONE_STATUSES = ("done", "partial", "in-progress", "planned")
 # each form of the newer edit commands: (command, verb or None) -> the options it takes, and its usage line
@@ -309,6 +300,16 @@ EDIT_FORMS = {
                            '[--force --words "the user\'s own words"] [--title "text" --lane L for a new milestone]'),
     ("milestone", "sync"): (("prune",), "milestone sync [--prune]"),
 }
+for _cmd, _ in EDIT_FORMS:  # a newer command takes the options of all its forms
+    EDIT_OPTS[_cmd] = tuple(k for (c, _), (names, _) in EDIT_FORMS.items() if c == _cmd
+                            for k in names if k not in EDIT_FLAGS.get(c, ()))
+EDITS = tuple(EDIT_OPTS)  # the state edits a command line makes, held during a counted run like note
+
+
+def refuse(why, rc=2):
+    """Print why a command does nothing, and give the exit code to return."""
+    print(why)
+    return rc
 
 
 def usage_of(cmd):
@@ -398,8 +399,11 @@ def parse_or_none(s):
 
 
 def number(v):
-    """A finite int or float from state.json, or None (a string, a bool, null, inf or nan is not a number here)."""
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+    """A finite int or float from state.json, or None (a string, bool, null, inf, nan or int too large for a float)."""
+    try:
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+    except OverflowError:
+        return None
 
 
 def usage_points(usage):
@@ -427,6 +431,12 @@ def counted_checkout():
     return P.main.resolve() == ROOT.resolve()
 
 
+def running_warning(root=None):
+    """office.check_running's line while the project's check runs in the main checkout, for a writing command
+    run there (its output is committed next); None in a worktree or with no check running."""
+    return office.check_running(root or P.main) if counted_checkout() else None
+
+
 def worktree_write_refusal(cmd, root, main, targets):
     """A linked worktree's board.py writes its own copies of the state and the map (ROOT is the script's checkout),
     and a later commit on that branch would carry an older map into main. So a writing command there (build, check,
@@ -438,10 +448,8 @@ def worktree_write_refusal(cmd, root, main, targets):
         return None
     inside = []
     for t in targets:
-        try:
+        with contextlib.suppress(ValueError):
             inside.append(Path(t).resolve().relative_to(root).as_posix())
-        except ValueError:
-            continue
     if not inside:
         return None
     return (f"this is a linked worktree ({root.as_posix()}), not the main checkout ({main.as_posix()}): "
@@ -509,91 +517,20 @@ def unmarked_hold():
         return []
 
 
-FREEZE_KEYS = ("on", "by", "why", "lane", "at", "max_s", "stale")
 FREEZE_OFF = {"on": False, "by": None, "why": "", "lane": None, "at": None, "max_s": None, "stale": False}
-# office.py's bounds for a freeze's numbers (its own when it has them): `at` is seconds between 2000 and 2100, not
-# milliseconds; no freeze is meant to last past a year
-FREEZE_AT_MIN = float(getattr(office, "FREEZE_AT_MIN", 946684800.0))
-FREEZE_AT_MAX = float(getattr(office, "FREEZE_AT_MAX", 4102444800.0))
-FREEZE_MAX_S = int(getattr(office, "FREEZE_MAX_S", 366 * 86400))
-
-
-def freeze_sane(at, max_s):
-    """(at, max_s) of a freeze as numbers a clock can show, by office.freeze_facts's own rule, or a ValueError,
-    TypeError or OverflowError saying what is wrong: `at` is epoch seconds between 2000 and 2100 (milliseconds, nan
-    and the infinities are not), and `max_s`, when there is one, is 0 to a year of seconds."""
-    if isinstance(at, bool) or not isinstance(at, (int, float, str)):
-        raise TypeError("at is not a number")
-    at = float(at)
-    if not FREEZE_AT_MIN <= at <= FREEZE_AT_MAX:  # nan and the infinities fail this too
-        raise ValueError("at is not a time in seconds")
-    local_dt(at)  # a time this system cannot show is not a sane time
-    if max_s is not None:
-        if isinstance(max_s, bool) or not isinstance(max_s, (int, float, str)):
-            raise TypeError("max_s is not a number")
-        max_s = float(max_s)
-        if not 0 <= max_s <= FREEZE_MAX_S:
-            raise ValueError("max_s is not a sane length")
-        max_s = int(max_s)
-    return at, max_s
-
-
-def freeze_unknown(e, name="freeze.json"):
-    """The freeze a marker that cannot be read, or whose numbers are not sane, stands for: on, by "unknown", the
-    reason in `why`. A tool that cannot tell holds still."""
-    return {**FREEZE_OFF, "on": True, "by": "unknown",
-            "why": f"{name} cannot be read ({type(e).__name__}: {str(e)[:80]}): the manager sets it again or lifts it"}
-
-
-def read_freeze(d, now):
-    """The office's freeze marker (<office>/freeze.json: {"by", "why", "lane", "at", "max_s"}; no file = off) as
-    {"on", "by", "why", "lane", "at", "max_s", "stale"}, by office.freeze_facts's own rules: `at` is epoch seconds,
-    a freeze past at + max_s is stale (one with no limit never is), and a file that is there and cannot be read, or
-    whose `at` or `max_s` is not a sane number (milliseconds, 1e999, a list), is a freeze in force by "unknown", the
-    reason in `why`: a tool that cannot tell holds still. The reader used when office.py has no freeze_facts of its
-    own. It never raises."""
-    f = Path(d) / "freeze.json"
-    try:
-        if not f.exists():
-            return dict(FREEZE_OFF)
-        j = json.loads(f.read_text(encoding="utf-8"))
-        if not isinstance(j, dict):
-            raise ValueError("not an object")
-        at, max_s = freeze_sane(j["at"], j.get("max_s"))
-        return {"on": True, "by": str(j.get("by") or "unknown"), "why": str(j.get("why") or ""),
-                "lane": (str(j["lane"]) if j.get("lane") else None), "at": at, "max_s": max_s,
-                "stale": bool(max_s is not None and now > at + max_s)}
-    except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError) as e:
-        return freeze_unknown(e, f.name)
 
 
 def freeze_facts(now=None):
-    """The freeze on the main checkout as the office keeps it (office.py freeze on|off), in read_freeze's shape.
-    office.freeze_facts answers when the office has it; else, or when it cannot, the file is read here with the
-    same meaning. A freeze needs no shared resource: it is how a project without a queue marks a counted run. An
-    answer that says on with a time no clock can show is read as a freeze by "unknown" (freeze_sane), whichever
-    reader gave it."""
-    now = office.now_ts() if now is None else now
+    """The freeze on the main checkout (office.py freeze on|off), as office.freeze_facts reads it: the one reader of
+    the marker. A freeze needs no shared resource: it is how a project without a queue marks a counted run."""
     try:
-        d = office.office_dir()
-    except Exception:
-        return dict(FREEZE_OFF)
-    fn = getattr(office, "freeze_facts", None)
-    if callable(fn):
-        try:
-            got = fn(d, now)
-            if isinstance(got, dict) and "on" in got:
-                fz = {**FREEZE_OFF, **{k: got.get(k) for k in FREEZE_KEYS if k in got}, "on": bool(got["on"]),
-                      "stale": bool(got.get("stale"))}
-                if fz["on"] and (fz["at"] is not None or fz["max_s"] is not None):
-                    try:
-                        fz["at"], fz["max_s"] = freeze_sane(fz["at"], fz["max_s"])
-                    except (ValueError, TypeError, OverflowError, OSError) as e:
-                        return freeze_unknown(e)
-                return fz
-        except Exception:
-            pass
-    return read_freeze(d, now)
+        fz = office.freeze_facts(office.office_dir(), office.now_ts() if now is None else now)
+        if not isinstance(fz["on"], bool):
+            raise TypeError("`on` is neither true nor false")
+        return {**FREEZE_OFF, **fz}
+    except Exception as e:  # no answer is not "off": a tool that cannot tell holds still
+        return {**FREEZE_OFF, "on": True, "by": "unknown", "why": f"the freeze cannot be read ({type(e).__name__}: "
+                f"{str(e)[:80]}): the manager sets it again or lifts it"}
 
 
 def freeze_text(fz):
@@ -623,15 +560,9 @@ def freeze_hold():
         if not counted_checkout():
             return []
     except Exception:
-        return []
-    try:
-        fz = freeze_facts()
-        return ([{"id": "freeze", "text": freeze_text(fz), "dead": bool(fz.get("stale")), "freeze": True}]
-                if fz.get("on") else [])
-    except Exception as e:
-        print(f"board.py: the freeze marker could not be read ({type(e).__name__}: {e}); holding still as if one "
-              "is on", file=sys.stderr)
-        return [{"id": "freeze", "text": freeze_text(freeze_unknown(e)), "dead": False, "freeze": True}]
+        pass  # cannot tell which checkout this is: read the freeze all the same
+    fz = freeze_facts()
+    return [{"id": "freeze", "text": freeze_text(fz), "dead": bool(fz["stale"]), "freeze": True}] if fz["on"] else []
 
 
 def counted_holds():
@@ -835,7 +766,8 @@ def held_state(state, held):
             if why:
                 continue
             with contextlib.redirect_stdout(io.StringIO()):
-                rc = edit_state(argv, at=parse_updated(h["at"]), write=False, state=trial)
+                # gate=False: the inbox gate was checked when the edit was held, and the replay files it unchecked
+                rc = edit_state(argv, at=parse_updated(h["at"]), write=False, state=trial, gate=False)
         except (Exception, SystemExit):
             continue
         if rc == 0:
@@ -856,13 +788,11 @@ def hold_edit(argv, now):
         kept = held_argv(argv)
         ref, why = held_ref(kept, disk, sim)
         if why:
-            print(why)
-            return 2
+            return refuse(why)
         run, why = replay_argv(kept, ref, sim)
         if why:
-            print(f"refused: {why}, once the {sum(1 for h in held if not h.get('failed'))} edit(s) already held "
-                  "are applied (board.py pending lists them)")
-            return 2
+            return refuse(f"refused: {why}, once the {sum(1 for h in held if not h.get('failed'))} edit(s) already "
+                          "held are applied (board.py pending lists them)")
         rc = edit_state(run, at=now, write=False, state=copy.deepcopy(sim))
         if rc:
             return rc
@@ -981,10 +911,14 @@ def check_shape(state):
 
 
 def write_state(state, path=None):
-    """state.json in its own format, written whole or not at all: a temporary file beside it, then a replace. A note
-    or log entry of the wrong shape is refused (ValueError) before anything is written."""
+    """state.json in its own format, written whole or not at all (write_whole). A note or log entry of the wrong shape
+    is refused (ValueError) before anything is written."""
     check_shape(state)
-    path = path or STATE
+    write_whole(path or STATE, json.dumps(state, indent=1, ensure_ascii=False) + "\n")
+
+
+def write_whole(path, text):
+    """Writes text to path whole or not at all: a temporary file beside it, then a replace."""
     try:
         fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     except OSError:  # a transient open failure passes on one retry
@@ -992,7 +926,7 @@ def write_state(state, path=None):
         fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(state, indent=1, ensure_ascii=False) + "\n")
+            fh.write(text)
         if path.exists():
             os.chmod(tmp, path.stat().st_mode)  # mkstemp's file is private; keep the old file's mode
         os.replace(tmp, path)
@@ -1074,9 +1008,7 @@ def missing_inputs():
     return out
 
 
-def open_decisions(state):
-    """The decisions that still wait on the user, as the register keeps them (newest first)."""
-    return [d for d in state.get("decisions") or [] if isinstance(d, dict) and d.get("status", "open") == "open"]
+open_decisions = office.open_decisions  # the decisions that still wait on the user, as the register keeps them (newest first)
 
 
 def read_roadmap():
@@ -1210,12 +1142,6 @@ def road_shape_warnings(text=None):
             out.append(f"{ROADMAP_REL} has more than one {what} row for {', '.join(twice)}: the last one is read; give "
                        "each its own id.")
     return out
-
-
-def id_number(text):
-    """The number an id ends in (D12 -> 12), or None."""
-    m = re.search(r"(\d+)$", str(text or ""))
-    return int(m.group(1)) if m else None
 
 
 def next_decision_id(ids):
@@ -1583,14 +1509,10 @@ def read_resource(crew, now):
     for seat in names:
         suffix = "" if seat == default_seat() else "." + seat
         rec = {"seat": seat, "hold": None, "last": ""}
-        try:
+        with contextlib.suppress(Exception):
             rec["hold"] = read_hold(d / ("rq.lock" + suffix), ts)
-        except Exception:
-            pass
-        try:
+        with contextlib.suppress(Exception):
             rec["last"] = ((d / ("rq.last" + suffix)).read_bytes().decode("utf-8", "replace").strip().splitlines() or [""])[0]
-        except Exception:
-            pass
         res["seats"].append(rec)
     try:
         q = json.loads((d / "rq.queue.json").read_bytes().decode("utf-8", "replace"))
@@ -1662,10 +1584,7 @@ def attention(state, lanes, crew, res, now):
     out = []
     for line in missing_inputs():
         out.append(("s-next", "setup", line, "keeping"))
-    try:
-        fz = freeze_facts(now.timestamp())
-    except Exception:
-        fz = FREEZE_OFF
+    fz = freeze_facts(now.timestamp())
     if fz["on"]:
         out.append(("s-bad" if fz["stale"] else "s-warn", "freeze", freeze_text(fz) + ": change nothing in the main "
                     "checkout until it ends" + (f" (if no counted run is going, end it: {OFFICE} freeze off)"
@@ -2579,6 +2498,90 @@ def usage_svg(usage, now):
             + "</p>")
 
 
+GM_FILES = ("pulse.jsonl", "actions.jsonl", "inbox.jsonl")  # what gm.py writes under <office>/gm
+
+
+def read_gm(d=None):
+    """The G.M.'s pulses, waiting questions and last five corrective actions, from the crew office's gm folder (gm.py
+    writes it; this only reads). None when the folder is missing or its three files are absent or empty: the map is
+    then drawn as before. A file or a line that cannot be read is skipped with a plain note, never raised."""
+    d = Path(d) if d is not None else office.office_dir()
+    try:
+        there = [x for x in GM_FILES if (d / "gm" / x).is_file() and (d / "gm" / x).stat().st_size]
+    except OSError:
+        there = []
+    if not there:
+        return None
+    notes = []
+
+    def rows(name):  # office.jsonl: the one reader of the G.M.'s files
+        try:
+            out, skipped = office.jsonl(d / "gm" / name) if name in there else ([], 0)
+        except (OSError, ValueError) as e:  # a decoding error is a ValueError
+            notes.append(f"{name} could not be read ({type(e).__name__}), so it is left out.")
+            return []
+        if skipped:
+            notes.append(f"{skipped} line(s) of {name} could not be read and were skipped.")
+        return out
+    waiting = office.inbox_waiting(office.inbox_fold(rows("inbox.jsonl")))
+    acts = [r for r in rows("actions.jsonl") if r.get("kind") != "research"][-5:][::-1]
+    return {"pulses": rows("pulse.jsonl"), "open": waiting[0], "escalated": waiting[1], "actions": acts, "notes": notes}
+
+
+def pulse_html(gm, named=()):
+    """The G.M.'s pulse section from read_gm's facts, or "" with none; a question `named` (filed as a decision) is left out."""
+    if not gm:
+        return ""
+    gm = dict(gm, **{k: [q for q in gm[k] if q["id"] not in named] for k in ("open", "escalated")})
+    n, ps = number, gm["pulses"]  # a field of the wrong kind reads as "?", never raises
+    fmt = lambda v: "?" if v is None else f"{v:g}"
+    last, prev = (ps[-1] if ps else {}), (ps[-2] if len(ps) > 1 else {})
+    gs = [p for p in ps if n(p.get("met")) is not None] or ps[-1:]  # the goal from the last pulses that carry one
+    gl, gp = (gs[-1] if gs else {}), (gs[-2] if len(gs) > 1 else {})
+    met, of, pm = n(gl.get("met")), n(gl.get("of")), n(gp.get("met"))
+    if not ps:
+        goal = '<p class="meta">No pulse recorded yet (gm.py pulse).</p>'
+    else:
+        goal = (f'<p>{fmt(met)} of {fmt(of)} lines met at {esc(str(gl.get("at", "?"))[:16].replace("T", " "))}'
+                + (f'; {met - pm:+g} since the pulse before ({fmt(pm)} of {fmt(n(gp.get("of")))})' if None not in (met, pm) else "")
+                + f'. {esc(fmt(n(last.get("todo"))))} thing(s) to correct.</p>')
+        pts = [(i, n(p.get("met"))) for i, p in enumerate(gs[-20:]) if n(p.get("met")) is not None]
+        if pts:
+            W, H, L, R, T, B = 460, 120, 34, 12, 8, 22
+            top = max([v for _, v in pts] + [n(p.get("of")) or 0 for p in gs[-20:]] + [1])
+            x = lambda i: L + i / max(1, len(gs[-20:]) - 1) * (W - L - R)
+            y = lambda v: T + (1 - min(v, top) / top) * (H - T - B)
+            grid = "".join(f'<line class="gl" x1="{L}" x2="{W - R}" y1="{y(v):.1f}" y2="{y(v):.1f}"/><text class="ax" '
+                           f'x="{L - 6}" y="{y(v) + 4:.1f}" text-anchor="end">{v:g}</text>' for v in (0, top))
+            goal += (f'<div class="cvwrap"><svg class="cv usg" viewBox="0 0 {W} {H}" role="img" aria-label="lines of the goal met '
+                     f'at the last {len(pts)} pulses, from {pts[0][1]:g} to {pts[-1][1]:g}">{grid}<path class="ln" d="M'
+                     + " L".join(f"{x(i):.1f},{y(v):.1f}" for i, v in pts) + f'"/><circle class="dot" cx="{x(pts[-1][0]):.1f}" '
+                     f'cy="{y(pts[-1][1]):.1f}" r="4"/></svg></div>')
+    sz, was = (last.get("lines") if isinstance(last.get("lines"), dict) else {}), (prev.get("lines") if isinstance(prev.get("lines"), dict) else {})
+    size = "".join(f'<tr><td>{esc(a)}</td><td class="num">{fmt(n(v))}</td><td class="num">'
+                   f'{f"{n(v) - n(was.get(a)):+g}" if None not in (n(v), n(was.get(a))) else "—"}</td></tr>' for a, v in sz.items())
+    qs = "".join(f'<li><strong>{esc(q["id"])}</strong> <span class="chip {cls}">{word}</span> from {esc(q.get("from") or "?")}: '
+                 f'{esc(q.get("question", ""))}' + (f' <span class="meta">(holds {esc(q["holds"])})</span>' if q.get("holds") else "") + "</li>"
+                 for cls, word, key in (("s-next", "at the G.M.'s desk", "open"), ("s-warn", "waits on the user", "escalated"))
+                 for q in gm[key])
+    acts = "".join(f'<li><span class="meta">{esc(str(r.get("at", "")).replace("T", " ")[:16])} · {esc(r.get("by", ""))} · '
+                   f'{esc(r.get("kind", ""))}</span><br>{esc(r.get("what", ""))}<br><span class="meta">why: {esc(r.get("why", ""))}'
+                   + (f' · serves {esc(r["serves"])}' if r.get("serves") else "") + "</span></li>" for r in gm["actions"])
+    skipped = "".join(f"<li>{esc(x)}</li>" for x in gm["notes"])
+    return (f'<h2 id="pulse">The G.M.\'s pulse</h2>\n<p class="sub">The general manager\'s last pulse, its open questions and its '
+            f'last five corrective actions, read at build time from the G.M.\'s folder in the crew office ({esc(P.rel("office"))}/gm). '
+            'gm.py writes that folder; this map only reads it.</p>\n'
+            + (f'<div class="alert"><strong>Left out of the pulse:</strong><ul>{skipped}</ul></div>\n' if skipped else "")
+            + f'<div class="two">\n  <div class="card"><h3>Lines of the goal met</h3>{goal}</div>\n'
+            f'  <div class="card"><h3>Size at the last pulse</h3>' + (
+                f'<div class="tablewrap"><table><thead><tr><th>Area</th><th class="num">Lines</th><th class="num">Since the pulse '
+                f'before</th></tr></thead><tbody>{size}</tbody></table></div>' if size else '<p class="meta">No size in the last pulse.</p>')
+            + f'</div>\n</div>\n<div class="two" style="margin-top:12px">\n  <div class="card"><h3>Open questions '
+            f'({len(gm["open"]) + len(gm["escalated"])})</h3>' + (f'<ul class="notes">{qs}</ul>' if qs else '<p>None waiting.</p>')
+            + f'</div>\n  <div class="card"><h3>Last corrective actions</h3>'
+            + (f'<ul class="notes">{acts}</ul>' if acts else '<p>None logged.</p>') + "</div>\n</div>\n\n")
+
+
 def render(state, lanes, facts, warns, now, crew):
     S = state
     res = read_resource(crew, now)
@@ -2645,23 +2648,19 @@ def render(state, lanes, facts, warns, now, crew):
 
     rel = page_rel
 
+    def files_of(l, *kinds):
+        """The links to a lane's files of these kinds, in this order, or a dash."""
+        return " · ".join(f'<a href="{rel(l[k])}">{k}{" (draft)" if k == "contract" and l["draft"] else ""}</a>'
+                          for k in kinds if l and l[k]) or "—"
+
     lane_rows = []
     for l in lanes.values():
         counts = ", ".join(f"{v} {c}" for v, c in sorted(l["counts"].items(), key=lambda kv: -kv[1])) or "—"
-        links = []
-        if l["grade"]:
-            links.append(f'<a href="{rel(l["grade"])}">grade</a>')
-        if l["chart"]:
-            links.append(f'<a href="{rel(l["chart"])}">chart</a>')
-        if l["prereg"]:
-            links.append(f'<a href="{rel(l["prereg"])}">prereg</a>')
-        if l["contract"]:
-            links.append(f'<a href="{rel(l["contract"])}">contract{" (draft)" if l["draft"] else ""}</a>')
         when = f"{l['when']:%Y-%m-%d %H:%M}" if l["when"] else "—"
         n = esc(l["n"]) if l["n"] is not None else "—"
         lane_rows.append(f"<tr><td>{esc(l['lane'])}</td><td>{esc(l['checkpoint'])}</td><td>{verdict_chip(l['verdict'])}</td>"
                          f"<td class=\"num\">{n}</td><td>{when}<br><span class=\"meta\">{esc(l['run_id'] or '')}</span></td>"
-                         f"<td class=\"num\">{l['runs']}</td><td>{esc(counts)}</td><td>{' · '.join(links) or '—'}</td></tr>")
+                         f"<td class=\"num\">{l['runs']}</td><td>{esc(counts)}</td><td>{files_of(l, 'grade', 'chart', 'prereg', 'contract')}</td></tr>")
 
     def block_table(blocks_, up_):
         rows = []
@@ -2706,21 +2705,11 @@ def render(state, lanes, facts, warns, now, crew):
             + (f'<div class="k">Crew</div>{ul(e["crew"])}' if e.get("crew") else "") + '</div></div>'
             f'<p><span class="k">Next</span> {esc(e.get("next",""))}</p></div>')
 
-    def files_of(l):
-        links = []
-        if l and l["contract"]:
-            links.append(f'<a href="{rel(l["contract"])}">contract{" (draft)" if l["draft"] else ""}</a>')
-        if l and l["prereg"]:
-            links.append(f'<a href="{rel(l["prereg"])}">prereg</a>')
-        if l and l["grade"]:
-            links.append(f'<a href="{rel(l["grade"])}">grade</a>')
-        return " · ".join(links) or "—"
-
     cp_rows = "".join(
         f"<tr><td>{esc(cp.get('lane'))}</td><td>{esc(cp.get('milestone'))}</td><td>{esc(cp.get('shift', ''))}</td>"
         f"<td>{esc(cp.get('builder', ''))}</td><td>{esc(cp.get('grader', '')) or '<span class=meta>none yet</span>'}</td>"
         f"<td>{verdict_chip(lanes[cp['lane']]['verdict'] if cp.get('lane') in lanes else None)}</td>"
-        f"<td>{files_of(lanes.get(cp.get('lane', '')))}</td><td>{esc(cp.get('note', ''))}</td></tr>"
+        f"<td>{files_of(lanes.get(cp.get('lane', '')), 'contract', 'prereg', 'grade')}</td><td>{esc(cp.get('note', ''))}</td></tr>"
         for cp in S.get("checkpoints", []))
     order = {"open": 0, "planned": 1, "fixed": 2, "dropped": 3}
 
@@ -2769,8 +2758,9 @@ def render(state, lanes, facts, warns, now, crew):
     rr_rows = "".join(rr_row(r) for r in rr_sorted[:8])
     rr_more = (f'<details class="fold"><summary>{len(rr_sorted) - 8} older entries</summary><div class="tablewrap"><table>'
                f'{rr_head}<tbody>{"".join(rr_row(r) for r in rr_sorted[8:])}</tbody></table></div></details>') if len(rr_sorted) > 8 else ""
+    pulse_sec = pulse_html(read_gm(), office.inbox_named(S))  # "" with no G.M. folder: the map as before
     nav = " ".join(f'<a href="#{a}">{t}</a>' for a, t in (
-        ("status", "Status"), ("runs", "Runs"), ("crew", "Crew"), ("notes", "Notes"), ("decisions", "Decisions"),
+        *((("pulse", "G.M.'s pulse"),) if pulse_sec else ()), ("status", "Status"), ("runs", "Runs"), ("crew", "Crew"), ("notes", "Notes"), ("decisions", "Decisions"),
         ("research", "Research and review"),
         ("checkpoints", "Checkpoints"), ("failures", "Failures"), ("shift", "This shift"), ("queue", "Next shifts"),
         ("blockers", "Blockers"), ("release", esc(f"Road to {GOAL}")), ("milestones", "Milestones"), ("lanes", "Lanes"),
@@ -2847,7 +2837,7 @@ def render(state, lanes, facts, warns, now, crew):
   <div class="card"><h3>Next block</h3><p>{esc(blocks[up].get("time", "")) + " · " + esc(blocks[up].get("title", "")) if up is not None else (f"No pending block; promote the next queued shift ({esc(BOARD)} promote)." if queue else "No pending block; write the next shift plan.")}</p>{f'<p class="meta">Done when: {esc(blocks[up].get("done_when", ""))}</p>' if up is not None else ""}<p class="meta">Plan file: {esc(S["now"].get("plan_file", ""))}</p></div>
 </div>
 
-<h2 id="status">Status</h2>
+{pulse_sec}<h2 id="status">Status</h2>
 <p class="sub">Drawn at build time from the shift plan, the rota, the crew office and the gym's series ({esc(GYM_REL)}/series). Hover a mark for its facts.</p>
 <div class="two">
   <div class="card"><h3>This shift's blocks</h3><p>{esc(shift.get("id", ""))}{(" · " + esc(shift["milestone"])) if shift.get("milestone") else ""} · crew_max {esc(shift.get("crew_max", "—"))} · heavy work {"pre-approved" if shift.get("heavy_ok") else "asks first"}</p>{shift_bar(blocks)}</div>
@@ -2984,9 +2974,29 @@ def render(state, lanes, facts, warns, now, crew):
 """
 
 
+class MapNotDrawn(Exception):
+    """The map's file could not be put in place; `result` is what build would have returned."""
+
+    def __init__(self, why, result):
+        super().__init__(f"{type(why).__name__}: {why}")
+        self.result = result
+
+
+def write_map(text, waits=(0.2, 0.4, 0.8)):
+    """Puts the map in place, trying again after each wait: another process may hold the file open for a moment."""
+    for wait in (*waits, None):
+        try:
+            OUT.parent.mkdir(parents=True, exist_ok=True)
+            return write_whole(OUT, text)
+        except OSError:
+            if wait is None:
+                raise
+            time.sleep(wait)
+
+
 def build(write=True):
-    """Reads everything and (unless write is False) writes the map. A project with no state yet is drawn from a
-    starter state held in memory; nothing but the map is written."""
+    """Reads everything and (unless write is False) writes the map; MapNotDrawn when its file cannot be put in place.
+    A project with no state yet is drawn from a starter state held in memory; nothing but the map is written."""
     state, _ = read_state()
     lanes = read_lanes(state)
     facts = git_facts()
@@ -2994,17 +3004,19 @@ def build(write=True):
     crew = read_crew(state, now)
     warns = consistency(state, lanes, facts, now, crew)
     if write:
-        OUT.parent.mkdir(parents=True, exist_ok=True)
-        OUT.write_text(render(state, lanes, facts, warns, now, crew), encoding="utf-8", newline='\n')
+        page = render(state, lanes, facts, warns, now, crew)
+        try:
+            write_map(page)
+        except OSError as e:
+            raise MapNotDrawn(e, (state, lanes, facts, warns, now, crew)) from e
     return state, lanes, facts, warns, now, crew
 
 
 def init_state():
     """`init`: writes the starter state when the project has none. An existing state is never overwritten (exit 3)."""
     if STATE.exists():
-        print(f"refused: {STATE.as_posix()} exists; init never overwrites a state. Edit it with the edit commands "
-              f"({', '.join(EDITS)}), or by hand.")
-        return 3
+        return refuse(f"refused: {STATE.as_posix()} exists; init never overwrites a state. Edit it with the edit "
+                      f"commands ({', '.join(EDITS)}), or by hand.", 3)
     STATE.parent.mkdir(parents=True, exist_ok=True)
     state = starter_state()
     # a roadmap that is already there names milestones and decisions: the state starts with them (what `milestone
@@ -3040,11 +3052,9 @@ def promote():
     queue = state.get("queue", [])
     blocks = state.get("shift", {}).get("blocks", [])
     if not queue:
-        print("nothing queued; write the next shift plan into queue")
-        return 2
+        return refuse("nothing queued; write the next shift plan into queue")
     if blocks and not all(b.get("status") in ("done", "skipped") for b in blocks):
-        print("the current shift still has pending blocks; mark them done or skipped first")
-        return 2
+        return refuse("the current shift still has pending blocks; mark them done or skipped first")
     old_id = state.get("shift", {}).get("id")
     nxt = queue.pop(0)
     new_blockers = [dict(b, shift=nxt["id"]) for b in nxt.pop("blockers", [])]
@@ -3273,8 +3283,7 @@ def milestone_lane(state, item):
 def queue_list(args):
     """`queue list`: the queued shifts in order, 1 the next to be promoted; reads only."""
     if args:
-        print("usage: board.py queue list")
-        return 2
+        return refuse("usage: board.py queue list")
     state, _ = read_state()
     queue = [q for q in state.get("queue") or [] if isinstance(q, dict)]
     print(f"{len(queue)} shift(s) queued after {(state.get('shift') or {}).get('id') or 'the current one'}")
@@ -3294,14 +3303,12 @@ def edit_more(cmd, opts, flags, pos, state, now):
     verb = None if cmd == "now" else (pos[0] if pos else "")
     form = EDIT_FORMS.get((cmd, verb))
     if form is None or any(k not in form[0] for k in [*opts, *flags]):
-        print(usage)
-        return 2, None
+        return refuse(usage), None
     args = pos if cmd == "now" else pos[1:]
     stamp = now.isoformat(timespec="minutes")
 
     def no(msg, rc=2):
-        print(msg)
-        return rc, None
+        return refuse(msg, rc), None
 
     def text(k):
         return str(opts.get(k) or "").strip()
@@ -3326,6 +3333,9 @@ def edit_more(cmd, opts, flags, pos, state, now):
     rota = state.get("rota") if isinstance(state.get("rota"), dict) else None
     slots = (rota or {}).get("slots") or default_slots()
     shift = state.get("shift") if isinstance(state.get("shift"), dict) else None
+    worked_on = {"checkpoint": "checkpoints", "blocker": "blockers", "checklist": "checklist", "queue": "queue"}.get(cmd)
+    if worked_on and listed(worked_on) is None:
+        return no(f"state.{worked_on} is not a list; fix it by hand first")
 
     if cmd == "log":
         log = listed("log")
@@ -3446,9 +3456,7 @@ def edit_more(cmd, opts, flags, pos, state, now):
         return 0, f"rota {date.isoformat()} {sid}: " + ", ".join(f"{k} {v or 'removed'}" for k, v in new.items())
 
     if cmd == "checkpoint":
-        cps = listed("checkpoints")
-        if cps is None:
-            return no("state.checkpoints is not a list; fix it by hand first")
+        cps = state["checkpoints"]
         if verb == "add":
             lane, ms = text("lane"), text("milestone")
             if args or not lane or not ms or not re.fullmatch(r"[\w.-]+", lane):
@@ -3483,9 +3491,7 @@ def edit_more(cmd, opts, flags, pos, state, now):
         return 0, f"checkpoint {args[0]}: " + ", ".join(f"{k} {text(k) or 'cleared'}" for k in opts)
 
     if cmd == "blocker":
-        bl = listed("blockers")
-        if bl is None:
-            return no("state.blockers is not a list; fix it by hand first")
+        bl = state["blockers"]
         if verb == "add":
             if args or not text("what") or not text("owner"):
                 return no(usage)
@@ -3517,9 +3523,7 @@ def edit_more(cmd, opts, flags, pos, state, now):
         return 0, f"blocker {n + 1} removed: {str(what)[:80]}"
 
     if cmd == "checklist":
-        cl = listed("checklist")
-        if cl is None:
-            return no("state.checklist is not a list; fix it by hand first")
+        cl = state["checklist"]
         if verb == "add":
             if len(args) != 1 or not args[0].strip():
                 return no(usage)
@@ -3588,9 +3592,7 @@ def edit_more(cmd, opts, flags, pos, state, now):
         return 0, f"shift {shift.get('id')}: " + (", ".join(said) or "when set")
 
     if cmd == "queue":
-        queue = listed("queue")
-        if queue is None:
-            return no("state.queue is not a list; fix it by hand first")
+        queue = state["queue"]
         if verb == "add":
             if args or "file" not in opts:
                 return no(usage)
@@ -3759,35 +3761,26 @@ def edit_more(cmd, opts, flags, pos, state, now):
     return 0, said
 
 
-def edit_state(argv, at=None, write=True, state=None, applied=None):
+def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
     """The manager's routine state edits, so a round needs no scratch script. Each one sets `updated` to now and
-    keeps the file's format; the caller rebuilds (main does). Only the manager runs these.
-        note --by MGR-1 "text"                  a note at the top of state.notes
-        usage 12 [--stop 80] [--reset <iso>]    a weekly-usage point (percent) in state.usage.points
-        block <n> <status> [--note "text"]      block n (1-based) of the current shift: done, partial, skipped, ...
-        fail --what "text" [--lane G2 --run-id R --verdict VOID --plan P --owner O --status S --from R12,R13]
-                                                the next F<nnn> at the end of state.failures, where new ones go
-        rr --kind review|research --by "TMP-1 x" --topic T [--report P --commit C --finding "a | b" --action "a | b"
-           --slot day --date 2030-01-02]        the next RR<nnn> at the top of state.research_review
-        decide ask --by FDR-1 --question T [--options "a | b" --recommend T --needed-before M12 --brief PATH]
-                                                the next D<n> at the top of state.decisions, open
-        decide answer D7 --words "the user's own words"    D7 is answered (empty words are refused)
-        decide withdraw D7 --note T             D7 no longer needs an answer
-        log add, now, rota set|slots, checkpoint add|set, blocker add|rm, checklist add|done|rm|reset,
-        shift set|blocks, queue add|rm|move, milestone set
-                                                the edits of every block (edit_more; EDIT_FORMS has each form's
-                                                options and usage line)
+    keeps the file's format; the caller rebuilds (main does). Only the manager runs these. The usage lines below and
+    in EDIT_FORMS (the edits of every block, done by edit_more) give each form. New notes, decisions and
+    research-and-review entries go to the top of their list, new failures to the end. `decide ask` from a manager
+    (MGR-n) needs --from-inbox Q<n> the G.M. escalated (or one open while no G.M. is at the desk), or --exception
+    hook|key|usage with --from-inbox naming its copy (office.ask_refusal).
     Each command takes only its own options; any other is refused and nothing is written. A bare `--` ends the
     options, so a text may start with `--`: note --by MGR-1 -- "--force was wrong".
     Exit 0 written (or checked), 2 a command that cannot be read or names something unknown, 3 a rule's refusal.
     `at` replays a held edit at the time it was made; write=False checks the command and writes nothing. `state`
     is the state to edit when the caller has read it already (with write=False it is changed in memory only: how a
     held edit is checked against the edits held before it); `applied` is the id of the held edit being replayed,
-    written into the state's `_applied` in the same write, so a replay cut short never applies it twice.
+    written into the state's `_applied` in the same write, so a replay cut short never applies it twice. `gate=False`
+    (held_state's simulation of an edit already held) skips the checks made when it was held, as the replay does.
     """
     cmd, args = argv[0], list(argv[1:])
     usage_line = {"decide": 'usage: board.py decide ask --by <badge id> --question "text" [--options "a | b"] '
-                            '[--recommend "text"] [--needed-before M12] [--brief <path>] [--id <id>] | decide answer D<n> --words '
+                            '[--recommend "text"] [--needed-before M12] [--brief <path>] [--id <id>] [--from-inbox Q<n>] '
+                            '[--exception hook|key|usage] | decide answer D<n> --words '
                             '"the user\'s own words" | decide withdraw D<n> --note "text" | decide adopt D<n> '
                             '[--by <badge id>] [--needed-before M3] | decide adopt D<n> --refresh | decide list [--open]',
                   "note": 'usage: board.py note --by <badge id> [--] "text"',
@@ -3810,12 +3803,10 @@ def edit_state(argv, at=None, write=True, state=None, applied=None):
                 flags.add(a[2:])
                 continue
             if a[2:] not in EDIT_OPTS[cmd]:
-                print(f"{cmd} takes no option {a}; " + usage_line)
-                return 2
+                return refuse(f"{cmd} takes no option {a}; " + usage_line)
             if not args or (cmd not in ("note", "usage", "block") and args[0].startswith("--")):
                 # `fail --what --plan x` would file "--plan" as the failure
-                print(f"{a} needs a value" + (" (a value may not start with --)" if args else ""))
-                return 2
+                return refuse(f"{a} needs a value" + (" (a value may not start with --)" if args else ""))
             opts[a[2:]] = args.pop(0)
         else:
             pos.append(a)
@@ -3825,50 +3816,45 @@ def edit_state(argv, at=None, write=True, state=None, applied=None):
     if cmd == "decide":
         decs = state.setdefault("decisions", [])
         if not isinstance(decs, list):
-            print("state.decisions is not a list; fix it by hand first")
-            return 2
+            return refuse("state.decisions is not a list; fix it by hand first")
         verb = pos[0] if pos else ""
-        took = {"ask": ("by", "question", "options", "recommend", "needed-before", "brief", "id"), "answer": ("words",),
+        took = {"ask": ("by", "question", "options", "recommend", "needed-before", "brief", "id", "from-inbox", "exception"),
+                "answer": ("words",),
                 "withdraw": ("note",), "adopt": ("by", "needed-before")}.get(verb)
         if took is None or any(k not in took for k in opts) or (flags and (verb != "adopt" or opts)):
-            print(usage_line)
-            return 2
+            return refuse(usage_line)
         known = [x.get("id") for x in decs if isinstance(x, dict)]
         if verb == "adopt":
             # a decision the roadmap's table already names gets its register entry under the same id
             if len(pos) != 2:
-                print(usage_line)
-                return 2
+                return refuse(usage_line)
             road = road_plan()[1]
             have = next((x for x in decs if isinstance(x, dict) and x.get("id") == pos[1]), None)
             if "refresh" in flags:
                 # the roadmap was rewritten after the entry was adopted: read the row again, unless a person has
                 # asked or answered it through the register since
                 if have is None:
-                    print(f"no decision {pos[1]} in state.decisions to refresh; adopt it first: board.py decide adopt {pos[1]}")
-                    return 2
+                    return refuse(f"no decision {pos[1]} in state.decisions to refresh; adopt it first: board.py "
+                                  f"decide adopt {pos[1]}")
                 if have.get("from") != "roadmap" or have.get("by") != "roadmap" or have.get("settled"):
-                    print(f"refused: {pos[1]} was asked, adopted by a badge or settled through the register; --refresh "
-                          "reads again only an entry adopted from the roadmap by `roadmap` itself (init's, or adopt "
-                          "with no --by) that nobody has answered or withdrawn here")
-                    return 2
+                    return refuse(f"refused: {pos[1]} was asked, adopted by a badge or settled through the register; "
+                                  "--refresh reads again only an entry adopted from the roadmap by `roadmap` itself "
+                                  "(init's, or adopt with no --by) that nobody has answered or withdrawn here")
                 if pos[1] not in road:
-                    print(f"refused: {ROADMAP_REL}'s decisions table no longer names {pos[1]}; withdraw it: board.py "
-                          f"decide withdraw {pos[1]} --note \"text\"")
-                    return 2
+                    return refuse(f"refused: {ROADMAP_REL}'s decisions table no longer names {pos[1]}; withdraw it: "
+                                  f"board.py decide withdraw {pos[1]} --note \"text\"")
                 fresh = adopted_decision(pos[1], road[pos[1]], now)
                 have.clear()
                 have.update(fresh)
                 said = f"{pos[1]} read again from {ROADMAP_REL} ({fresh['status']}): {fresh['question'][:80]}"
             else:
                 if have is not None:
-                    print(f"refused: the register already has {pos[1]} (board.py decide list); to read it again from "
-                          f"{ROADMAP_REL}: board.py decide adopt {pos[1]} --refresh")
-                    return 2
+                    return refuse(f"refused: the register already has {pos[1]} (board.py decide list); to read it "
+                                  f"again from {ROADMAP_REL}: board.py decide adopt {pos[1]} --refresh")
                 if pos[1] not in road:
-                    print(f"refused: {ROADMAP_REL}'s decisions table names no {pos[1]} "
-                          f"({', '.join(road) or 'it names none'}); a new question is filed with board.py decide ask")
-                    return 2
+                    return refuse(f"refused: {ROADMAP_REL}'s decisions table names no {pos[1]} "
+                                  f"({', '.join(road) or 'it names none'}); a new question is filed with board.py "
+                                  "decide ask")
                 entry = adopted_decision(pos[1], road[pos[1]], now, str(opts.get("by") or "").strip(),
                                          str(opts.get("needed-before") or "").strip())
                 decs.insert(0, entry)
@@ -3876,70 +3862,71 @@ def edit_state(argv, at=None, write=True, state=None, applied=None):
                         + ("; it waits on the user" if entry["status"] == "open" else "") + f"): {entry['question'][:80]}")
         elif verb == "ask":
             if len(pos) != 1 or not str(opts.get("by") or "").strip() or not str(opts.get("question") or "").strip():
-                print(usage_line)
-                return 2
+                return refuse(usage_line)
+            # a manager's question goes to the G.M. first (.foundry/rules.md); a held edit was checked when it was held,
+            # so neither its replay (applied) nor the held-state simulation of it (gate=False) checks it again
+            qid, exc = str(opts.get("from-inbox") or "").strip(), opts.get("exception")
+            if applied is None and gate:
+                qs, desk = read_inbox()
+                why = office.ask_refusal(opts["by"].strip(), qid, exc and exc.strip(), qs, desk, named=office.inbox_named({"decisions": decs}, every=True))
+                if why:
+                    return refuse(why, 3)
             # the next id after the highest in the register or in the roadmap's decisions table: the road graph
             # and a blocker's --needs name a decision by this id, so one id never means two questions
             road = road_plan()[1]
             if "id" in opts:
                 did = str(opts["id"]).strip()
                 if not dec_id_ok(did):
-                    print(f"--id {did}: not a decision id by the profile's roadmap.decision_id ({DEC_PAT})")
-                    return 2
+                    return refuse(f"--id {did}: not a decision id by the profile's roadmap.decision_id ({DEC_PAT})")
                 if did in known or did in road:
-                    print(f"refused: {did} is already " + ("in the register (board.py decide list)" if did in known else
-                                                           f"a decision of {ROADMAP_REL}: board.py decide adopt {did}"))
-                    return 2
+                    return refuse(f"refused: {did} is already "
+                                  + ("in the register (board.py decide list)" if did in known
+                                     else f"a decision of {ROADMAP_REL}: board.py decide adopt {did}"))
             else:
                 did = next_decision_id(known + list(road))
                 if did is None:
-                    print(f"refused: decide ask cannot pick the next id: the profile's roadmap.decision_id ({DEC_PAT}) is "
-                          "not a prefix and a number. Name it: --id <id>")
-                    return 2
+                    return refuse(f"refused: decide ask cannot pick the next id: the profile's roadmap.decision_id "
+                                  f"({DEC_PAT}) is not a prefix and a number. Name it: --id <id>")
             decs.insert(0, {"id": did, "asked": now.isoformat(timespec="minutes"), "by": opts["by"].strip(),
                             "question": opts["question"].strip(),
                             "options": [x.strip() for x in str(opts.get("options") or "").split("|") if x.strip()],
                             "recommend": str(opts.get("recommend") or "").strip(),
                             "needed_before": str(opts.get("needed-before") or "").strip(), "status": "open",
-                            "answer": "", "answered": "", "brief": str(opts.get("brief") or "").strip()})
+                            "answer": "", "answered": "", "brief": str(opts.get("brief") or "").strip(),
+                            **({"inbox": qid} if qid else {}), **({"exception": exc.strip()} if exc else {})})
             said = f"{did} filed (open; it waits on the user)"
         else:
             d = next((x for x in decs if isinstance(x, dict) and x.get("id") == (pos[1] if len(pos) == 2 else None)), None)
             if len(pos) != 2 or not (dec_id_ok(pos[1]) or pos[1] in known):
-                print(usage_line)
-                return 2
+                return refuse(usage_line)
             if d is None:
-                print(f"no decision {pos[1]} in state.decisions (board.py decide list)")
-                return 2
+                return refuse(f"no decision {pos[1]} in state.decisions (board.py decide list)")
             # an entry adopted from the roadmap whose row is gone (the roadmap was rewritten) is withdrawn whatever
             # its status: nothing else can take the starter's or an old roadmap's answer out of the register
             orphan = (verb == "withdraw" and d.get("from") == "roadmap" and d.get("status") != "withdrawn"
                       and pos[1] not in road_plan()[1])
             if d.get("status", "open") != "open" and not orphan:
-                print(f"{pos[1]} is already {d.get('status')}; only an open decision is answered or withdrawn "
-                      "(ask a new one if the question came back)")
-                return 2
+                return refuse(f"{pos[1]} is already {d.get('status')}; only an open decision is answered or withdrawn "
+                              "(ask a new one if the question came back)")
             if verb == "answer":
                 words = str(opts.get("words") or "").strip()
                 if not words:
-                    print(f"refused: decide answer needs the user's own words (--words \"...\"); an empty answer is "
-                          f"not an answer, and {pos[1]} stays open")
-                    return 2
+                    return refuse(f"refused: decide answer needs the user's own words (--words \"...\"); an empty "
+                                  f"answer is not an answer, and {pos[1]} stays open")
                 d.update(status="answered", answer=words, answered=now.isoformat(timespec="minutes"))
                 said = f"{pos[1]} answered"
             else:
                 why = str(opts.get("note") or "").strip()
                 if not why:
-                    print(f"refused: decide withdraw needs --note saying why {pos[1]} no longer needs an answer")
-                    return 2
+                    return refuse(f"refused: decide withdraw needs --note saying why {pos[1]} no longer needs an "
+                                  "answer")
                 d.update(status="withdrawn", note=why, withdrawn=now.isoformat(timespec="minutes"))
                 said = f"{pos[1]} withdrawn" + (f" (adopted from {ROADMAP_REL}, which no longer names it)" if orphan else "")
             if d.get("from") == "roadmap":
                 d["settled"] = "register"  # a person settled it here: `adopt --refresh` leaves it alone from now on
     elif cmd == "note":
         if len(pos) != 1 or not opts.get("by"):
-            print(usage_line)
-            return 2
+            return refuse(usage_line)
         state.setdefault("notes", []).insert(0, {"at": now.isoformat(timespec="minutes"), "by": opts["by"], "text": pos[0]})
         said = f"note by {opts['by']} added"
     elif cmd == "usage":
@@ -3953,16 +3940,14 @@ def edit_state(argv, at=None, write=True, state=None, applied=None):
             if not all(math.isfinite(v) and 0 <= v <= 100 for v in (pct, stop if stop is not None else 0)):
                 raise ValueError("a percent is 0 to 100")
         except ValueError:
-            print(usage_line)
-            return 2
+            return refuse(usage_line)
         u = state.setdefault("usage", {"stop": USAGE_STOP, "points": []})
         if reset is not None:
             old = parse_or_none(u.get("reset"))
             # compare instants, not spellings: only a later reset starts a new week (and a new line of points)
             if old is not None and reset < old:
-                print(f"--reset {opts['reset']} is earlier than the recorded reset {u['reset']}; a new week's reset is "
-                      "later. " + usage_line)
-                return 2
+                return refuse(f"--reset {opts['reset']} is earlier than the recorded reset {u['reset']}; a new week's "
+                              "reset is later. " + usage_line)
             if old is None or reset > old:
                 u["reset"], u["points"] = opts["reset"], []  # a new week starts a new line
         if stop is not None:
@@ -3971,8 +3956,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None):
         said = f"usage {pct:g}% recorded ({len(u['points'])} point(s) this week)"
     elif cmd in ("fail", "rr"):
         if pos:
-            print(usage_line)
-            return 2
+            return refuse(usage_line)
         split = lambda s: [x.strip() for x in str(s or "").split("|") if x.strip()]
 
         def next_id(items, prefix):
@@ -3981,12 +3965,10 @@ def edit_state(argv, at=None, write=True, state=None, applied=None):
         if cmd == "fail":
             st = opts.get("status") or ("planned" if opts.get("plan") and opts.get("owner") else "open")
             if not opts.get("what") or st not in FAIL_STATUSES:
-                print(usage_line)
-                return 2
+                return refuse(usage_line)
             froms = [x for x in re.split(r"[,\s]+", opts.get("from", "")) if x]
             if any(not re.fullmatch(r"R\d+", x) for x in froms):
-                print("--from takes report ids R<seq>, comma-separated; " + usage_line)
-                return 2
+                return refuse("--from takes report ids R<seq>, comma-separated; " + usage_line)
             fs = state.setdefault("failures", [])
             fid = next_id(fs, "F")
             fs.append({"id": fid, "at": f"{now:%Y-%m-%d}", "lane": opts.get("lane") or None,
@@ -3997,8 +3979,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None):
             said = f"{fid} filed ({st})"
         else:
             if opts.get("kind") not in ("review", "research") or not opts.get("by") or not opts.get("topic"):
-                print(usage_line)
-                return 2
+                return refuse(usage_line)
             slot_id, s0, _ = office.slot_at((state.get("rota") or {}).get("slots"), now.timestamp())
             rs = state.setdefault("research_review", [])
             rid = next_id(rs, "RR")
@@ -4015,8 +3996,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None):
         blocks = state.get("shift", {}).get("blocks", [])
         if (len(pos) != 2 or not re.fullmatch(r"[0-9]+", pos[0]) or not 1 <= int(pos[0]) <= len(blocks)
                 or pos[1] not in BLOCK_STATUSES):
-            print(usage_line.replace("<n>", f"<1-{len(blocks)}>"))
-            return 2
+            return refuse(usage_line.replace("<n>", f"<1-{len(blocks)}>"))
         b = blocks[int(pos[0]) - 1]
         b["status"] = pos[1]
         if opts.get("note"):
@@ -4033,6 +4013,23 @@ def edit_state(argv, at=None, write=True, state=None, applied=None):
     write_state(state)
     print(said)
     return 0
+
+
+def read_inbox():
+    """(the G.M.'s inbox folded, whether a G.M. is at the desk), from the crew office; the selftest swaps it."""
+    d = office.office_dir()
+    return office.inbox(d), office.gm_on(d)
+
+
+def brief_warnings(warns, root=None, shift=None):
+    """The brief's warnings with T3's first: the main checkout (`root`, default the profile's) on a branch that is not
+    the shift's (`shift`, default the main_branch the profile names), naming both. It reads git only; with the
+    branches equal, or no main_branch named in the profile (no guess at "main"), the list is as it was."""
+    try:
+        bw = office.branch_warning(root or P.main, shift)
+    except Exception:
+        bw = None
+    return ([bw] if bw else []) + list(warns)
 
 
 def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
@@ -4060,6 +4057,8 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
 
     rrw = rr_window(S.get("rota") or {}, slot, s0)
     reqs, stages = read_roadmap()
+    qs, desk = read_inbox()
+    warns = brief_warnings(warns)
     out = {
         "warnings": warns,
         "at": now.isoformat(timespec="minutes"),
@@ -4114,6 +4113,8 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
                            {"id": d.get("id"), "asked": d.get("asked"), "by": d.get("by"), "question": cut(d.get("question"), 200),
                             "recommend": cut(d.get("recommend"), 120), "needed_before": d.get("needed_before") or None}
                            for d in open_decisions(S)],
+        # the G.M.'s inbox: questions at the desk (open) or taken to the user (escalated), but one a decision names
+        "inbox": dict(zip(("open", "escalated"), office.inbox_waiting(qs, office.inbox_named(S))), gm_at_desk=desk),
         # `p0` counts the goal's own tier (roadmap.tiers[0], named in `tier`)
         "release": {"goal": GOAL, "tier": TOP, "roadmap": ROADMAP.is_file(),
                     "p0": dict(Counter(s for q, s in reqs.values() if q == TOP)),
@@ -4135,10 +4136,7 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
         for k in ("resource", "counted_sweep", "counted_unmarked", "dev_not_counted"):
             out.pop(k, None)
     # the office's freeze marker, only while it is on: who froze the main checkout, why, since when (epoch seconds)
-    try:
-        fz = freeze_facts(now.timestamp())
-    except Exception:
-        fz = FREEZE_OFF
+    fz = freeze_facts(now.timestamp())
     if fz["on"]:
         out["freeze"] = fz
     if keys is not None:
@@ -4153,8 +4151,7 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
 def decide_list(args):
     """`decide list [--open]`: the register as lines, newest first; reads only."""
     if any(a != "--open" for a in args):
-        print("usage: board.py decide list [--open]")
-        return 2
+        return refuse("usage: board.py decide list [--open]")
     state, _ = read_state()
     decs = [d for d in state.get("decisions") or [] if isinstance(d, dict)]
     shown = open_decisions(state) if "--open" in args else decs
@@ -4169,15 +4166,14 @@ def decide_list(args):
     return 0
 
 
+@fp.env_kept()
 def selftest():
     """Checks on made-up inputs: nothing in the checkout is read or written (the cases that need files make them in
     a temp folder, with the module's paths swapped for it and restored)."""
     import inspect
     import shutil
-    ok, bad = [], []
-
-    def expect(what, cond, detail=""):
-        (ok if cond else bad).append(what + ("" if cond else f": {detail}"))
+    cases = fp.Cases("board")
+    expect = cases.expect
 
     def quiet(fn, *a, **kw):
         """(return value, printed text) of a call whose prints are not the selftest's."""
@@ -4185,6 +4181,13 @@ def selftest():
         with contextlib.redirect_stdout(buf):
             rc = fn(*a, **kw)
         return rc, buf.getvalue()
+
+    def trap(fn, *a):
+        """(value, None) of a call that must never raise, or (None, "Type: message") when it does."""
+        try:
+            return fn(*a), None
+        except Exception as e:
+            return None, f"{type(e).__name__}: {e}"
 
     g = globals()
     # the fixtures name lanes G1, G2 ...: read them by that shape whatever the project's own lane pattern is
@@ -4213,8 +4216,7 @@ def selftest():
         "| UPD-01 | P0 | Part | M2 | quotes 20300110-115716-d005 and names no lane |"])
     got = roadmap_stale_runs(text, runs)
     rows = sorted((s["row"], s["lane"]) for s in got)
-    expect("a row quoting only an older run is flagged, with the lane's newest",
-           rows == [("FILE-03", "G2"), ("R1 Desktop", "G1")]
+    expect("a row quoting only an older run is flagged, with the lane's newest", rows == [("FILE-03", "G2"), ("R1 Desktop", "G1")]
            and all(s["newest"] == runs[s["lane"]][-1] for s in got), str(got))
     expect("a row quoting the newest (also by prefix, 'run X, latest Y') is not flagged",
            not any(r in ("APP-02", "FILE-01") for r, _ in rows), str(rows))
@@ -4249,8 +4251,7 @@ def selftest():
     ends_st = {"rota": {"slots": three, "days": [{"date": "2030-01-12", "day": {"ends": "15:17"}}]}}
     expect("user_end: a --slot day badge clocked in at 05:33 reads the day entry's ends 15:17",
            user_end(ends_st, rb) == at(15, 17), user_end(ends_st, rb))
-    expect("user_end: the same badge without slot_start reads no end",
-           user_end(ends_st, {**rb, "slot_start": None}) is None)
+    expect("user_end: the same badge without slot_start reads no end", user_end(ends_st, {**rb, "slot_start": None}) is None)
     expect("user_end: a slot_start more than an hour after the issue is not honoured",
            user_end(ends_st, {**rb, "issued": at(4, 50), "in_at": at(4, 51)}) is None)
 
@@ -4258,11 +4259,12 @@ def selftest():
     # paths swapped for a temp dir and restored; nothing in the checkout is read)
     swapped = ("ROOT", "STATE", "OUT", "GYM", "ROADMAP", "SERIES", "PREREG", "CONTRACTS", "CHARTS", "GRADES", "git",
                "unmarked_hold", "sweep_hold", "dev_hold", "read_pending", "read_crew", "has_resource", "freeze_facts",
-               "pending_file")
+               "pending_file", "read_inbox", "read_gm")
     keep = {k: g[k] for k in swapped}
     tmp = Path(tempfile.mkdtemp(prefix="board-selftest-"))
     try:
         g["freeze_facts"] = lambda now=None: dict(FREEZE_OFF)  # the checkout's own office is not read
+        g["read_inbox"], g["read_gm"] = (lambda: ({}, False)), (lambda: None)
         (tmp / "series").mkdir()
         (tmp / "prereg").mkdir()
         (tmp / "series" / "G1.json").write_text(json.dumps({"points": [
@@ -4333,8 +4335,7 @@ def selftest():
         expect("consistency(): no slot warning when the slot's rota.days entry names the manager",
                not slotw(warns("", [])), str(warns("", [])))
         st["rota"] = {"days": [{"date": today, "night": {"manager": "MGR-8 day; MGR-9 relieved"}}]}
-        expect("consistency(): a rota entry naming the manager only later in its text does not count",
-               len(slotw(warns("", []))) == 1)
+        expect("consistency(): a rota entry naming the manager only later in its text does not count", len(slotw(warns("", []))) == 1)
 
         # a project with no state, no gym folder and no roadmap still gets a page and a brief: one line each under
         # Needs attention, no traceback, nothing written but the map
@@ -4351,11 +4352,8 @@ def selftest():
                                              "error": "", "slot": office.slot_at((state.get("rota") or {}).get("slots"),
                                                                                  now.timestamp())}
         g["has_resource"] = lambda: False
-        try:
-            result, said = quiet(build)
-            page, err = g["OUT"].read_text(encoding="utf-8"), None
-        except Exception as e:  # the point of the case: no input's absence may raise
-            result, page, err = None, "", f"{type(e).__name__}: {e}"
+        _, err = trap(quiet, build)  # the point of the case: no input's absence may raise
+        page = "" if err else g["OUT"].read_text(encoding="utf-8")
         expect("no state, gym or roadmap: build writes the map and raises nothing", err is None and "<h1>" in page, err)
         needs = page[page.find("Needs attention"):page.find('<div class="stats">')]
         expect("... with one line each under Needs attention (no state, no roadmap, no gym)",
@@ -4366,11 +4364,8 @@ def selftest():
         expect("... the page has the project's name, a Decisions section, and no resource card without a resource",
                f"<title>{esc(PROJECT)} progress map</title>" in page and 'id="decisions"' in page
                and 'id="resource"' not in page, page[:300])
-        try:
-            rc, said = quiet(brief, *build(write=False))
-            j, err = json.loads(said), None
-        except Exception as e:
-            rc, j, err = None, {}, f"{type(e).__name__}: {e}"
+        j, err = trap(lambda: json.loads(quiet(brief, *build(write=False))[1]))
+        j = j or {}
         expect("no state, gym or roadmap: brief prints JSON with the three setup lines under attention",
                err is None and len([a for a in j.get("attention", []) if a.startswith("[setup] no ")]) == 3, err or j.get("attention"))
         expect("... brief has decisions_open (empty), no resource and no queue keys without a resource",
@@ -4381,14 +4376,95 @@ def selftest():
         rc, said = quiet(check, *build(write=False), rebuilt=False)
         expect("no state, gym or roadmap: check prints its summary", "no roadmap yet" in said and "needs attention: 3" in said, said[-400:])
         g["has_resource"] = lambda: True
-        rc, said = quiet(brief, *build(write=False))
-        j = json.loads(said)
+        j = json.loads(quiet(brief, *build(write=False))[1])
         expect("with a resource in the profile and no queue yet, brief has an empty resource list and the queue keys",
                j.get("resource") == [] and j.get("counted_sweep") == [] and "dev_not_counted" in j, sorted(j))
         page_r = render(*build(write=False))
         expect("... and the page has the resource card, headed by its name, saying seats",
                'id="resource"' in page_r and f"{esc(RES)}: seats" in page_r and "No resource queue in the crew office" in page_r)
         g["has_resource"] = lambda: False
+
+        # G3: the G.M.'s pulse on the map, read through read_gm from a scratch office's gm folder (files on disk)
+        gmo, args = tmp / "gm-office", build(write=False)
+        page0 = render(*args)  # read_gm swapped to None: the map as it was before G3
+        g["read_gm"] = lambda: keep["read_gm"](gmo)
+        same = [render(*args) == page0]
+        (gmo / "gm").mkdir(parents=True)
+        same.append(render(*args) == page0)
+        (gmo / "gm" / "pulse.jsonl").write_bytes(b"")
+        same.append(render(*args) == page0)
+        expect("pulse: no gm folder, an empty one, or one with an empty file gives the same map as the build without it",
+               same == [True, True, True] and 'id="pulse"' not in page0, same)
+        pl = lambda at, met, eng, ft: {"at": at, "met": met, "of": 10, "blocks_done": 1, "lines": {"engine": eng, "foundry-tools": ft}, "todo": 2}
+        jl = lambda rs: "".join(json.dumps(r) + "\n" for r in rs).encode("utf-8")
+        (gmo / "gm" / "pulse.jsonl").write_bytes(jl([pl("2030-01-12T01:00", 3, 90, 210), pl("2030-01-12T02:00", 4, 100, 200),
+                                                     pl("2030-01-12T03:00", 6, 120, 190)]))
+        (gmo / "gm" / "actions.jsonl").write_bytes(jl([{"at": f"2030-01-12T0{i}:00", "by": "GM-1", "kind": "reorder", "what": f"act A{i}",
+                                                        "why": "w", "serves": "SAGA-1"} for i in range(1, 8)]
+                                                      + [{"at": "2030-01-12T09:00", "by": "GM-1", "kind": "research", "what": "R9", "why": "w"}]))
+        (gmo / "gm" / "inbox.jsonl").write_bytes(jl([
+            {"ev": "ask", "id": "Q1", "at": "x", "from": "MGR-2", "question": "Which name?", "blocks": "G3"},
+            {"ev": "ask", "id": "Q2", "at": "x", "from": "MGR-2", "question": "Ruled one?"},
+            {"ev": "rule", "id": "Q2", "by": "GM-1", "ruling": "a", "source": "rules.md"},
+            {"ev": "ask", "id": "Q3", "at": "x", "from": "MGR-2", "question": "Spend 3 USD?"}, {"ev": "escalate", "id": "Q3", "by": "GM-1"}]))
+        snap = lambda: sorted((p.relative_to(gmo).as_posix(), p.stat().st_mtime_ns, p.stat().st_size) for p in gmo.rglob("*"))
+        before_gm = snap()
+        _, said = quiet(build)
+        page = g["OUT"].read_text(encoding="utf-8")
+        sec = page[page.find('<h2 id="pulse">'):page.find('<h2 id="status">')]
+        expect("pulse: the pulse is drawn from the gm folder: the lines met with the trend and an SVG with an aria-label",
+               "6 of 10 lines met" in sec and "+2 since the pulse before (4 of 10)" in sec
+               and 'role="img" aria-label="lines of the goal met at the last 3 pulses, from 3 to 6"' in sec, sec[:600])
+        expect("pulse: ... the size table, with the change since the pulse before",
+               '<td>engine</td><td class="num">120</td><td class="num">+20</td>' in sec
+               and '<td>foundry-tools</td><td class="num">190</td><td class="num">-10</td>' in sec, sec)
+        expect("pulse: ... the open questions (at the desk, and taken to the user), not the ruled one",
+               "Open questions (2)" in sec and "Which name?" in sec and "(holds G3)" in sec and "Spend 3 USD?" in sec
+               and "Ruled one?" not in sec, sec)
+        s9 = render(dict(args[0], decisions=[{"id": "D9", "inbox": "Q1", "status": "open", "question": "Filed?"}, {"id": "D8", "inbox": "Q3",
+                         "status": "answered"}, {"id": "D7", "inbox": "Q3", "status": "withdrawn"}, {"id": "D6", "inbox": ["Q2"], "status": "open"}]), *args[1:])
+        s9 = s9[s9.find('<h2 id="pulse">'):s9.find('<h2 id="status">')]
+        expect("the map's open questions leave out only one an open decision names (D9: Q1, not D8, D7: Q3); D6's list raises nothing",
+               "Open questions (1)" in s9 and "Which name?" not in s9 and "Spend 3 USD?" in s9, s9)
+        acts_at = [sec.find(f"act A{i}") for i in (7, 6, 5, 4, 3)]
+        expect("pulse: ... and the last five corrective actions, newest first, with no research use",
+               -1 not in acts_at and acts_at == sorted(acts_at) and "act A2" not in sec and "R9" not in sec, sec)
+        nav_pulse = "<a href=\"#pulse\">G.M.'s pulse</a> "
+        expect("pulse: the rest of the map is as before: only the section and its link in the contents are added",
+               render(*args).replace(nav_pulse, "", 1).replace(sec, "", 1) == page0 and "Left out" not in sec)
+        expect("pulse: the map wrote nothing in the gm folder (same files, sizes and mtimes)", snap() == before_gm, f"{before_gm} -> {snap()}")
+        add, good = (lambda f, b: (gmo / "gm" / f).write_bytes((gmo / "gm" / f).read_bytes() + b)), (gmo / "gm" / "pulse.jsonl").read_bytes()
+        add("pulse.jsonl", b"{not json\n[1, 2]\n" + json.dumps({"at": 5, "met": "six", "of": None, "lines": [1], "todo": {}}).encode() + b"\n")
+        sec, err = trap(render, *args)
+        expect("pulse: damaged pulse lines are skipped with a plain note, a pulse of the wrong kinds reads '?', never a crash",
+               err is None and "2 line(s) of pulse.jsonl could not be read and were skipped." in sec
+               and "? of ? lines met" not in sec and "Which name?" in sec, err or sec[sec.find('id="pulse"'):][:600])
+        nogoal = {"at": "2030-01-12T04:00", "met": None, "of": None, "lines": {"engine": 130}, "todo": 1}
+        (gmo / "gm" / "pulse.jsonl").write_bytes(good + jl([nogoal]))
+        sec, err = trap(render, *args)
+        expect("a --no-goal pulse last keeps the goal line and trend from the last pulses with a goal; the size is the last pulse's",
+               err is None and "6 of 10 lines met at 2030-01-12 03:00; +2 since the pulse before (4 of 10)" in sec
+               and '<td>engine</td><td class="num">130</td><td class="num">+10</td>' in sec, err or sec[:900])
+        add("inbox.jsonl", b'{"ev": "ask", "id": "Q4", "question": "torn\n')
+        sec, err = trap(render, *args)
+        expect("a torn inbox line is skipped with a plain note, the questions still show",
+               err is None and "1 line(s) of inbox.jsonl could not be read and were skipped." in sec and "Which name?" in sec, err or sec[:900])
+        big, err = trap(number, 10 ** 400)
+        expect("number() reads an int too large for a float as None, never raises", err is None and big is None, err or big)
+        (gmo / "gm" / "pulse.jsonl").write_bytes(good + jl([dict(nogoal, met=10 ** 400, lines={"engine": 10 ** 400})]))
+        [add(x, b"[" * 200000 + b"\n") for x in GM_FILES]  # a line nested too deep for json (RecursionError)
+        sec, err = trap(render, *args)
+        expect("a line nested too deep in each file is skipped with a note per file, an int too large reads '?', never a crash",
+               err is None and all(f"line(s) of {x} could not be read and were skipped." in sec for x in GM_FILES)
+               and '<td>engine</td><td class="num">?</td>' in sec and "6 of 10 lines met" in sec and "Which name?" in sec
+               and "act A7" in sec, err or sec[:900])
+        (gmo / "gm" / "pulse.jsonl").write_bytes(b"\xff\xfe\x00 not text \x81\n")
+        before_gm = snap()
+        sec, err = trap(render, *args)
+        expect("pulse: a pulse file that cannot be decoded is left out with a plain note; the questions and actions still show",
+               err is None and "pulse.jsonl could not be read (UnicodeDecodeError), so it is left out." in sec
+               and "No pulse recorded yet" in sec and "act A7" in sec and snap() == before_gm, err or sec[:300])
+        g["read_gm"] = lambda: None
 
         # an edit command with no state says so in one line
         try:
@@ -4419,14 +4495,22 @@ def selftest():
         expect("after init the state line is gone from Needs attention and the fresh state gives no warning",
                "no state yet" not in g["OUT"].read_text(encoding="utf-8") and result[3] == [], result[3])
         g["STATE"].write_text("{}", encoding="utf-8")
-        try:
-            result, said = quiet(build)
-            err = None
-        except Exception as e:
-            err = f"{type(e).__name__}: {e}"
+        _, err = trap(quiet, build)
         expect("an empty state ({}) still builds a page and a brief", err is None and quiet(brief, *build(write=False))[0] in (0, 1), err)
         expect("... and its gaps were filled in memory only", g["STATE"].read_text(encoding="utf-8") == "{}")
         g["STATE"].write_bytes(before)
+
+        def ed(*argv):
+            return quiet(edit_state, list(argv))
+
+        def saved():
+            return json.loads(g["STATE"].read_text(encoding="utf-8"))
+
+        def refused(what, code, words, *argv):
+            """One case: the edit is refused with this exit code, says each of the words and writes nothing."""
+            was = g["STATE"].read_bytes()
+            rc, said = ed(*argv)
+            expect(what, rc == code and all(w in said for w in words) and g["STATE"].read_bytes() == was, f"rc {rc}: {said}")
 
         # the decisions register
         ask = ["decide", "ask", "--by", "FDR-1", "--question", "Ship the importer in M12 or after?", "--options",
@@ -4442,7 +4526,7 @@ def selftest():
                and decs[0]["recommend"] == "after M12" and decs[0]["needed_before"] == "M12" and decs[0]["answer"] == ""
                and decs[0]["answered"] == "" and decs[0]["brief"] == "docs/decisions/D1-importer.md"
                and parse_or_none(decs[0]["asked"]) is not None, decs)
-        rc, said = quiet(edit_state, ["decide", "ask", "--by", "MGR-2", "--question", "Second question?"])
+        rc, said = quiet(edit_state, ["decide", "ask", "--by", "GM-1", "--question", "Second question?"])
         decs = json.loads(g["STATE"].read_text(encoding="utf-8"))["decisions"]
         expect("the next ask is D2, newest first", rc == 0 and [d["id"] for d in decs] == ["D2", "D1"], decs)
         for what, argv in (("ask with no question", ["decide", "ask", "--by", "FDR-1"]),
@@ -4452,18 +4536,108 @@ def selftest():
                            ("answer to an unknown id", ["decide", "answer", "D9", "--words", "yes"]),
                            ("an option of another form (answer --question)", ["decide", "answer", "D1", "--question", "q"]),
                            ("an option decide does not have", ["decide", "answer", "D1", "--lane", "G1"]),
-                           ("withdraw with no note", ["decide", "withdraw", "D2"]),
-                           ("an unknown form", ["decide", "close", "D1"])):
-            was = g["STATE"].read_bytes()
-            rc, said = quiet(edit_state, argv)
-            expect(f"decide: {what} is refused (exit 2) and nothing is written", rc == 2 and g["STATE"].read_bytes() == was, said)
+                           ("withdraw with no note", ["decide", "withdraw", "D2"]), ("an unknown form", ["decide", "close", "D1"])):
+            refused(f"decide: {what} is refused (exit 2) and nothing is written", 2, (), *argv)
+
+        # a manager's question goes to the G.M. first. The inbox is a file on disk, read by office.inbox
+        was, desk = g["STATE"].read_bytes(), [True]
+        ibx = tmp / "office" / "gm" / "inbox.jsonl"
+        ibx.parent.mkdir(parents=True)
+        ibx.write_text("".join(json.dumps(e) + "\n" for e in (
+            {"ev": "ask", "id": "Q1", "at": "x", "from": "MGR-2", "question": "Which test name?", "blocks": "G2"},
+            {"ev": "ask", "id": "Q2", "at": "x", "from": "MGR-2", "question": "Ruled one?"},
+            {"ev": "rule", "id": "Q2", "by": "GM-1", "ruling": "the first", "source": "rules.md"},
+            {"ev": "ask", "id": "Q3", "at": "x", "from": "MGR-2", "question": "Spend 3 USD?"}, {"ev": "escalate", "id": "Q3", "by": "GM-1"},
+            # the copies of three exception questions, each filed by MGR-2 and still waiting (Q6 escalated)
+            {"ev": "ask", "id": "Q4", "at": "x", "from": "MGR-2", "question": "copy: a hook refused"},
+            {"ev": "ask", "id": "Q5", "at": "x", "from": "MGR-2", "question": "copy: the key"},
+            {"ev": "ask", "id": "Q6", "at": "x", "from": "MGR-2", "question": "copy: usage stop"},
+            {"ev": "escalate", "id": "Q6", "by": "GM-1"},
+            {"ev": "ask", "id": "Q7", "at": "x", "from": "MGR-2", "question": "Closed one?"},
+            {"ev": "close", "id": "Q7", "by": "GM-1"},
+            {"ev": "ask", "id": "Q8", "at": "x", "from": "MGR-9", "question": "Another manager's?"})) + "not json\n",
+            encoding="utf-8")
+        g["read_inbox"] = lambda: (office.inbox(tmp / "office"), desk[0])
+        expect("office.inbox reads the inbox from disk, skips a line it cannot read, and folds each status",
+               {k: q["status"] for k, q in office.inbox(tmp / "office").items()} == {
+                   "Q1": "open", "Q2": "ruled", "Q3": "escalated", "Q4": "open", "Q5": "open", "Q6": "escalated",
+                   "Q7": "closed", "Q8": "open"}
+               and office.inbox(tmp / "nowhere") == {} and office.gm_on(tmp / "nowhere") is False)
+        mq = ["decide", "ask", "--by", "MGR-2", "--question", "Q?"]
+        expect("the inbox refusal table below has one tuple a line", "says in (" + " (" not in Path(__file__).read_text(encoding="utf-8"))
+        for what, extra, says in (
+                ("with no --from-inbox", [], "goes to the G.M. first"),
+                ("naming a question the inbox does not have", ["--from-inbox", "Q9"], "has no Q9"),
+                ("naming a question still open while a G.M. is at the desk", ["--from-inbox", "Q1"], "still open"),
+                ("naming a question the G.M. ruled on", ["--from-inbox", "Q2"], "follow the ruling"),
+                ("with an exception the rules do not name", ["--exception", "money", "--from-inbox", "Q1"], "hook (a refusal"),
+                ("with an exception but no copy in the inbox", ["--exception", "hook"], "goes to the G.M. first"),
+                ("under an exception whose copy the G.M. ruled on", ["--exception", "usage", "--from-inbox", "Q2"], "Q2 is ruled"),
+                ("under an exception whose copy is closed", ["--exception", "hook", "--from-inbox", "Q7"], "Q7 is closed"),
+                ("under an exception whose copy another manager filed", ["--exception", "key", "--from-inbox", "Q8"], "filed by MGR-9")):
+            refused(f"inbox: a manager's decide ask {what} is refused (exit 3), says what to do instead, and writes nothing",
+                    3, (says, "inbox"), *mq, *extra)
+        for by in ("MGR2", "MGR_2", "MGR-2x", "Manager MGR-2", "TMP-143", "EMP-1", "mgr-2", "MGR-02", "MGR-2 night-mgr"):
+            refused(f"inbox: decide ask --by {by!r} with no inbox question is held to the manager's rule (exit 3), "
+                    "writes nothing", 3, ("goes to the G.M. first",), "decide", "ask", "--by", by, "--question", "Q?")
+        rc, said = quiet(edit_state, mq + ["--from-inbox", "Q1"], write=False)
+        expect("inbox: a held (write=False) manager's ask is checked against the inbox too", rc == 3 and "still open" in said, said)
+        # F6: the held-state simulation keeps a held ask the replay will file, though the inbox has changed since
+        held_ask = [{"id": "h-g2", "at": now.isoformat(timespec="seconds"), "argv": mq + ["--from-inbox", "Q3"]}]
+        back, g["read_inbox"] = g["read_inbox"], (lambda: ({}, True))
+        try:
+            sim = held_state(json.loads(was), held_ask)
+        finally:
+            g["read_inbox"] = back
+        expect("inbox: held_state keeps a held manager's ask though the inbox changed after the hold, as the replay files it",
+               [d.get("inbox") for d in sim.get("decisions") or []][:1] == ["Q3"], sim.get("decisions"))
+        for what, extra in (("naming a question the G.M. escalated", ["--from-inbox", "Q3"]),
+                            ("under the exception hook (a refusal by a hook or a permission prompt), its copy in the inbox",
+                             ["--exception", "hook", "--from-inbox", "Q4"]),
+                            ("under the exception key (anything about the key)", ["--exception", "key", "--from-inbox", "Q5"]),
+                            ("under the exception usage (a stop at the usage limit), its copy escalated",
+                             ["--exception", "usage", "--from-inbox", "Q6"])):
+            rc, said = quiet(edit_state, mq + extra)
+            d0 = json.loads(g["STATE"].read_text(encoding="utf-8"))["decisions"][0]
+            expect(f"inbox: a manager's decide ask {what} is filed, and the entry names its inbox question",
+                   rc == 0 and d0["by"] == "MGR-2" and d0.get("inbox") == extra[-1]
+                   and d0.get("exception") == (extra[1] if extra[0] == "--exception" else None), said)
+        for who, extra in (("MGR-2", ["--from-inbox", "Q3"]), ("GM-1", ["--from-inbox", "Q3"]),
+                           ("MGR-2", ["--exception", "hook", "--from-inbox", "Q4"])):
+            refused(f"inbox: {who}'s decide ask naming {extra[-1]}, which a decision already names, is refused and writes "
+                    "nothing", 3, (f"{extra[-1]} is already filed as ",), "decide", "ask", "--by", who, "--question", "Again?", *extra)
+        desk[0] = False
+        rc, said = quiet(edit_state, mq + ["--from-inbox", "Q1"])
+        expect("inbox: with no G.M. at the desk, a manager asks as before, naming the question it filed", rc == 0 and "filed" in said, said)
+        for who in ("GM-1", "FDR-1"):
+            rc, said = quiet(edit_state, ["decide", "ask", "--by", who, "--question", "Own question?"])
+            expect(f"inbox: {who}'s own decide ask needs no inbox question", rc == 0, said)
+        desk[0], filed = True, g["STATE"].read_bytes()
+        g["STATE"].write_bytes(was)
+        j = json.loads(quiet(brief, *build(write=False))[1])
+        rc2, said2 = quiet(brief, *build(write=False), keys=["inbox"])
+        j2 = json.loads(said2)
+        expect("inbox: brief shows the inbox's open and escalated questions (key inbox), and --keys inbox knows it",
+               [q["id"] for q in j["inbox"]["open"]] == ["Q1", "Q4", "Q5", "Q8"]
+               and [q["id"] for q in j["inbox"]["escalated"]] == ["Q3", "Q6"]
+               and j["inbox"]["open"][0]["holds"] == "G2" and j["inbox"]["gm_at_desk"] is True
+               and set(j2) <= {"warnings", "inbox"} and "unknown_keys" not in j2 and j2["inbox"] == j["inbox"], said2)
+        g["STATE"].write_bytes(filed)
+        j3 = json.loads(quiet(brief, *build(write=False), keys=["inbox"])[1])["inbox"]
+        st = json.loads(filed)  # then the decision naming Q4 is answered, the one naming Q5 withdrawn
+        g["STATE"].write_text(json.dumps(dict(st, decisions=[dict(x, status={"Q4": "answered", "Q5": "withdrawn"}.get(x.get("inbox"), x.get("status"))) for x in st["decisions"]])), encoding="utf-8")
+        j4, (rc, said) = json.loads(quiet(brief, *build(write=False), keys=["inbox"])[1])["inbox"], quiet(edit_state, ["decide", "ask", "--by", "GM-1", "--question", "Q?", "--from-inbox", "Q4"])
+        expect("brief --keys inbox leaves out a question an open decision names (Q1, Q3 to Q6), shows again one whose decision is answered (Q4) "
+               "or withdrawn (Q5); decide ask still refuses Q4", [q["id"] for q in j3["open"]] == ["Q8"] and j3["escalated"] == []
+               and [q["id"] for q in j4["open"]] == ["Q4", "Q5", "Q8"] and rc == 3 and "Q4 is already filed as " in said, (j3, j4, said))
+        g["STATE"].write_bytes(was)
+        g["read_inbox"] = lambda: ({}, False)
         S1 = read_state()[0]
         attn = [t for _, grp, t, _ in attention(S1, {}, g["read_crew"](S1, now), {"seats": [], "queue": []}, now) if grp == "the user"]
         expect("an open decision is under Needs attention as 'waits on the user', with what needs it",
                any(t.startswith("D1 waits on the user (needed before M12): Ship the importer") for t in attn)
                and any(t.startswith("D2 waits on the user: Second question?") for t in attn), attn)
-        rc, said = quiet(brief, *build(write=False))
-        j = json.loads(said)
+        j = json.loads(quiet(brief, *build(write=False))[1])
         expect("brief lists the open decisions in decisions_open, newest first",
                [d["id"] for d in j["decisions_open"]] == ["D2", "D1"] and j["decisions_open"][1]["needed_before"] == "M12",
                j.get("decisions_open"))
@@ -4508,11 +4682,6 @@ def selftest():
         expect("decide is held during a counted run like note (it is one of the edits)", "decide" in EDITS and "note" in EDITS)
 
         # the edits of every block: each form writes its own keys, a bad one is refused and writes nothing
-        def ed(*argv):
-            return quiet(edit_state, list(argv))
-
-        def saved():
-            return json.loads(g["STATE"].read_text(encoding="utf-8"))
         expect("every newer edit command is one of the edits held during a counted run, with a usage line per form",
                all(c in EDITS for c, _ in EDIT_FORMS) and all(set(o) <= set(EDIT_OPTS[c]) | set(EDIT_FLAGS.get(c, ()))
                                                               for (c, _), (o, _) in EDIT_FORMS.items()))
@@ -4571,17 +4740,14 @@ def selftest():
         rc, said = ed("shift", "blocks", "--file", blocks_json)
         expect("shift blocks replaces the plan, every block pending",
                rc == 0 and [b["status"] for b in saved()["shift"]["blocks"]] == ["pending", "pending"], said)
-        rc, said = ed("checkpoint", "add", "--lane", "G1", "--milestone", "M1", "--builder", "EMP-1", "--grader", "EMP-2",
-                      "--block", "2")
+        rc, said = ed("checkpoint", "add", "--lane", "G1", "--milestone", "M1", "--builder", "EMP-1", "--grader", "EMP-2", "--block", "2")
         s1 = saved()
         expect("checkpoint add writes the checkpoint, the block's checkpoint and the lane's row",
                rc == 0 and s1["checkpoints"][-1]["lane"] == "G1" and s1["checkpoints"][-1]["grader"] == "EMP-2"
                and s1["checkpoints"][-1]["shift"] == "start" and s1["shift"]["blocks"][1].get("checkpoint") == "G1"
                and s1["lanes"].get("G1") == "M1", said)
-        was = g["STATE"].read_bytes()
-        rc, said = ed("checkpoint", "set", "G1", "--grader", "EMP-1 again")
-        expect("a grader who is the builder is refused (exit 3), nothing written",
-               rc == 3 and "independent" in said and g["STATE"].read_bytes() == was, said)
+        refused("a grader who is the builder is refused (exit 3), nothing written", 3, ("independent",),
+                "checkpoint", "set", "G1", "--grader", "EMP-1 again")
         rc, said = ed("checkpoint", "set", "G1", "--note", "prereg abc1234")
         expect("checkpoint set changes one field", rc == 0 and saved()["checkpoints"][-1]["note"] == "prereg abc1234", said)
         rc, said = ed("blocker", "add", "--what", "The signing key is not here", "--owner", "the user", "--needs", "D3")
@@ -4610,9 +4776,7 @@ def selftest():
                rc == 0 and sh["crew_max"] == 6 and sh["heavy_ok"] is True and sh["milestone"] == "M1"
                and "six is fine, heavy too" in sh["when"] and "MGR-1" in sh["when"], said + str(sh.get("when")))
         ed("block", "1", "done")
-        was = g["STATE"].read_bytes()
-        rc, said = ed("shift", "blocks", "--file", blocks_json)
-        expect("shift blocks is refused once a block is done (exit 3)", rc == 3 and g["STATE"].read_bytes() == was, said)
+        refused("shift blocks is refused once a block is done (exit 3)", 3, (), "shift", "blocks", "--file", blocks_json)
         qfile = tmp / "next-shift.json"
         qfile.write_text(json.dumps({"id": "m2-store", "title": "M2 store", "crew_max": 3, "milestone": "M2",
                                      "blocks": [{"time": "06:00-08:00", "title": "Q1", "done_when": "x"}]}), encoding="utf-8")
@@ -4628,18 +4792,23 @@ def selftest():
         rc, said = ed("queue", "rm", "m3-ship", "--note", "folded into M2")
         expect("queue rm removes it and leaves a note", rc == 0 and [q["id"] for q in saved()["queue"]] == ["m2-store"]
                and "folded into M2" in saved()["notes"][0]["text"], said)
+        # the G.M.'s badge id is taken as --by wherever the founder's is (the G.M. re-orders the queue)
+        rc, said = ed("queue", "add", "--file", json.dumps({"id": "m4-gm", "title": "M4", "crew_max": 1, "blocks": [{"title": "Q1"}]}))
+        rc2, said2 = ed("queue", "move", "m4-gm", "1")
+        rc3, said3 = ed("queue", "rm", "m4-gm", "--note", "the G.M. folded it into M2", "--by", "GM-1")
+        expect("queue add, move and rm take the G.M.'s badge id as --by, as they take the founder's",
+               rc == 0 and rc2 == 0 and rc3 == 0 and [q["id"] for q in saved()["queue"]] == ["m2-store"]
+               and saved()["notes"][0]["by"] == "GM-1" and "folded it into M2" in saved()["notes"][0]["text"], said + said2 + said3)
+        rc, said = ed("note", "--by", "GM-1", "the G.M. re-ordered the queue")
+        expect("note takes the G.M.'s badge id as --by", rc == 0 and saved()["notes"][0]["by"] == "GM-1", said)
         rc, said = ed("milestone", "set", "M1", "--status", "in-progress", "--title", "Skeleton")
         expect("milestone set --title adds a milestone the list lacks",
                rc == 0 and saved()["milestones"][-1] == {"id": "M1", "title": "Skeleton", "status": "in-progress", "lane": "",
                                                          "note": ""}, said)
         g["SERIES"] = tmp / "series"  # G1's series ends FAIL, PASS, VOID: its latest counted verdict is not PASS
-        was = g["STATE"].read_bytes()
-        rc, said = ed("milestone", "set", "M1", "--status", "done")
-        expect("milestone set done is refused (exit 3) while the checkpoint's lane has not passed, and says so",
-               rc == 3 and "G1 has VOID as its latest counted verdict" in said and "PASS" in said
-               and g["STATE"].read_bytes() == was, said)
-        rc, said = ed("milestone", "set", "M1", "--status", "done", "--force")
-        expect("--force without the user's words is refused", rc == 2 and g["STATE"].read_bytes() == was, said)
+        refused("milestone set done is refused (exit 3) while the checkpoint's lane has not passed, and says so", 3,
+                ("G1 has VOID as its latest counted verdict", "PASS"), "milestone", "set", "M1", "--status", "done")
+        refused("--force without the user's words is refused", 2, (), "milestone", "set", "M1", "--status", "done", "--force")
         rc, said = ed("milestone", "set", "M1", "--status", "done", "--force", "--words", "call it done, the VOID was the rig")
         m1 = saved()["milestones"][-1]
         expect("--force --words records the user's override",
@@ -4683,14 +4852,9 @@ def selftest():
                            ("milestone set with an unknown status", ["milestone", "set", "M1", "--status", "finished"]),
                            ("an option of another form (checklist add --note)", ["checklist", "add", "--note", "x", "y"]),
                            ("an unknown form (blocker close)", ["blocker", "close", "1"])):
-            was = g["STATE"].read_bytes()
-            rc, said = ed(*argv)
-            expect(f"{what} is refused (exit 2) and nothing is written", rc == 2 and g["STATE"].read_bytes() == was, f"rc {rc}: {said}")
-        try:
-            result, said = quiet(build)
-            page, err = g["OUT"].read_text(encoding="utf-8"), None
-        except Exception as e:
-            result, page, err = None, "", f"{type(e).__name__}: {e}"
+            refused(f"{what} is refused (exit 2) and nothing is written", 2, (), *argv)
+        _, err = trap(quiet, build)
+        page = "" if err else g["OUT"].read_text(encoding="utf-8")
         expect("the page builds from a state the edit commands wrote: the ticked line, the log entry, the blocker",
                err is None and "Read the hand-off" in page and "Block 1: the skeleton" in page and "Second blocker" in page, err)
         g["SERIES"] = proj / "gym" / "series"
@@ -4699,33 +4863,43 @@ def selftest():
         odir = tmp / "office-freeze"
         odir.mkdir()
         t_now = now.timestamp()
-        expect("no freeze.json: the freeze is off", read_freeze(odir, t_now) == FREEZE_OFF)
+        expect("no freeze.json: the freeze is off", office.freeze_facts(odir, t_now) == FREEZE_OFF)
         (odir / "freeze.json").write_text(json.dumps({"by": "MGR-1", "why": "a counted run by hand", "lane": "G1",
                                                       "at": t_now - 600, "max_s": 3600}), encoding="utf-8")
-        fz = read_freeze(odir, t_now)
+        fz = office.freeze_facts(odir, t_now)
         expect("freeze.json: on, with who, why, the lane, since when and its limit; not stale inside the limit",
                fz == {"on": True, "by": "MGR-1", "why": "a counted run by hand", "lane": "G1", "at": t_now - 600,
                       "max_s": 3600, "stale": False}, fz)
-        expect("a freeze past its max_s is stale", read_freeze(odir, t_now + 7200)["stale"] is True)
+        expect("a freeze past its max_s is stale", office.freeze_facts(odir, t_now + 7200)["stale"] is True)
         (odir / "freeze.json").write_text("{not json", encoding="utf-8")
         expect("a freeze.json that cannot be read is a freeze by unknown (the safe reading)",
-               read_freeze(odir, t_now)["on"] is True and read_freeze(odir, t_now)["by"] == "unknown")
-        office_fn = getattr(office, "freeze_facts", None)
+               office.freeze_facts(odir, t_now)["on"] is True and office.freeze_facts(odir, t_now)["by"] == "unknown")
+        office_fn = office.freeze_facts
         try:
             g["freeze_facts"] = keep["freeze_facts"]
             office.freeze_facts = lambda d=None, now=None: {"on": True, "by": "MGR-7", "why": "w", "lane": None,
                                                            "at": t_now, "max_s": 60, "stale": False}
             got = freeze_facts(t_now)
             expect("office.freeze_facts answers when the office has it, in the same shape",
-                   got["on"] is True and got["by"] == "MGR-7" and set(got) == set(FREEZE_KEYS), got)
+                   got["on"] is True and got["by"] == "MGR-7" and set(got) == set(FREEZE_OFF), got)
+            odd = []
+            for bad in (None, lambda *a: 1 / 0, *(lambda *a, x=x: x for x in (
+                    None, {}, "on", [], {"by": "MGR-7"}, {"on": None}, {"on": "no"}))):
+                if bad:
+                    office.freeze_facts = bad
+                else:
+                    del office.freeze_facts  # an office.py without it
+                got, err = trap(freeze_facts, t_now)
+                odd.append(isinstance(got, dict) and got.get("on") is True and got.get("by") == "unknown" and bool(got.get("why")))
+            office.freeze_facts, dir_fn = office_fn, office.office_dir
+            office.office_dir = lambda: 1 / 0
+            odd.append(freeze_facts(t_now)["on"] is True)
+            office.office_dir = dir_fn
+            expect("an office.freeze_facts that is missing, raises or answers oddly is a freeze by unknown", all(odd), odd)
         finally:
-            if office_fn is None:
-                del office.freeze_facts
-            else:
-                office.freeze_facts = office_fn
+            office.freeze_facts = office_fn
         g["freeze_facts"] = lambda now=None: fz
-        rc, said = quiet(brief, *build(write=False))
-        j = json.loads(said)
+        j = json.loads(quiet(brief, *build(write=False))[1])
         expect("brief has `freeze` (the facts) while one is on, and Needs attention says who froze and why",
                j.get("freeze", {}).get("by") == "MGR-1" and any(a.startswith("[freeze] MGR-1 froze the main checkout")
                                                                and "a counted run by hand" in a for a in j["attention"]), j.get("attention"))
@@ -4734,8 +4908,8 @@ def selftest():
                 if grp == "freeze"]
         expect("a stale freeze says DEAD? and how to end it", len(attn) == 1 and "DEAD?" in attn[0] and "freeze off" in attn[0], attn)
         g["freeze_facts"] = lambda now=None: dict(FREEZE_OFF)
-        rc, said = quiet(brief, *build(write=False))
-        expect("with no freeze, brief has no `freeze` key", "freeze" not in json.loads(said))
+        expect("with no freeze, brief has no `freeze` key",
+               "freeze" not in json.loads(quiet(brief, *build(write=False))[1]))
         why, dead = hold_why([{"id": "freeze", "text": freeze_text({**fz, "stale": True}), "dead": True, "freeze": True}])
         expect("a held edit under a dead freeze is told to end it with office.py freeze off, not force-release",
                dead and "freeze off" in why and "force-release" not in why and "frozen (MGR-1 froze" in why, why)
@@ -4748,24 +4922,19 @@ def selftest():
                      '{"by": "MGR-1", "at": %d, "max_s": 1e999}' % int(t_now), '{"by": "MGR-1", "at": [1], "max_s": true}'):
             (odir / "freeze.json").write_text(body, encoding="utf-8")
             try:
-                got = read_freeze(odir, t_now)
+                got = office.freeze_facts(odir, t_now)
                 odd_fz.append(got["on"] is True and got["by"] == "unknown" and got["at"] is None and bool(got["why"])
                               and freeze_text(got).startswith("unknown froze the main checkout: "))
             except Exception as e:
                 odd_fz.append(f"{type(e).__name__}: {e}")
         expect("a freeze.json with `at` in milliseconds, 1e999, a max_s of 1e999 or a list is a freeze by unknown",
                odd_fz == [True] * 4, odd_fz)
-        try:
-            line = freeze_text({"on": True, "by": "MGR-1", "at": t_now * 1000, "max_s": float("inf"), "stale": True})
-        except Exception as e:
-            line = f"{type(e).__name__}: {e}"
-        expect("freeze_text guards every time it formats", line == "MGR-1 froze the main checkout (DEAD? it is past its limit)", line)
+        line, err = trap(freeze_text, {"on": True, "by": "MGR-1", "at": t_now * 1000, "max_s": float("inf"), "stale": True})
+        expect("freeze_text guards every time it formats", line == "MGR-1 froze the main checkout (DEAD? it is past its limit)", err or line)
 
         # a milestone the list has keeps its lane: another --lane is refused without the user's words
-        was = g["STATE"].read_bytes()
-        rc, said = ed("milestone", "set", "M1", "--status", "done", "--lane", "G7")
-        expect("milestone set --lane on an existing milestone is refused (exit 3), nothing written",
-               rc == 3 and "re-point" in said and g["STATE"].read_bytes() == was, said)
+        refused("milestone set --lane on an existing milestone is refused (exit 3), nothing written", 3, ("re-point",),
+                "milestone", "set", "M1", "--status", "done", "--lane", "G7")
         rc, said = ed("milestone", "set", "M1", "--status", "planned", "--lane", "G7", "--force", "--words", "judge it on G7")
         m1 = saved()["milestones"][-1]
         expect("... and taken with --force --words: `forced` keeps the words and the lane it had",
@@ -4886,7 +5055,6 @@ def selftest():
                                       ["checkpoint", "add", "--lane", "G1", "--block", "3"], ["queue", "move", "q3", "2"],
                                       ["queue", "add", "--file", "{}", "--at", "1"], ["note", "--by", "MGR-1", "2"])]
                == [("checklist", 2), ("block", 1), ("block", 5), ("queue", 3), ("queue-at", 5), None])
-        guard_env = os.environ.get("FOUNDRY_SWEEP_GUARD")
         os.environ["FOUNDRY_SWEEP_GUARD"] = "1"
         g["pending_file"] = lambda: tmp / "held-office" / "pending-state.jsonl"
         g["read_pending"] = keep["read_pending"]
@@ -4913,10 +5081,20 @@ def selftest():
                    and not pending_file().exists(), said)
         finally:
             g["read_pending"] = lambda: []
-            if guard_env is None:
-                os.environ.pop("FOUNDRY_SWEEP_GUARD", None)
-            else:
-                os.environ["FOUNDRY_SWEEP_GUARD"] = guard_env
+            os.environ.pop("FOUNDRY_SWEEP_GUARD", None)
+        # a writing command in the main checkout warns while the check's marker is there; a worktree never does
+        rw, mark = g.get("running_warning"), tmp / "running" / "out" / "check" / "RUNNING"
+        mark.parent.mkdir(parents=True)
+        mark.write_text("full\n", encoding="utf-8")
+        os.environ.update(FOUNDRY_SWEEP_GUARD="1", FOUNDRY_COMMANDS_CHECK_RUNNING="out/check/RUNNING")
+        said = rw(tmp / "running") if rw else None
+        os.environ["FOUNDRY_SWEEP_GUARD"] = "0"
+        in_wt = rw(tmp / "running") if rw else "absent"
+        os.environ.pop("FOUNDRY_SWEEP_GUARD", None)
+        os.environ.pop("FOUNDRY_COMMANDS_CHECK_RUNNING", None)
+        mark.unlink()
+        expect("board.py warns in the main checkout while out/check/RUNNING is there, and not in a worktree",
+               "check is running" in str(said) and ": full" in str(said) and in_wt is None, (said, in_wt))
 
         # a stage's exit cell is read by flow.py's reader: short lists, runs, "every P0", the goal row
         fl = flow_tool()
@@ -4951,6 +5129,38 @@ def selftest():
                    and (bool(P.get("commands.python")) or BOARD.startswith("python ")), BOARD)
             expect("... on the page and in the check's hints too",
                    P.tool("board.py") not in page and f"{esc(BOARD)} check" in page, BOARD)
+        # a folder in the map's place makes the real os.replace fail on any host
+        doors = {k: g[k] for k in ("counted_holds", "worktree_write_refusal", "apply_pending")}
+        g["counted_holds"], g["worktree_write_refusal"], g["apply_pending"] = (lambda: []), (lambda *a: None), (lambda: 0)
+        sleep_was, slept, frees = time.sleep, [], [0]
+
+        def fake_sleep(s):
+            slept.append(s)
+            if len(slept) == frees[0]:
+                g["OUT"].rmdir()
+        time.sleep = fake_sleep
+        try:
+            g["OUT"].unlink()
+            g["OUT"].mkdir()
+            ed("queue", "add", "--file", json.dumps({"id": "j206", "title": "t", "crew_max": 1, "blocks": [{"title": "b"}]}))
+            res, err = trap(quiet, main, ["board.py", "queue", "rm", "j206", "--note", "n"])
+            rc, said = res or (None, "")
+            expect("queue rm with the map's file blocked: 3 waits, exit 0, one sentence, the state saved, no temporary "
+                   "file left", err is None and rc == 0 and len(slept) == 3 and said.count("the state is saved") == 1
+                   and "wrote " not in said and "j206" not in [q["id"] for q in saved()["queue"]]
+                   and sorted(p.name for p in g["OUT"].parent.iterdir()) == ["progress", "progress-map.html"], f"{err} {rc} {said}")
+            got = {c: trap(quiet, main, ["board.py", c]) for c in ("build", "check", "open")}
+            expect("build and open exit 1 when the map is not drawn, and check says it was not rebuilt",
+                   not any(e for _, e in got.values()) and got["build"][0][0] == got["open"][0][0] == 1
+                   and "(not rebuilt)" in got["check"][0][1], got)
+            slept.clear()
+            frees[0] = 2  # the file comes free during the second wait
+            res, err = trap(quiet, main, ["board.py", "note", "--by", "MGR-1", "j206 note"])
+            expect("the map is drawn once the file comes free", err is None and res[0] == 0 and "wrote " in res[1]
+                   and len(slept) == 2 and "j206 note" in g["OUT"].read_text(encoding="utf-8"), f"{err} {res}")
+        finally:
+            time.sleep = sleep_was
+            g.update(doors)
         expect("the selftest's project folder holds only its state and its map",
                sorted(p.name for p in proj.rglob("*") if p.is_file()) == ["progress-map.html", "state.json"],
                str(sorted(p.name for p in proj.rglob("*"))))
@@ -4975,7 +5185,6 @@ def selftest():
     # build, check and open write only the map, so their worktree run with only FOUNDRY_PATHS_MAP moved to scratch is
     # not refused, and a refusal names the map alone; init, promote and the edit forms still name both
     st_wt, scratch_out = wt / "docs" / "progress" / "state.json", Path("/tmp/s/map.html")
-    guard_was = os.environ.get("FOUNDRY_SWEEP_GUARD")
     os.environ["FOUNDRY_SWEEP_GUARD"] = "1"  # a counted checkout's build replays held edits into STATE
     why = worktree_write_refusal("build", wt, mc, write_targets("build", st_wt, scratch_out))
     expect("with FOUNDRY_SWEEP_GUARD=1 a worktree's board.py build counts state.json and stays refused",
@@ -4992,24 +5201,41 @@ def selftest():
         why = worktree_write_refusal(c, wt, mc, write_targets(c, st_wt, scratch_out))
         expect(f"a worktree's board.py {c} still writes state.json, so it stays refused with the map moved",
                bool(why) and "would write docs/progress/state.json here" in why, why)
-    if guard_was is None:
-        os.environ.pop("FOUNDRY_SWEEP_GUARD", None)
-    else:
-        os.environ["FOUNDRY_SWEEP_GUARD"] = guard_was
     g["LANE_NAME"] = lane_was
+
+    # a scratch repository as the main checkout; brief's warnings name both branches first, only when they differ
+    for k in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "FOUNDRY_MAIN_BRANCH"):
+        os.environ.pop(k, None)
+    t3 = Path(tempfile.mkdtemp(prefix="board-selftest-t3-")).resolve()
+    try:
+        genv = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+        for args in (["init", "-q", "-b", "shift-b"], ["commit", "-q", "--allow-empty", "-m", "s"]):
+            subprocess.run(["git", *args], cwd=t3, env=genv, capture_output=True, timeout=60)
+        same = brief_warnings(["w1"], t3, "shift-b")
+        subprocess.run(["git", "switch", "-q", "-c", "other-b"], cwd=t3, env=genv, capture_output=True, timeout=60)
+        off = brief_warnings(["w1"], t3, "shift-b")
+        head = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=t3, capture_output=True, text=True,
+                              timeout=60).stdout.strip()
+        expect("brief's warnings are unchanged with the main checkout on the shift's branch", same == ["w1"], str(same))
+        expect("brief's first warning names both branches when the main checkout is off the shift's branch, and "
+               "switches nothing", len(off) == 2 and off[1] == "w1" and off[0].startswith("WARNING:")
+               and "on other-b" in off[0] and "shift's branch shift-b" in off[0] and head == "other-b", str(off))
+        # a profile naming no main_branch: no guess at "main", so no warning on other-b
+        (t3 / "bare.toml").write_text('project = "T3"\n', encoding="utf-8")
+        os.environ["FOUNDRY_PROFILE"] = str(t3 / "bare.toml")
+        unnamed = brief_warnings(["w1"], t3)
+        expect("with no main_branch named in the profile brief's warnings add none (no guess at 'main')",
+               unnamed == ["w1"], str(unnamed))
+    finally:
+        shutil.rmtree(t3, ignore_errors=True)
 
     # every case runs before the ok/FAIL lines print, so a failing one is named
     src = inspect.getsource(selftest)
-    tail = src[src.rfind("for w in ok:"):]
+    tail = src[src.rfind("cases.report("):]
     expect("no selftest case sits after the ok/FAIL print loops (a failure there would print no FAIL line)",
            "expect(" not in tail, tail[:200])
-
-    for w in ok:
-        print(f"  ok   {w}")
-    for w in bad:
-        print(f"  FAIL {w}")
-    print(f"board selftest: {len(ok)} ok, {len(bad)} failed")
-    return 1 if bad else 0
+    return cases.report()
 
 
 def main(argv):
@@ -5019,8 +5245,7 @@ def main(argv):
     if cmd == "selftest":
         return selftest()
     if cmd not in ("build", "init", "check", "open", "promote", "brief", "pending", "stamp") + EDITS:
-        print(__doc__)
-        return 2
+        return refuse(__doc__)
     if cmd == "brief":
         keys = next((x.split("=", 1)[1] for x in argv[2:] if x.startswith("--keys=")), None)
         if "--keys" in argv[2:]:
@@ -5061,19 +5286,18 @@ def main(argv):
         return 0
     why_wt = worktree_write_refusal(cmd, ROOT, P.main, write_targets(cmd, STATE, OUT))
     if why_wt:
-        print(f"refused: {why_wt}")
-        return 3
+        return refuse(f"refused: {why_wt}", 3)
+    if running_warning():  # it warns, never holds: the map is the manager's, but its commit waits for the check
+        print(f"  ! {running_warning()}")
     if sweeps:
         why, dead = hold_why(sweeps)
         if cmd in ("promote", "init"):
-            print(f"refused: {why}")
-            return 3
+            return refuse(f"refused: {why}", 3)
         if cmd in EDITS:
             try:
                 rc = hold_edit(argv[1:], dt.datetime.now().astimezone())
             except office.Refused as e:
-                print(f"NOT held and not written: {e}. {why}. Run the command again.")
-                return 5
+                return refuse(f"NOT held and not written: {e}. {why}. Run the command again.", 5)
             if rc:
                 return rc
             print(f"held, not written: {why}. It is applied with this time by the next writing command run in the main "
@@ -5091,14 +5315,22 @@ def main(argv):
           edit_state(argv[1:]) if cmd in EDITS else 0)
     if rc and cmd in EDITS + ("init",):
         return rc
-    result = build()
+    drawn = True
+    try:
+        result = build()
+    except MapNotDrawn as e:  # the edit itself is done: only a command that asked for the map fails
+        result, drawn = e.result, False
+        print(f"{out_name()} could not be drawn ({e}), but the state is saved, and the next build, check or edit "
+              "command draws the map.")
     if cmd in ("build", "init", "promote") + EDITS:
-        print(f"wrote {out_name()}; {len(result[3])} warning(s)")
+        print((f"wrote {out_name()}; " if drawn else "") + f"{len(result[3])} warning(s)")
         for w in result[3]:
             print(f"  ! {w}")
-        return rc
+        return 1 if cmd == "build" and not drawn else rc
     if cmd == "check":
-        return check(*result)
+        return check(*result, rebuilt=drawn)
+    if not drawn:
+        return 1
     import webbrowser
     webbrowser.open(OUT.as_uri())
     return 0

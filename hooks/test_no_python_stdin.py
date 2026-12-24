@@ -109,6 +109,12 @@ def main() -> int:
         expect("heredoc data with a `python -` line runs (exit 0)", rc == 0, f"{rc} {err}")
         rc, err = run(cmd, with_dir, data_cmd + "\npython -")
         expect("a `python -` command after the heredoc ends is still blocked", rc == 2, f"{rc} {err}")
+        for name, shell_cmd in [("an interpreter in a variable", 'PY=/usr/bin/python3\n"$PY" - <<\'EOF\'\nprint(1)\nEOF'),
+                                ("a python with no script, fed a file", "python < a.py"),
+                                ("a python at the end of a pipe", "cat a.py | python3")]:
+            rc, err = run(cmd, with_dir, shell_cmd)
+            expect(name + " is blocked (exit 2), and the reason says what to do with a stray probe",
+                   rc == 2 and MARK in err and "stray probe" in err, f"{rc} {err}")
         # A `<<word` the body-strip could take for a heredoc must not hide a later `python -`. The first three have
         # no end line and fail closed (the whole command is checked); the CRLF one is not fail-closed: its end line
         # `EOF\r` matches with the \r ignored, and the `python -` after it is still blocked. Each is also in the

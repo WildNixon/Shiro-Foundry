@@ -2,9 +2,9 @@
 
 [![tests](https://github.com/WildNixon/Shiro-Foundry/actions/workflows/tests.yml/badge.svg)](https://github.com/WildNixon/Shiro-Foundry/actions/workflows/tests.yml)
 
-Skills and tools for running a software project with a crew of Claude Code agents: a **founder** who writes the roadmap, one **manager** per shift, and badged **employees** who each do one job. A **gym** (a pre-registered, independently graded measure) decides what "done" means, so progress on the map is something a run proved, not something an agent said.
+Skills and tools for running a software project with a crew of Claude Code agents: a **founder** who writes the roadmap, an optional **general manager** who keeps the work flowing, one **manager** per shift, and badged **employees** who each do one job. A **gym** (a pre-registered, independently graded measure) decides what "done" means, so progress on the map is something a run proved, not something an agent said.
 
-It is the project-neutral form of a routine worked out over several weeks of running two real projects around the clock: Glasswing, an operating system build, and Shiro, an AI fleet. Most lines in the skills are there because their absence cost a run.
+It is the project-neutral form of a routine worked out over several weeks of running two real projects around the clock: Glasswing, an operating system build, and Shiro, an AI fleet. A third project then ran on 0.2.1 for seventeen days, and the 356 entries of its crew's journal are where 0.3.0 comes from. Most lines in the skills are there because their absence cost a run.
 
 ## The levels
 
@@ -12,6 +12,7 @@ It is the project-neutral form of a routine worked out over several weeks of run
 |---|---|---|
 | **You** | The goal, every cut line, every approval | |
 | **Founder** (`/foundry-founder`) | The roadmap, the profile, the road graph's shape, the queue of shifts and pushes, the decision register | Directs the crew, grades, merges |
+| **General manager** (`/foundry-gm`, optional) | The flow: the order of the work, the pulse against the goal, the manager's questions before you see them | Changes the goal or a limit, answers for you, builds, grades, hires |
 | **Manager** (`/foundry-manager`) | The current shift: hires, briefs, checks hand-ins, merges, files failures, keeps the journal, hands off | Edits the roadmap, grades what it directed |
 | **Employees** (`foundry-employee`) | One job each, by badge: builder, fixer, grader, reviewer, scout, triager, cleaner | Manage, or touch files outside their brief |
 
@@ -23,16 +24,19 @@ It is the project-neutral form of a routine worked out over several weeks of run
 |---|---|
 | `foundry-founder` | Founding a project, auditing the roadmap, planning a push, the decision register |
 | `foundry-manager` | Running a rota slot: start, direct, block end, shift change |
+| `foundry-gm` | The level between founder and manager: the pulse, the inbox of the manager's questions, corrective action |
 | `foundry-employee` | Every hire: clock in, work inside the brief, report failures, hand in, clock out |
 | `foundry-flow` | The charts: the road graph and plan charts, who edits and who reads |
 | `foundry-bench` | An idle session proves it is cleared and reports ready for its next badge |
+| `foundry-shift` | A read-only watch on the rota: an empty slot, a silent manager, usage at the line |
 | `gym` | Building, running, grading and auditing a measure with an honest verdict word |
 
 **Tools** (`tools/`, standard library only)
 
 | Tool | What it does |
 |---|---|
-| `office.py` | The crew office: signed badge lines, the time clock, the roster, hiring by title, briefs, hand-in checks, failure reports, the manager's round and hand-off, the freeze |
+| `office.py` | The crew office: signed badge lines, the time clock, the roster, hiring by title, briefs, hand-in checks, failure reports, the manager's round, rotation and hand-off, the freeze |
+| `gm.py` | The general manager's desk: the pulse (progress, alignment to the goal, code size against what was expected, flow), the inbox of the manager's questions, the log of corrective actions |
 | `rq.py` | A fair queue for one shared resource (a VM, a GPU, a device) and its seats |
 | `sweep.py` | A counted sweep of every gym lane, one at a time, that stops the moment the tree it counts changes |
 | `board.py` | The progress map: one page built from the state, the gym's series files, the office and the roadmap, with checks that make a stale map announce itself; the manager's `brief`; every routine state edit; the decision register |
@@ -44,9 +48,9 @@ It is the project-neutral form of a routine worked out over several weeks of run
 | `founder.py` | `init` (scaffold a project), `doctor` (is the install whole), `audit` (the roadmap audit), `push new` (a push plan's starter) |
 | `foundry_profile.py` | Reads the project's profile for every other tool |
 
-**Hooks** (`hooks/`, optional): `graph_readonly.py` refuses a direct edit of the road graph's files; `no_python_stdin.py` refuses python fed on stdin, for hosts where that hangs.
+**Hooks** (`hooks/`, optional): `graph_readonly.py` refuses a direct edit of the road graph's files; `no_python_stdin.py` refuses python fed on stdin in any of its usual spellings, for hosts where that hangs.
 
-**Templates** (`profile/`): a commented `foundry.toml`, a rules file outline, a starter roadmap in the shape the tools parse, and a starter gym.
+**Templates** (`profile/`): a commented `foundry.toml` and `gm.toml`, a rules file with starter rules, a starter roadmap in the shape the tools parse, and a starter gym.
 
 ## Documentation
 
@@ -111,6 +115,7 @@ python scripts/foundry/founder.py doctor                              # is every
 
 ```
 .foundry/foundry.toml        the profile: paths, slots, limits, the shared resource, the measure, model tiers
+.foundry/gm.toml             what the general manager's desk measures (optional)
 .foundry/rules.md            this project's standing rules and lessons, by situation
 docs/ROADMAP.md              the goal, stages, milestones, requirements, decisions (the founder's)
 docs/progress/state.json     Now, the shift, the queue, failures, notes, the log, decisions (the manager's)
@@ -135,7 +140,7 @@ runs each tool's selftest and the test files. All of them work in temp folders. 
 
 ## Status
 
-Version 0.2.1. The tools are ports of ones in daily use, extended for general use; the general forms of the skills have not yet been run on a new project from a clean start by anyone but their authors. [Known holes](docs/HOLES.md) lists what is unverified, not enforced or missing, and [the changelog](CHANGELOG.md) what changed.
+Version 0.3.0. The tools are ports of ones in daily use, extended for general use; the general forms of the skills have not yet been run on a new project from a clean start by anyone but their authors. [Known holes](docs/HOLES.md) lists what is unverified, not enforced or missing, and [the changelog](CHANGELOG.md) what changed.
 
 ## License
 

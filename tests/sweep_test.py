@@ -264,7 +264,7 @@ def main() -> int:
                rc == 0 and [r[0] for r in p.rows("p3")] == ["G7"] and (p.seen("G7").get("freeze") or {}).get("by") == "MGR-9"
                and not (p.office / "freeze.json").exists(), (rc, o))
     finally:
-        sweep.rmtree(tmp)
+        sweep.fp.remove_tree(tmp)
     expect("the test leaves no temp folder behind (read-only git objects included)", not tmp.exists(), str(tmp))
     print(f"sweep_test: {len(ok)} ok, {len(bad)} failed" + (f", {len(skipped)} skipped" if skipped else ""))
     return 1 if bad else 0

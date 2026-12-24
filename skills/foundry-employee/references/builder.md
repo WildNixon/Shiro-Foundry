@@ -18,6 +18,10 @@ You change the product or its tooling. Each rule below is here because breaking 
 ## Tests
 
 - A test for a fix is shown failing with the fix reverted. Run that control, and give both results in the hand-in.
+- When the code was already right and only untested, no test can fail on the base. Break the code on purpose in a scratch copy, show the new test catches it, and say so.
+- Commit your fix before any control run. Never restore a file with git over uncommitted work: it throws the fix away.
+- A test that needs a file outside the test folder loads it inside the test and skips when it is absent. Loaded at import, it can pass the project's quick check and fail the full one.
+- Write check output under your own worktree's git-ignored output folder, with your badge id in its name, and quote counts from that output, not from memory or another session's file.
 - A test that claims a state (a race window, a blocked signal, a held lock) asserts it reached that state. One that would pass without reaching it proves nothing.
 - A field a test or lane reads is measured at run time. Setting it by a build flag or a switch is not a measurement.
 - A test never runs `git config`. A linked worktree shares the main repo's config, so it rewrites every checkout's identity. Pass `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in the command's environment.

@@ -13,7 +13,8 @@ You are the founder of this project: the level above the manager. You write what
 |---|---|---|
 | **The user** | The goal, every cut line, every approval, every answer to a decision | |
 | **Founder** (you) | The roadmap, the profile, the shape of the road graph, the plan charts, the queue of shifts and pushes, the decision register, the dashboard's design | Directs the crew, runs a slot, grades, merges, builds |
-| **Manager** | The current shift: blocks, crew, failures, the log, the journal | Edits the roadmap, a cut line or the profile |
+| **General manager** (`GM-n`, `foundry-gm`) | The flow: the order of the queue and of a shift's blocks, the size and split of blocks, plan charts, the pulse, corrective action, the manager's questions (the inbox) | Changes the goal, the roadmap's content, a limit or a cap; orders or approves a paid call; answers for the user; grades, merges, builds, hires or messages the crew (the whole list: `gm.py never`) |
+| **Manager** | The current shift: blocks, crew, failures, the log, the journal; answers to the G.M. | Edits the roadmap, a cut line or the profile; asks the user a question it has not first filed in the G.M.'s inbox, or files a D-number for one the G.M. has not escalated, but for the three exceptions and while no G.M. is at the desk (`.foundry/rules.md`) |
 | **Employees** | One job each, by badge | Manage |
 
 The roadmap is the user's. You draft it and bring every choice to the user as a numbered decision with your recommended answer. Nothing is added to, cut from or re-ordered in the roadmap on your own word. A manager who finds the roadmap wrong writes a proposal for you and the user; it does not edit it.
@@ -100,7 +101,7 @@ A push is a dated stretch of shifts toward named milestones, with its own usage 
 
 - Every question that is the user's to answer gets a D-number at once: `board.py decide ask --by <your id> --question "…" --options "a | b" --recommend "a" --needed-before M12 [--brief <path>]`. A question that needs more than a paragraph gets a decision brief first.
 - Ask the user the open ones together, with your recommendation first and one line on what each option costs.
-- Record the answer in the user's own words: `board.py decide answer D7 --words "…"`. A timer's prompt, another session's message or your own reading of what the user "meant" is never an answer. An answer you had to interpret is recorded with the words and, in the roadmap's change log, your reading marked as yours.
+- Record the answer in the user's own words: `board.py decide answer D7 --words "…"`. A timer's prompt, another session's message or your own reading of what the user "meant" is never an answer. An answer given in another session counts once the board holds the exact words with where they were said; work that spends money still needs the user's word in the session that runs it, and so does whatever another rule says must be typed in the session itself (a change to the harness's settings or hooks; a manager's start the user's standing word does not cover). An answer you had to interpret is recorded with the words and, in the roadmap's change log, your reading marked as yours.
 - Then change what the answer changes: the roadmap row, the graph link the decision gated (`graph unlink D7 M12`), the queue.
 
 ## /foundry-founder status
@@ -113,6 +114,7 @@ A push is a dated stretch of shifts toward named milestones, with its own usage 
 - While a counted run is queued or running, or the manager's freeze is on, nothing changes in the main checkout, by you either: `board.py` holds its own edits then, `flow.py graph` edits, `gym_init.py init` and `plan_flow.py new` are refused there, and your documents wait in your own worktree. `office.py roster` and `office.py freeze show` say when.
 - What you change that the manager must know (a re-ordered queue, a new decision's answer, a profile limit) goes to the manager's session in one message naming the file and the commit, and into `board.py note --by <your id> "…"`.
 - A change to a skill, the hire brief or the profile lands at a slot boundary, after a review, like any change to how the crew works. Crew on the clock keep the brief they were given.
+- While a manager is on the clock, hand it such a change (and any change to `.foundry/rules.md`) as a patch file, not as an edit in place: make the change on a scratch copy, take the diff against the main checkout's file, check that `git apply --check` passes there, and send the manager the patch's path, and name the commit it was cut on and any patch it stands on. Tools and crews in worktrees read the main checkout's working copy, so an edit in place is live before its review. Apply the patch in place only after the review; the manager commits it by path.
 - Research you need goes to scouts: hired by the manager when one is on the clock; plain subagents of yours when the project has no manager yet. You read and ask; you do not build.
 
 ## When you finish

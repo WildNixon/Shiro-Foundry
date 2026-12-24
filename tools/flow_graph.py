@@ -26,7 +26,8 @@ Anyone may read (no badge):
   flow.py graph trace ID [--up|--down]  everything ID waits on, or everything that waits on ID (both by default)
   flow.py graph verify                exit 1 when the asset was changed by hand or the log's chain is broken
 
-A crew badge is refused: only a MANAGER badge that is the roster's manager, or a FOUNDER badge (an FDR- id), edits.
+A crew badge is refused: only a MANAGER badge that is the roster's manager, a FOUNDER badge (an FDR- id), or a GM
+badge that is the roster's current general manager (office.py gm), edits.
 The badge and the signed log keep an honest record, as badges do (office.py): they are not security. A project's
 hooks may also refuse a hand edit of either file (the profile's hooks.protect); ask the manager for a change.
 The script commits nothing: the manager commits the flow folder like any other map edit.
@@ -402,20 +403,26 @@ def check_link(g, a, b, blocks):
 
 # ---------------------------------------------------------------- edits (the manager's badge only)
 
-def may_edit(rec, roster):
-    """Whether a verified badge edits the graph: the roster's manager, or a founder (role FOUNDER, an FDR- id)."""
+def may_edit(rec, roster, on=None):
+    """Whether a verified badge edits the graph: the roster's manager, a founder (role FOUNDER, an FDR- id), or the
+    roster's current general manager (role GM, a GM- id that is roster["gm"]; an earlier G.M.'s badge is refused)
+    while it is on the clock, as gm.py wants it. `on` is the badge's clock fact (office.crew); manager() always gives
+    it, so a G.M. off the clock is refused there. Only on=True passes the G.M.: a caller with no clock fact (None) is
+    refused it. The manager's and the founder's branches do not check the clock."""
     role, bid = str(rec.get("role") or "").upper(), str(rec.get("id") or "")
-    return (role == "MANAGER" and roster.get("manager") == bid) or (role == "FOUNDER" and bid.startswith("FDR-"))
+    return ((role == "MANAGER" and roster.get("manager") == bid) or (role == "FOUNDER" and bid.startswith("FDR-"))
+            or (role == "GM" and bid.startswith("GM-") and roster.get("gm") == bid and on is True))
 
 
 def manager(by, office_dir=None):
-    """The roster record of the manager on the clock, or of a founder, for this badge line; Refused for anyone else."""
+    """The roster record of the manager on the clock, of a founder, or of the current G.M., for this badge line;
+    Refused for anyone else."""
     d, off = office()
     if off is None:
         raise Refused("office.py could not be loaded, so no badge can be checked")
     d = Path(office_dir) if office_dir else d
     if not by:
-        raise Refused(f"an edit needs the manager's badge (or the founder's): --by \"<{P.badge_prefix} line>\"")
+        raise Refused(f"an edit needs the manager's badge (or the founder's, or the G.M.'s): --by \"<{P.badge_prefix} line>\"")
     key = office_key(d)
     if key is None:
         raise Refused(f"no crew office key under {d}, so no badge can be checked")
@@ -424,9 +431,11 @@ def manager(by, office_dir=None):
         rec = off.verify_line(key, roster, by)
     except off.Refused as e:
         raise Refused(str(e))
-    if not may_edit(rec, roster):
+    on = any(b["id"] == rec["id"] and b["on"] for b in off.crew(d)["badges"])
+    if not may_edit(rec, roster, on):
         raise Refused(f"badge {rec['id']} ({rec.get('role', '?').lower()}) may read the graph but not edit it: only the manager "
-                      f"on the roster ({roster.get('manager') or 'none appointed'}) or the founder edits. Ask the manager for the change.")
+                      f"on the roster ({roster.get('manager') or 'none appointed'}), the founder or the current G.M. "
+                      f"({roster.get('gm') or 'none'}) on the clock edits. Ask the manager for the change.")
     return rec, d, off, key
 
 
@@ -595,10 +604,10 @@ def show(g, nid=None):
 
 def main(argv, root, model=None):
     """`flow.py graph ...`. `model` is a callable giving flow.py's model of the roadmap (the seed reads it)."""
-    p = argparse.ArgumentParser(prog="flow.py graph", description="The road graph asset. Reading is open; editing takes the manager's badge (or the founder's).")
+    p = argparse.ArgumentParser(prog="flow.py graph", description="The road graph asset. Reading is open; editing takes the manager's badge (or the founder's, or the current G.M.'s).")
     sub = p.add_subparsers(dest="cmd", required=True)
     by = argparse.ArgumentParser(add_help=False)
-    by.add_argument("--by", default="", help="the manager's badge line (or the founder's)")
+    by.add_argument("--by", default="", help="the manager's badge line (or the founder's, or the current G.M.'s)")
     sub.add_parser("seed", parents=[by])
     for name in ("link", "unlink", "confirm"):
         s = sub.add_parser(name, parents=[by])

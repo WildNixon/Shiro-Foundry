@@ -21,8 +21,8 @@ profile's (.foundry/foundry.toml, the [paths] table), named here by its default:
                      project does not have yet (no state, office, gym series or seeded graph) are NOTE lines only.
                      selftest --logic runs just the tool's own checks, with no project read
   flow.py graph ...  the road graph asset (road.graph.json under paths.flow): show, trace and verify for anyone;
-                     seed, link, unlink, confirm, node and undo for the manager's badge or the founder's
-                     (flow_graph.py; graph -h)
+                     seed, link, unlink, confirm, node and undo for the manager's badge, the founder's or the
+                     current G.M.'s (flow_graph.py; graph -h)
 
 Which milestone must come first and which decision gates what is read from the road graph asset once the manager
 has seeded it; until then it is guessed from the roadmap's prose, and the page says so. The page draws it as a
@@ -626,7 +626,7 @@ def build_model(root, now):
         if e.get("ev") in ("in", "out"):
             last_ev[e["id"]] = e["ev"]
     live = [b for b in roster.values() if last_ev.get(b["id"]) == "in" and not b.get("revoked")
-            and now - b["issued"] < 3 * DAY and b["role"] not in ("MANAGER", "FOUNDER")]
+            and now - b["issued"] < 3 * DAY and b["role"] not in ("MANAGER", "FOUNDER", "GM")]
 
     blocks = state["shift"]["blocks"]
     fails = state["failures"]
@@ -732,7 +732,7 @@ def flow_numbers(M):
     ratio = collections.defaultdict(lambda: {"new": [], "old": []})
     for bid, t0, t1, result in spans:
         b = M["roster"].get(bid, {})
-        if result is None or not b.get("eta_s") or b.get("role") in ("MANAGER", "FOUNDER"):
+        if result is None or not b.get("eta_s") or b.get("role") in ("MANAGER", "FOUNDER", "GM"):
             continue
         age = now - t1
         if age < 14 * DAY:
@@ -1507,6 +1507,19 @@ def logic_checks():
               any("milestone M1 already has a row" in w for w in got[5]) and got[2]["M1"]["theme"] == "Start", got[5])
     else:
         print("NOTE the profile names its own roadmap shapes, so the fixture checks (written in the default shapes) were skipped")
+    # who edits the road graph (flow_graph.may_edit): the roster's manager, a founder, and the roster's current G.M.
+    roster = {"manager": "MGR-2", "gm": "GM-2"}
+    for what, rec, want, *on in (("the roster's manager edits", {"id": "MGR-2", "role": "MANAGER"}, True),
+                            ("a manager that is not the roster's does not", {"id": "MGR-1", "role": "MANAGER"}, False),
+                            ("a founder edits", {"id": "FDR-1", "role": "FOUNDER"}, True),
+                            ("the roster's current G.M. edits", {"id": "GM-2", "role": "GM"}, True),
+                            ("an earlier G.M.'s badge does not", {"id": "GM-1", "role": "GM"}, False),
+                            ("a crew badge does not", {"id": "EMP-01", "role": "BUILDER"}, False),
+                            ("a crew badge with the G.M.'s id does not", {"id": "GM-2", "role": "BUILDER"}, False),
+                            ("an off-clock G.M. does not", {"id": "GM-2", "role": "GM"}, False, False)):
+        check(f"graph edits: {what}", flow_graph.may_edit(rec, roster, on=(on or [True])[0]) is want)
+    check("graph edits: a G.M. with no clock fact (on=None) does not", flow_graph.may_edit({"id": "GM-2", "role": "GM"}, roster) is False)
+    check("graph edits: no G.M. on the roster, no G.M. edits", flow_graph.may_edit({"id": "GM-1", "role": "GM"}, {"manager": "MGR-2"}) is False)
     with tempfile.TemporaryDirectory(prefix="foundry-flow-selftest-") as td:
         empty = Path(td) / "empty"
         empty.mkdir()

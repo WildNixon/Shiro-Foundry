@@ -12,6 +12,9 @@ main_branch = "main"
 python = ""                     # the interpreter briefs name; empty: the one running the tool
                                 # set a full path when the bare `python` on this host is not the one you want
 test = ""                       # the project's own test command; every builder's brief names it (e.g. "pytest -q")
+check_running = ""              # a marker file the project's own check keeps in the checkout while it runs, e.g.
+                                # "out/check/RUNNING": the roster and the board then warn; empty: nothing to warn of
+end_shift = []                  # read-only command lines `office.py end-shift` runs; one that fails prints a NOTE
 
 [paths]                         # relative to the main checkout
 tools = "scripts/foundry"
@@ -65,7 +68,9 @@ sweep = ""                      # a note for people: how this project sweeps eve
 sweep_skip = []                 # globs sweep.py leaves out of its "did the tree move" check
 no_verdict_exits = [2, 3]       # exit codes of the counted command that mean "no verdict" (sweep.py)
 grader_owned = ["gym/prereg", "gym/lanes", "gym/run.py", "gym/gym_kit.py"]
-                                # only a grader's commits may change these
+                                # only a grader's commits may change these. An entry is a path, which walls it
+                                # and everything under it, or a glob such as `gym/collect_*.py`, whose `*` stays
+                                # within one folder (in a badge's `--files` a `*` crosses folders; here it does not).
 grader_no_read = []             # paths a grader never opens (the builder's code)
 records = ["gym/series", "gym/charts", "gym/grades"]       # a run's records
 handin_check = ""               # a command office.py handin runs when a branch changes handin_check_paths
@@ -93,6 +98,7 @@ absolute_commands = false       # true: the map prints tool commands with absolu
 push = false                    # the brief says "no push" unless this is true (then: only your own branch)
 merge = "cherry-pick by commit" # a rule for the manager
 worktrees = ".claude/worktrees"
+build_dirs = []                 # git-ignored build output in a worktree whose size `handin` prints, e.g. ["target"]
 branch_prefix = "claude/"
 
 [skills]                        # the skill names briefs and timers use

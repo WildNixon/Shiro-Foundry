@@ -143,6 +143,12 @@ def say(*a):
     print("sweep:", *a, flush=True)
 
 
+def refuse(why, rc=2):
+    """Say why nothing is done, and give the exit code to return (board.py's refuse, with the sweep's prefix)."""
+    say(why)
+    return rc
+
+
 def stamp(t=None):
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
 
@@ -221,6 +227,34 @@ def _office_mod():
         return None
 
 
+def main_branch():
+    """The shift's branch, named as every Foundry tool names it: office.py's main_branch() when the office has one
+    (sweep.py already reaches office.py this way, lazily, for the freeze), else the same rule here: FOUNDRY_MAIN_BRANCH
+    stripped, an empty or blank one counting as unset, then the profile file's main_branch, then "main". Never blank
+    (a blank variable once overrode the profile with '' and the sweep's last line named a blank branch)."""
+    off = _office_mod()
+    if off and hasattr(off, "main_branch"):
+        try:
+            b = str(off.main_branch() or "").strip()
+            if b:
+                return b
+        except Exception:
+            pass
+    env = (os.environ.get("FOUNDRY_MAIN_BRANCH") or "").strip()
+    if env:
+        return env
+    prof = fp.load(__file__)
+    if "FOUNDRY_MAIN_BRANCH" in os.environ and prof.file:  # set but blank: the loader took it as the value; read the file
+        try:
+            import tomllib
+            with open(prof.file, "rb") as fh:
+                v = tomllib.load(fh).get("main_branch")
+            return (v.strip() if isinstance(v, str) else "") or "main"
+        except (OSError, ValueError):
+            return "main"
+    return str(prof.get("main_branch") or "").strip() or "main"
+
+
 def freeze_file():
     return rq.office() / "freeze.json"
 
@@ -249,14 +283,27 @@ def freeze_read():
                 "max_s": None}
 
 
+def read_object(path):
+    """The JSON object a file holds, or {} when it is missing, cannot be read or holds something else."""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError, RecursionError):
+        return {}
+
+
+def write_object(path, body):
+    """Write a JSON object to a file of the office in one step: a reader sees the old file or the new one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(body, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
+
+
 def freeze_sweep():
     """The folder of the sweep that wrote the freeze in force (its `sweep` key), or "". freeze_facts() does not
     carry the key, so this one read is of the file itself."""
-    try:
-        d = json.loads(freeze_file().read_text(encoding="utf-8"))
-        return str(d.get("sweep") or "") if isinstance(d, dict) else ""
-    except (OSError, ValueError, RecursionError):
-        return ""
+    return str(read_object(freeze_file()).get("sweep") or "")
 
 
 def lock_file():
@@ -264,37 +311,20 @@ def lock_file():
     return rq.office() / "sweep.lock"
 
 
-def lock_read():
-    try:
-        d = json.loads(lock_file().read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError, RecursionError):
-        return {}
-
-
 def running_sweep(now=None):
     """What sweep.lock says ({"id", "out", "alive", "at"}) while the sweep it names still touches its `alive` file;
     None when there is no lock or that sweep has stopped touching it (a lock left by a killed sweep is no bar)."""
-    d = lock_read()
-    now = time.time() if now is None else now
-    try:
-        return d if d.get("alive") and now - Path(str(d["alive"])).stat().st_mtime <= ALIVE_S else None
-    except OSError:
-        return None
+    d = read_object(lock_file())
+    return d if d.get("alive") and touched(Path(str(d["alive"])), now) else None
 
 
 def lock_on(by, out):
-    f = lock_file()
-    f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"id": by, "out": str(out), "alive": str(Path(out) / "alive"), "at": time.time()},
-                              ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    os.replace(tmp, f)
+    write_object(lock_file(), {"id": by, "out": str(out), "alive": str(Path(out) / "alive"), "at": time.time()})
 
 
 def lock_off(out):
     """Remove sweep.lock if it still names this sweep's folder."""
-    if lock_read().get("out") == str(out):
+    if read_object(lock_file()).get("out") == str(out):
         try:
             lock_file().unlink()
         except OSError:
@@ -326,25 +356,26 @@ def reflog_mark():
     return f"{n.strip() if rc2 == 0 else '?'} entries, newest: {top.strip() if rc == 0 else '?'}"
 
 
-def alive_fresh(out, now=None):
-    """True while the sweep whose folder is `out` touches its `alive` file."""
+def touched(alive, now=None):
+    """True while a sweep touches this `alive` file."""
     now = time.time() if now is None else now
     try:
-        return now - (Path(out) / "alive").stat().st_mtime <= ALIVE_S
+        return now - alive.stat().st_mtime <= ALIVE_S
     except OSError:
         return False
+
+
+def alive_fresh(out, now=None):
+    """True while the sweep whose folder is `out` touches its `alive` file."""
+    return touched(Path(out) / "alive", now)
 
 
 def freeze_on(by, max_s, out):
     """Write the office's freeze.json in the shape `office.py freeze on` writes, with one more key, `sweep`: this
     sweep's folder, where its `alive` file says whether it still runs. That command takes the manager's signed
     badge line, which a sweep is not given, so the sweep writes the file itself. Returns what it wrote."""
-    f = freeze_file()
-    f.parent.mkdir(parents=True, exist_ok=True)
     body = {"by": by, "why": WHY, "lane": None, "at": time.time(), "max_s": int(max_s), "sweep": str(out)}
-    tmp = f.with_suffix(".tmp")
-    tmp.write_text(json.dumps(body, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    os.replace(tmp, f)
+    write_object(freeze_file(), body)
     return body
 
 
@@ -364,28 +395,6 @@ def freeze_off(mine):
     except OSError:
         return False
     return True
-
-
-def rmtree(path):
-    """Remove a folder with everything in it. A file that cannot be removed for being read-only (git's objects, on
-    Windows) is made writable and tried again. Never raises."""
-    import shutil
-    import stat
-
-    def again(func, p, _exc):
-        try:
-            os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
-            func(p)
-        except OSError:
-            pass
-
-    try:
-        if sys.version_info >= (3, 12):
-            shutil.rmtree(path, onexc=again)
-        else:
-            shutil.rmtree(path, onerror=again)
-    except OSError:
-        pass
 
 
 def same_path(a, b):
@@ -434,11 +443,7 @@ def stop_child(proc, use_rq, job=None, wait=None):
         return False
     except BaseException:  # it did not end in time (or a second stop came): no more waiting
         pass
-    try:
-        proc.kill()
-        proc.wait(timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        pass
+    rq.kill_now(proc)
     return True
 
 
@@ -530,26 +535,23 @@ def tree_change(start, mark=None):
 
 def cmd_run(a):
     if not BADGE.fullmatch(a.id or ""):
-        say(f"--id {a.id!r} is not a badge id (letters, a dash, a number, like MGR-01); the queue id "
-            "<badge id>-sweep is how the office and the board know a counted run")
-        return 2
+        return refuse(f"--id {a.id!r} is not a badge id (letters, a dash, a number, like MGR-01); the queue id "
+                      "<badge id>-sweep is how the office and the board know a counted run")
     counted = str(P.get("measure.counted") or "").strip()
     where = P.file or (P.main / ".foundry" / "foundry.toml")
     if not counted:
-        say(f"measure.counted is empty: name the command of one counted run, with <lane>, under [measure] in {where}")
-        return 2
+        return refuse(f"measure.counted is empty: name the command of one counted run, with <lane>, under [measure] "
+                      f"in {where}")
     if "<lane>" not in counted:
-        say(f"measure.counted has no <lane> ({counted!r}), so every lane would run the same command; fix it in {where}")
-        return 2
+        return refuse(f"measure.counted has no <lane> ({counted!r}), so every lane would run the same command; fix it "
+                      f"in {where}")
     lanes = a.lanes.replace(",", " ").split() if a.lanes else known_lanes()
     if not lanes:
-        say(f"no lanes: the gym at {P.path('gym')} names none yet (no LANES in its run.py, no prereg/*.json); "
-            "give --lanes")
-        return 2
+        return refuse(f"no lanes: the gym at {P.path('gym')} names none yet (no LANES in its run.py, no "
+                      "prereg/*.json); give --lanes")
     bad = [l for l in lanes if not LANE.fullmatch(l)]
     if bad or len(set(lanes)) != len(lanes):
-        say(f"bad --lanes: {' '.join(bad) if bad else 'a lane is named twice'}")
-        return 2
+        return refuse(f"bad --lanes: {' '.join(bad) if bad else 'a lane is named twice'}")
 
     # the out folder: inside the main checkout, git-ignored, new
     out = Path(a.out)
@@ -565,38 +567,33 @@ def cmd_run(a):
         except ValueError:
             continue
     if rel is None:
-        say(f"--out {a.out} is not inside the main checkout ({P.main})")
-        return 2
+        return refuse(f"--out {a.out} is not inside the main checkout ({P.main})")
     if rel in ("", "."):
-        say("--out must be a folder of its own")
-        return 2
+        return refuse("--out must be a folder of its own")
     if out.exists():
-        say(f"--out {rel} exists already; a sweep's folder is never used twice: give a new name")
-        return 2
+        return refuse(f"--out {rel} exists already; a sweep's folder is never used twice: give a new name")
     rc, _ = git("check-ignore", "-q", rel + "/source.txt")
     if rc != 0:
-        say(f"--out {rel} is not under a git-ignored folder (out/): the sweep's own files would dirty the tree it "
-            "counts and stop it")
-        return 2
+        return refuse(f"--out {rel} is not under a git-ignored folder (out/): the sweep's own files would dirty the "
+                      "tree it counts and stop it")
 
     # someone else's freeze
     fz = freeze_read()
     if fz and fz.get("by") != a.id:
         since = f", since {stamp(fz['at'])}" if isinstance(fz.get("at"), (int, float)) else ""
-        say(f"a freeze is on, by {fz.get('by')} ({fz.get('why')}{since}); a sweep does not start under someone "
-            f"else's freeze. See `{P.tool('office.py')} freeze show`.")
-        return 3
+        return refuse(f"a freeze is on, by {fz.get('by')} ({fz.get('why')}{since}); a sweep does not start under "
+                      f"someone else's freeze. See `{P.tool('office.py')} freeze show`.", 3)
     other = running_sweep()
     if other:
-        say(f"a sweep is still running: {other.get('id')}'s, in {other.get('out')} (sweep.lock in the office names "
-            f"it and its `alive` file was touched in the last {ALIVE_S} s); a second sweep does not start beside it, "
-            f"whatever freeze is on. See `{P.tool('sweep.py')} status --out <its folder>`.")
-        return 3
+        return refuse(f"a sweep is still running: {other.get('id')}'s, in {other.get('out')} (sweep.lock in the "
+                      f"office names it and its `alive` file was touched in the last {ALIVE_S} s); a second sweep "
+                      f"does not start beside it, whatever freeze is on. See `{P.tool('sweep.py')} status --out "
+                      "<its folder>`.", 3)
     if fz and fz.get("why") == WHY and alive_fresh(freeze_sweep() or os.devnull):
-        say(f"a sweep under {a.id} is still running (its folder: {freeze_sweep()}; its `alive` file was touched in the "
-            f"last {ALIVE_S} s) and the freeze is its own; a second sweep under the id does not start, and does not "
-            f"take that freeze over. See `{P.tool('sweep.py')} status --out <its folder>`.")
-        return 3
+        return refuse(f"a sweep under {a.id} is still running (its folder: {freeze_sweep()}; its `alive` file was "
+                      f"touched in the last {ALIVE_S} s) and the freeze is its own; a second sweep under the id does "
+                      f"not start, and does not take that freeze over. See `{P.tool('sweep.py')} status --out "
+                      "<its folder>`.", 3)
     changed = dirty()
     if changed:
         say(f"the main checkout ({P.main}) is not clean; nothing started:")
@@ -604,14 +601,12 @@ def cmd_run(a):
         return 4
     start = head()
     if not start:
-        say(f"cannot read HEAD of {P.main}")
-        return 2
+        return refuse(f"cannot read HEAD of {P.main}")
     queued = start
     if a.queued_at:
         rc, got = git("rev-parse", "--verify", "--quiet", a.queued_at + "^{commit}")
         if rc != 0 or not got.strip():
-            say(f"--queued-at {a.queued_at} is not a commit here")
-            return 2
+            return refuse(f"--queued-at {a.queued_at} is not a commit here")
         queued = got.strip()
     use_rq = P.has_resource()
     out.mkdir(parents=True)
@@ -767,7 +762,7 @@ def cmd_run(a):
         + (f"; not run: {' '.join(lanes[len(done):])}" if len(done) < len(lanes) else ""))
     recs = " ".join(records()) or "the run's records"
     say(f"the sweep commits nothing. {a.id}: commit the run's records ({recs}) as the run's own commit, before "
-        f"anything else touches {P.get('main_branch') or 'main'}. The logs and tables are in {rel}.")
+        f"anything else touches {main_branch()}. The logs and tables are in {rel}.")
     return code
 
 
@@ -783,7 +778,6 @@ def _rows(path):
 def sweep_facts(out, now=None):
     """What status prints, as a dict: planned, run and not_run [(lane, exit, seconds, note)] (not_run: the rows
     whose note says the queue never ran the lane), flight, alive, left, ended, killed."""
-    now = time.time() if now is None else now
     src = {}
     try:
         for l in (out / "source.txt").read_text(encoding="utf-8").splitlines():
@@ -796,10 +790,6 @@ def sweep_facts(out, now=None):
     started = [r[0] for r in _rows(out / "started.tsv")]
     run_names = [r[0] for r in runs]
     flight = [l for l in started if l not in run_names]
-    try:
-        fresh = now - (out / "alive").stat().st_mtime <= ALIVE_S
-    except OSError:
-        fresh = False
     rows = [(r[0], r[1] if len(r) > 1 else "?", r[4] if len(r) > 4 else "?", r[5] if len(r) > 5 else "") for r in runs]
     return {"id": src.get("id", "?"), "planned": planned, "queued_at": src.get("queued_at", ""),
             "started_at": src.get("started_at", ""), "refused": src.get("refused:", ""), "ended": src.get("ended", ""),
@@ -807,7 +797,7 @@ def sweep_facts(out, now=None):
             "run": [r for r in rows if not r[3].startswith(("not run", "no verdict"))],
             "no_verdict": [r for r in rows if r[3].startswith("no verdict")],
             "not_run": [r for r in rows if r[3].startswith("not run")],
-            "flight": flight, "alive": fresh and "ended" not in src,
+            "flight": flight, "alive": alive_fresh(out, now) and "ended" not in src,
             "left": [l for l in planned if l not in started]}
 
 
@@ -816,8 +806,7 @@ def cmd_status(a):
     out = out if out.is_absolute() else P.main / out
     f = sweep_facts(out)
     if f is None:
-        say(f"{a.out} is not a sweep's folder (no source.txt)")
-        return 2
+        return refuse(f"{a.out} is not a sweep's folder (no source.txt)")
     say(f"{f['id']}: {' '.join(f['planned'])} at {f['started_at'][:10]}"
         + (f" (queued at {f['queued_at'][:10]})" if f["queued_at"] != f["started_at"] else ""))
     if f["refused"]:
@@ -989,10 +978,7 @@ class Scratch:
         return bool(cond())
 
     def seen(self, lane):
-        try:
-            return json.loads((self.repo / "out" / "fake" / f"{lane}.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+        return read_object(self.repo / "out" / "fake" / f"{lane}.json")
 
     def rows(self, name):
         return _rows(self.repo / "out" / "sweeps" / name / "runs.tsv")
@@ -1010,10 +996,8 @@ def selftest():
     import tempfile
     tmp = Path(tempfile.mkdtemp(prefix="foundry-sweep-selftest-")).resolve()
     alt = tmp.parent / (tmp.name + "-alt")  # a second spelling of tmp (a link or a junction), made further down
-    ok, bad, skipped = [], [], []
-
-    def expect(what, cond, detail=""):
-        (ok if cond else bad).append(what + ("" if cond else f": {detail}"))
+    cases = fp.Cases("sweep")
+    expect, bad, skipped = cases.expect, cases.bad, cases.skipped
 
     def unlink_alt():
         for rm in (os.unlink, os.rmdir):
@@ -1023,17 +1007,35 @@ def selftest():
             except OSError:
                 continue
     try:
+        # every lane below runs through the queue's shell; one that cannot run a command line makes each fake
+        # lane exit 1, and the FAIL lines that follow are that, not the sweep. Named here, first.
+        sh = rq.shell()
+        try:
+            r = subprocess.run([sh, "-c", "exit 0"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+            rc_sh = r.returncode
+        except (OSError, subprocess.SubprocessError) as e:
+            rc_sh = f"{type(e).__name__}: {e}"
+        stub = "windowsapps" in os.path.normcase(sh)
+        expect(f"the queue's shell runs a command line (rq.shell() is {sh})", rc_sh == 0,
+               f"exit {rc_sh}" + (": that is the Windows Store's WSL launcher, not a shell. rq.shell() skips a bash "
+                                  "in System32 or in a WindowsApps folder on the PATH, so this one came from "
+                                  "resource.shell; each lane below exits 1 under it" if stub else ""))
         s = Scratch(tmp)
-        out_dir = s.repo / "out" / "sweeps"
+        out_dir, freeze_f = s.repo / "out" / "sweeps", s.office / "freeze.json"
+
+        def refuses(what, code, words, name, *args):
+            """One case: a sweep to out/sweeps/<name> is refused with this exit code, says each of the words (parted
+            by " | ") and makes no folder."""
+            rc, o = s.sweep("run", "--id", "MGR-9", "--out", f"out/sweeps/{name}", *args)
+            expect(what, rc == code and all(w in o for w in words.split(" | ")) and "Traceback" not in o
+                   and not (out_dir / name).exists(), (rc, o[-600:]))
 
         # refusals before anything is written
         s.write_profile(counted="")
-        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/r0")
-        expect("an empty measure.counted is refused at the start (exit 2) with where to name it",
-               rc == 2 and "measure.counted is empty" in o and not (out_dir / "r0").exists(), (rc, o))
+        refuses("an empty measure.counted is refused at the start (exit 2) with where to name it", 2,
+                "measure.counted is empty", "r0")
         s.write_profile(counted="make counted")
-        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/r0")
-        expect("a measure.counted with no <lane> is refused (exit 2)", rc == 2 and "no <lane>" in o, (rc, o))
+        refuses("a measure.counted with no <lane> is refused (exit 2)", 2, "no <lane>", "r0")
         s.write_profile()
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "runs/s1")
         expect("--out outside a git-ignored folder is refused (exit 2)",
@@ -1046,35 +1048,30 @@ def selftest():
                rc == 2 and "never used twice" in o and not (out_dir / "old" / "source.txt").exists(), (rc, o))
         rc, o = s.sweep("run", "--id", "sweeper", "--out", "out/sweeps/r1")
         expect("an --id that is not a badge id is refused (exit 2)", rc == 2 and "badge id" in o, (rc, o))
-        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/r1", "--max-per-lane", "180")
-        expect("--max-per-lane with a bare number is refused (exit 2) and told to write a unit",
-               rc == 2 and rq.UNIT_HINT in o and not (out_dir / "r1").exists(), (rc, o))
-        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/r1", "--lanes", "G1 G1")
-        expect("a lane named twice is refused (exit 2)", rc == 2 and "twice" in o, (rc, o))
-        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/r1", "--queued-at", "0123456789abcdef")
-        expect("a --queued-at that is no commit is refused (exit 2)", rc == 2 and "not a commit" in o, (rc, o))
+        refuses("--max-per-lane with a bare number is refused (exit 2) and told to write a unit", 2, rq.UNIT_HINT,
+                "r1", "--max-per-lane", "180")
+        refuses("a lane named twice is refused (exit 2)", 2, "twice", "r1", "--lanes", "G1 G1")
+        refuses("a --queued-at that is no commit is refused (exit 2)", 2, "not a commit", "r1",
+                "--queued-at", "0123456789abcdef")
 
         # a dirty tree at the start
         (s.repo / "note.txt").write_text("x", encoding="utf-8")
-        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/d1")
-        expect("an untracked file in the main checkout stops the start (exit 4), named, with nothing written",
-               rc == 4 and "note.txt" in o and not (out_dir / "d1").exists(), (rc, o))
+        refuses("an untracked file in the main checkout stops the start (exit 4), named, with nothing written", 4,
+                "note.txt", "d1")
         (s.repo / "note.txt").unlink()
 
         # someone else's freeze
         s.office.mkdir(parents=True, exist_ok=True)
-        (s.office / "freeze.json").write_text(json.dumps({"by": "EMP-1", "why": "counted run", "lane": "G1",
-                                                          "at": time.time(), "max_s": 600}), encoding="utf-8")
+        freeze_f.write_text(json.dumps({"by": "EMP-1", "why": "counted run", "lane": "G1", "at": time.time(),
+                                        "max_s": 600}), encoding="utf-8")
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/f1")
         expect("someone else's freeze stops the start (exit 3) and stays as it was",
                rc == 3 and "EMP-1" in o and not (out_dir / "f1").exists()
                and freeze_owner(s.office) == "EMP-1", (rc, o))
-        (s.office / "freeze.json").write_text("{broken", encoding="utf-8")
-        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/f2")
-        expect("a freeze file that cannot be read counts as someone's freeze (exit 3)",
-               rc == 3 and "unknown" in o and not (out_dir / "f2").exists(), (rc, o))
-        (s.office / "freeze.json").write_text(json.dumps({"by": "MGR-9", "why": WHY, "lane": None,
-                                                          "at": time.time() - 9000, "max_s": 600}), encoding="utf-8")
+        freeze_f.write_text("{broken", encoding="utf-8")
+        refuses("a freeze file that cannot be read counts as someone's freeze (exit 3)", 3, "unknown", "f2")
+        own = {"by": "MGR-9", "why": WHY, "lane": None, "at": time.time() - 9000, "max_s": 600}
+        freeze_f.write_text(json.dumps(own), encoding="utf-8")
 
         # the whole run: every lane the gym knows, one failing, the freeze on for the run and off after
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/s1", "--max-per-lane", "10m", FAKE_FAIL="G2")
@@ -1096,7 +1093,7 @@ def selftest():
                all(f.get("by") == "MGR-9" and f.get("why") == WHY and f.get("lane") is None and f.get("max_s") == 1800
                    and isinstance(f.get("at"), (int, float)) for f in fz) and fz[0].get("at") == fz[2].get("at"), fz)
         expect("... an own freeze left on by a cut-off sweep is taken over, and the freeze is off at the end",
-               "taking over" in o and not (s.office / "freeze.json").exists(), o)
+               "taking over" in o and not freeze_f.exists(), o)
         expect("a lane runs in the main checkout, with no queue hold",
                same_path(s.seen("G1").get("cwd", ""), s.repo) and s.seen("G1").get("hold") is None,
                (s.seen("G1"), str(s.repo)))
@@ -1115,9 +1112,7 @@ def selftest():
                "none in flight, none left",
                rc == 0 and "run (2)" in o and "run, with no verdict (1" in o and "G2  exit 3" in o
                and "no verdict (exit 3)" in o and "in flight" not in o and "left (0): none" in o, (rc, o))
-        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/s2")
-        expect("a sweep does not start on the last sweep's uncommitted records (exit 4)",
-               rc == 4 and "gym/series" in o, (rc, o))
+        refuses("a sweep does not start on the last sweep's uncommitted records (exit 4)", 4, "gym/series", "s2")
         s.commit("the sweep's records")
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/v1", "--lanes", "G1 G2", FAKE_EXIT1="G1")
         expect("a lane that exits 1 (a verdict that is not PASS) gave a verdict: no note, and the sweep exits 0",
@@ -1143,7 +1138,7 @@ def selftest():
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/c1", FAKE_DIRTY="G1")
         expect("a file that appears in the tree stops the sweep before the next lane (exit 4), named",
                rc == 4 and "stray.txt" in o and [r[0] for r in s.rows("c1")] == ["G1"] and "not run: G2 G3" in o, (rc, o))
-        expect("... and the freeze is off after the stop", not (s.office / "freeze.json").exists())
+        expect("... and the freeze is off after the stop", not freeze_f.exists())
         row = (s.rows("c1") or [[]])[0]
         expect("... and the lane during which the tree changed carries the note on its runs.tsv row, with the path",
                len(row) == 6 and row[5].startswith("tree changed during this lane:") and "stray.txt" in row[5], row)
@@ -1151,7 +1146,7 @@ def selftest():
         expect("status of a stopped sweep: one lane run, two left and not run",
                rc == 0 and "run (1)" in o and "left (2): G2 G3" in o and "not a verdict" in o and "exit 4" in o, (rc, o))
         expect("... and status shows the lane's note", "tree changed during this lane" in o and "stray.txt" in o, o)
-        (s.repo / "stray.txt").unlink()
+        (s.repo / "stray.txt").unlink(missing_ok=True)  # a lane that wrote none must not hide the FAIL lines
         s.commit("records")
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/c2", "--lanes", "G2 G1", FAKE_COMMIT="G2")
         expect("a commit to the main branch under the sweep stops it before the next lane (exit 4)",
@@ -1166,7 +1161,7 @@ def selftest():
                rc == 4 and [r[0] for r in rows] == ["G1", "G3"] and len(rows[0]) == 5 and len(rows[1]) == 6
                and "tree changed during this lane" in rows[1][5] and "stray.txt" in rows[1][5]
                and "the tree changed during it" in o and s.source("c3").rstrip().endswith("exit 4"), (rc, rows, o))
-        (s.repo / "stray.txt").unlink()
+        (s.repo / "stray.txt").unlink(missing_ok=True)
         base = s.commit("records")
 
         # the sha it was queued at against the sha it starts at
@@ -1177,7 +1172,7 @@ def selftest():
         expect("--queued-at: commits that can move no lane do not stop the start; --check-only runs nothing (exit 0)",
                rc == 0 and "nothing since" in o and "start check passed" in o and f"queued_at {base}\n" in src
                and f"started_at {s.git('rev-parse', 'HEAD')}\n" in src and not s.rows("q1")
-               and not (s.office / "freeze.json").exists(), (rc, o, src))
+               and not freeze_f.exists(), (rc, o, src))
         (s.repo / "src" / "b" / "code.txt").write_text("2\n", encoding="utf-8")
         s.commit("a change in G2's inputs")
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/q2", "--queued-at", base[:12], "--lanes", "G1 G3",
@@ -1188,7 +1183,7 @@ def selftest():
         src = s.source("q3")
         expect("--queued-at: a commit that can move a lane of the sweep stops the start (exit 5): queue it again",
                rc == 5 and "can move lane(s) G2" in o and "Queue it again at the new sha" in o
-               and "refused: " in src and not s.rows("q3") and not (s.office / "freeze.json").exists(), (rc, o, src))
+               and "refused: " in src and not s.rows("q3") and not freeze_f.exists(), (rc, o, src))
         rc, o = s.sweep("status", "--out", "out/sweeps/q3")
         expect("status of a refused sweep says why", rc == 0 and "refused:" in o and "run (0)" in o, (rc, o))
 
@@ -1213,19 +1208,18 @@ def selftest():
         live = out_dir / "live"
         live.mkdir()
         (live / "alive").write_text("1 now\n", encoding="utf-8")
-        (s.office / "freeze.json").write_text(json.dumps({"by": "MGR-9", "why": WHY, "lane": None, "at": time.time(),
-                                                          "max_s": 600, "sweep": str(live)}), encoding="utf-8")
+        freeze_f.write_text(json.dumps({**own, "at": time.time(), "sweep": str(live)}), encoding="utf-8")
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/m1", "--lanes", "G1")
         expect("a second sweep under the id refuses (exit 3) while the first one's `alive` is fresh, and leaves its freeze",
                rc == 3 and "still running" in o and not (out_dir / "m1").exists()
-               and json.loads((s.office / "freeze.json").read_text(encoding="utf-8")).get("sweep") == str(live), (rc, o))
+               and json.loads(freeze_f.read_text(encoding="utf-8")).get("sweep") == str(live), (rc, o))
         old = time.time() - ALIVE_S - 30
         os.utime(live / "alive", (old, old))
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/m2", "--lanes", "G1")
         fz = s.seen("G1").get("freeze") or {}
         expect("... once that `alive` is stale the freeze is taken over: rewritten as this sweep's, lifted at its end, "
                "and source.txt says the sweep wrote it",
-               rc == 0 and "taking over" in o and not (s.office / "freeze.json").exists()
+               rc == 0 and "taking over" in o and not freeze_f.exists()
                and same_path(fz.get("sweep", ""), out_dir / "m2")
                and f"\nfreeze by MGR-9 at {fz.get('at')!r}: written by this sweep" in s.source("m2"), (rc, o, fz, s.source("m2")))
         s.commit("records")
@@ -1234,17 +1228,14 @@ def selftest():
                "`at`) is still there at the end, and source.txt says it was left",
                rc == 0 and freeze_owner(s.office) == "MGR-9" and "\nfreeze_left" in s.source("m3"), (rc, o, s.source("m3")))
         s.commit("records")
-        by_hand = {"by": "MGR-9", "why": "counted run, set by hand", "lane": None, "at": time.time(), "max_s": 600}
-        (s.office / "freeze.json").write_text(json.dumps(by_hand), encoding="utf-8")
+        by_hand = {**own, "why": "counted run, set by hand", "at": time.time()}
+        freeze_f.write_text(json.dumps(by_hand), encoding="utf-8")
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/m4", "--lanes", "G1")
-        try:
-            after = json.loads((s.office / "freeze.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            after = None
+        after = read_object(freeze_f)
         expect("a freeze this id set by hand is not the sweep's: the sweep runs under it and leaves it on, unchanged",
                rc == 0 and after == by_hand and "\nfreeze_kept" in s.source("m4") and "taking over" not in o
                and (s.seen("G1").get("freeze") or {}).get("why") == by_hand["why"], (rc, o, after))
-        (s.office / "freeze.json").unlink()
+        freeze_f.unlink(missing_ok=True)
         s.commit("records")
 
         # the freeze is read again before every lane
@@ -1259,9 +1250,9 @@ def selftest():
                "new freeze stays",
                rc == 3 and "it was replaced by one by MGR-9" in o and [r[0] for r in s.rows("m6")] == ["G1"]
                and freeze_owner(s.office) == "MGR-9", (rc, o))
-        (s.office / "freeze.json").unlink()
+        freeze_f.unlink(missing_ok=True)
         s.commit("records")
-        (s.office / "freeze.json").write_text(json.dumps(by_hand), encoding="utf-8")
+        freeze_f.write_text(json.dumps(by_hand), encoding="utf-8")
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/m7", "--lanes", "G1 G2", FAKE_UNFREEZE="G1")
         expect("... and so does the lifting of a hand-set freeze the sweep started under (exit 3)",
                rc == 3 and "the one it started under" in o and [r[0] for r in s.rows("m7")] == ["G1"], (rc, o))
@@ -1271,16 +1262,14 @@ def selftest():
         lock = {"id": "MGR-9", "out": str(live), "alive": str(live / "alive"), "at": time.time()}
         (s.office / "sweep.lock").write_text(json.dumps(lock), encoding="utf-8")
         (live / "alive").write_text("1 now\n", encoding="utf-8")
-        (s.office / "freeze.json").write_text(json.dumps(by_hand), encoding="utf-8")
+        freeze_f.write_text(json.dumps(by_hand), encoding="utf-8")
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/k1", "--lanes", "G1")
         expect("under the id's hand-set freeze a second sweep is refused (exit 3) while sweep.lock names a sweep whose "
                "`alive` is fresh",
                rc == 3 and "still running" in o and "sweep.lock" in o and not (out_dir / "k1").exists()
                and json.loads((s.office / "sweep.lock").read_text(encoding="utf-8")) == lock, (rc, o))
-        (s.office / "freeze.json").unlink()
-        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/k1", "--lanes", "G1")
-        expect("... and with no freeze on at all (exit 3)", rc == 3 and "still running" in o and not (out_dir / "k1").exists(),
-               (rc, o))
+        freeze_f.unlink(missing_ok=True)
+        refuses("... and with no freeze on at all (exit 3)", 3, "still running", "k1", "--lanes", "G1")
         os.utime(live / "alive", (old, old))
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/k2", "--lanes", "G1")
         seen_lock = s.seen("G1").get("lock") or {}
@@ -1301,11 +1290,10 @@ def selftest():
         s.commit("records")
 
         # a freeze file nested too deep to read
-        (s.office / "freeze.json").write_text("[" * 200000, encoding="utf-8")
-        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/f3", "--lanes", "G1")
-        expect("a freeze.json nested too deep to read counts as someone's unreadable freeze (exit 3), not a traceback",
-               rc == 3 and "unknown" in o and "Traceback" not in o and not (out_dir / "f3").exists(), (rc, o[-600:]))
-        (s.office / "freeze.json").unlink()
+        freeze_f.write_text("[" * 200000, encoding="utf-8")
+        refuses("a freeze.json nested too deep to read counts as someone's unreadable freeze (exit 3), not a traceback",
+                3, "unknown", "f3", "--lanes", "G1")
+        freeze_f.unlink(missing_ok=True)
 
         # a stop sent to the sweep: the lane in flight is ended, the freeze lifted, the end line says interrupted
         t = time.time()
@@ -1334,7 +1322,7 @@ def selftest():
                        "(rq.win_start), and source.txt says so",
                        "\njob_object G1: create ok, assign ok\n" in src, src)
             expect("... its freeze was on during the lane and is lifted by the stop",
-                   on == "MGR-9" and not (s.office / "freeze.json").exists(), on)
+                   on == "MGR-9" and not freeze_f.exists(), on)
             time.sleep(max(0.0, t + 7.5 - time.time()))
             expect("... and the lane in flight was ended with it: its command did not run on, and it has no row",
                    not (s.repo / "out" / "fake" / "G1.slept").exists() and not s.rows("i1"), s.rows("i1"))
@@ -1342,7 +1330,7 @@ def selftest():
             expect("status of a stopped sweep: the lane in flight reads VOID: not run, the end reads interrupted",
                    rc == 0 and "G1: no sweep is alive" in o and "VOID: not run" in o and "interrupted" in o
                    and "left (1): G2" in o, (rc, o))
-        (s.office / "freeze.json").unlink(missing_ok=True)
+        freeze_f.unlink(missing_ok=True)
         s.commit("records")
 
         # stop_child on its own: rq.py is given a moment to clean up; killed only when it does not end
@@ -1405,28 +1393,43 @@ def selftest():
         ro.mkdir(parents=True)
         (ro / "object").write_text("x", encoding="utf-8")
         os.chmod(ro / "object", stat.S_IREAD)
-        rmtree(tmp / "ro")
-        expect("rmtree removes a folder that holds a read-only file (git's objects, on Windows)", not (tmp / "ro").exists())
+        fp.remove_tree(tmp / "ro")
+        expect("remove_tree removes a folder that holds a read-only file (git's objects, on Windows)", not (tmp / "ro").exists())
+
+        # the closing line names the shift's branch as office.py does; a blank variable is unset
+        global _office_mod
+        bprof = tmp / "branch.toml"
+        bprof.write_text('main_branch = "shift-b"\n', encoding="utf-8")
+        real_office = _office_mod
+        try:
+            with fp.env_kept():
+                os.environ["FOUNDRY_PROFILE"] = str(bprof)
+                for how, mod in (("through office.py", real_office), ("by sweep's own reader", lambda: None)):
+                    _office_mod = mod
+                    for val, want in (("", "shift-b"), ("   ", "shift-b"), ("  night-7  ", "night-7"),
+                                      (None, "shift-b")):
+                        os.environ["FOUNDRY_MAIN_BRANCH"] = val or ""
+                        if val is None:
+                            os.environ.pop("FOUNDRY_MAIN_BRANCH")
+                        got = main_branch()
+                        expect(f"main_branch() {how} with FOUNDRY_MAIN_BRANCH={val!r} names {want!r}",
+                               got == want, repr(got))
+        finally:
+            _office_mod = real_office
+    except Exception as e:  # a step that crashes is one FAIL, and the checks before it still print
+        import traceback
+        at = [f for f in traceback.extract_tb(e.__traceback__) if Path(f.filename).name == "sweep.py"][-1]
+        bad.append(f"the selftest stopped at sweep.py:{at.lineno}: {type(e).__name__}: {e}")
     finally:
         unlink_alt()
-        rmtree(tmp)
+        fp.remove_tree(tmp)
     expect("the selftest leaves no temp folder behind (the scratch repository's read-only git objects included)",
            not tmp.exists(), str(tmp))
-    for x in ok:
-        print(f"  ok   {x}")
-    for x in skipped:
-        print(f"  skip {x}")
-    for x in bad:
-        print(f"  FAIL {x}")
-    print(f"sweep selftest: {len(ok)} ok, {len(bad)} failed" + (f", {len(skipped)} skipped" if skipped else ""))
-    return 1 if bad else 0
+    return cases.report()
 
 
 def freeze_owner(office_dir):
-    try:
-        return json.loads((Path(office_dir) / "freeze.json").read_text(encoding="utf-8")).get("by")
-    except (OSError, ValueError):
-        return None
+    return read_object(Path(office_dir) / "freeze.json").get("by")
 
 
 def span_arg(s):
@@ -1445,16 +1448,14 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd_name", required=True)
     r = sub.add_parser("run")
-    r.add_argument("--id", required=True)
-    r.add_argument("--out", required=True)
+    fp.arguments(r, "--id!", "--out!")
     r.add_argument("--lanes", default="")
     r.add_argument("--queued-at", default="")
-    r.add_argument("--check-only", action="store_true")
+    fp.arguments(r, "--check-only?")
     r.add_argument("--max-per-lane", type=span_arg, default=3 * 3600)
     r.add_argument("--wait", type=span_arg, default=0)
     r.add_argument("--touched", default="")
-    s = sub.add_parser("status")
-    s.add_argument("--out", required=True)
+    fp.arguments(sub.add_parser("status"), "--out!")
     a = p.parse_args()
     try:
         return {"run": cmd_run, "status": cmd_status}[a.cmd_name](a)

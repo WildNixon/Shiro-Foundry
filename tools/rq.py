@@ -122,10 +122,13 @@ QUEUED = False  # set by take() once this process has put its own entry in the q
 
 def office():
     """The crew office, resolved at each call: FOUNDRY_PATHS_OFFICE when set (the selftest sets it), else the
-    profile's paths.office under the main checkout."""
+    profile's paths.office under the main checkout. Read here, not only at load, so it takes the profile loader's
+    rule too: a blank (whitespace-only) value is unset, a set one loses its padding."""
     env = os.environ.get("FOUNDRY_PATHS_OFFICE")
+    if env is not None and fp._blank_is_unset("paths", "office") and not env.strip():
+        env = None
     if env:
-        p = Path(env)
+        p = Path(env.strip())
         return p if p.is_absolute() else P.main / p
     return P.path("office")
 
@@ -643,8 +646,8 @@ def leave(a):
 
 def shell():
     """The shell that runs a job's command line: resource.shell when set, else bash from the PATH, else sh. On
-    Windows a bash.exe in the system folder is skipped (it is a launcher for another system, not a shell here), and
-    the bash that ships beside git is tried before sh."""
+    Windows a bash.exe in the system folder or in a WindowsApps folder is skipped (each is a launcher for another
+    system, WSL, not a shell here), and the bash that ships beside git is tried before sh."""
     conf = str(RES.get("shell") or "").strip()
     if conf:
         return conf
@@ -655,7 +658,8 @@ def shell():
 
     def on_path(name):
         for d in os.environ.get("PATH", "").split(os.pathsep):
-            if not d or (skip and os.path.normcase(os.path.normpath(d)) == skip):
+            nd = os.path.normcase(os.path.normpath(d)) if d else ""
+            if not d or (skip and (nd == skip or os.path.basename(nd) == "windowsapps")):
                 continue
             for ext in exts:
                 c = os.path.join(d, name + ext)
@@ -673,37 +677,9 @@ def shell():
     return found or on_path("sh") or "bash"
 
 
-def win_job(proc):
-    """Windows: put a just-started process in a job object of its own and return the job's handle (None when that
-    cannot be done). What the process starts from then on is in the job too, whoever its parent is: a shell there
-    can start a program through a helper that exits, and then no walk of parent ids (taskkill /T) finds the program."""
-    try:
-        import ctypes
-        from ctypes import wintypes
-        k = ctypes.WinDLL("kernel32", use_last_error=True)
-        k.CreateJobObjectW.restype = wintypes.HANDLE
-        k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
-        k.AssignProcessToJobObject.restype = wintypes.BOOL
-        k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-        k.CloseHandle.argtypes = [wintypes.HANDLE]
-        job = k.CreateJobObjectW(None, None)
-        if not job:
-            return None
-        if not k.AssignProcessToJobObject(job, int(proc._handle)):
-            k.CloseHandle(job)
-            return None
-        return job
-    except Exception:
-        return None
-
-
 def win_job_end(job, close_only=False):
     try:
-        import ctypes
-        from ctypes import wintypes
-        k = ctypes.WinDLL("kernel32", use_last_error=True)
-        k.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
-        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        _ctypes, k = _k32()
         if not close_only:
             k.TerminateJobObject(job, 124)
         k.CloseHandle(job)
@@ -816,8 +792,8 @@ def win_start(args, env, **more):
     """Windows: start a job's shell inside a job object of its own; (the Popen, the job's handle or None).
 
     The shell is started suspended, put in the job and only then let run, so everything it starts is in the job
-    from its first instruction. Assigning the job after the start (win_job) loses a race with a shell that is a
-    launcher: the bash.exe in Git's bin folder starts the real bash as a child at once, and a child started before
+    from its first instruction. Assigning the job after the start loses a race with a shell that is a launcher: the
+    bash.exe in Git's bin folder starts the real bash as a child at once, and a child started before
     the assignment is outside the job; ending the job then ends the launcher alone, and with the launcher gone no
     walk of parent ids from its pid finds the rest. When no job can be made or the shell cannot be put in it
     (LAST["start"] says which call failed, with its error code), the shell runs without one and end_tree ends the
@@ -854,11 +830,7 @@ def win_start(args, env, **more):
         job = None  # the shell runs outside a job (and in rq's own process group): end_tree walks its tree
     info["resume"] = win_resume(proc)
     if not info["resume"]:
-        try:
-            proc.kill()
-            proc.wait(timeout=10)
-        except (OSError, subprocess.SubprocessError):
-            pass
+        kill_now(proc)
         if job:
             k.CloseHandle(job)
         raise OSError("the shell was started suspended and could not be let run")
@@ -1012,11 +984,16 @@ def end_tree(proc, job=None):
     try:
         proc.wait(timeout=5)
     except (OSError, subprocess.SubprocessError):
-        try:
-            proc.kill()
-            proc.wait(timeout=10)
-        except (OSError, subprocess.SubprocessError):
-            pass
+        kill_now(proc)
+
+
+def kill_now(proc):
+    """Kill a child and wait a moment for its end; what cannot be killed is left, never an error."""
+    try:
+        proc.kill()
+        proc.wait(timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def stop_signals():
@@ -1306,6 +1283,7 @@ def status(a):
     return 0
 
 
+@fp.env_kept()
 def selftest():
     """The queue's rules on scratch seats (a, b) in a temp office; nothing in the project's office is read or
     written, and the project's own resource commands are not run."""
@@ -1313,9 +1291,9 @@ def selftest():
     import types
     global RES, HOLD_TOKEN
     keep_res, keep_token = RES, HOLD_TOKEN
-    keep_env = {k: os.environ.get(k) for k in ("FOUNDRY_PATHS_OFFICE",)}
     tmp = Path(tempfile.mkdtemp(prefix="foundry-rq-selftest-"))
-    ok, bad, skipped, diags = [], [], [], []
+    cases, diags = fp.Cases("rq"), []
+    expect, skipped = cases.expect, cases.skipped
 
     def diag_case(case, cond, child_out, **facts):
         """When a case failed: what a reader of the CI annotation needs, one short line each."""
@@ -1336,13 +1314,64 @@ def selftest():
         for l in [x for x in lines if not x.startswith("rq-diag: ")][-3:]:
             diags.append(f"[{case}] the child's last lines: {l}")
 
-    def expect(what, cond, detail=""):
-        (ok if cond else bad).append(what + ("" if cond else f": {detail}"))
+    def hold(seat, who, age, limit=7200, **facts):
+        """A seat held by someone else's job, taken this many seconds ago."""
+        lock_of(seat).mkdir()
+        (lock_of(seat) / "hold.json").write_text(json.dumps({"id": who, "since": now - age, "max": limit, **facts}),
+                                                 encoding="utf-8")
+
+    def stopped(proc, sig, limit):
+        """Send a running `run` a stop signal; (sent, its exit code or a word saying it had to be killed)."""
+        try:
+            proc.send_signal(sig)
+            sent = True
+        except OSError:
+            sent = False
+        try:
+            return sent, proc.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            return sent, f"still running {limit} s after the signal"
+
+    def until(cond, limit):
+        end = time.time() + limit
+        while time.time() < end and not cond():
+            time.sleep(0.1)
+        return cond()
+
+    def text_of(path):
+        try:
+            return path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
     try:
         os.environ["FOUNDRY_PATHS_OFFICE"] = str(tmp)
         RES = {"name": "bench", "seats": ["a", "y", "z"], "seat_env": "FOUNDRY_SEAT", "seats_env": "FOUNDRY_SEATS",
                "prepare": "", "exclusive": "", "status": "", "default_max": "30m", "shell": keep_res.get("shell", "")}
+        if os.name == "nt" and not RES["shell"]:
+            # the WSL launcher in a WindowsApps folder, first on the PATH, is no shell; the next bash is
+            keep_path = os.environ.get("PATH", "")
+            stub, real = tmp / "Microsoft" / "WindowsApps", tmp / "Git" / "usr" / "bin"
+            for d in (stub, real):
+                d.mkdir(parents=True)
+                (d / "bash.exe").write_bytes(b"")
+            try:
+                os.environ["PATH"] = os.pathsep.join([str(stub), str(real), keep_path])
+                got = shell()
+            finally:
+                os.environ["PATH"] = keep_path
+            expect("shell() skips a bash.exe in a WindowsApps folder (the WSL launcher) for the next bash on the PATH",
+                   os.path.normcase(os.path.dirname(got)) == os.path.normcase(str(real)), got)
+        else:
+            skipped.append("shell() and a WindowsApps bash: not Windows, or resource.shell is set")
         expect("the office is the temp folder while FOUNDRY_PATHS_OFFICE names it", office() == tmp, office())
+        got = []
+        for val in ("   ", f"  {tmp}  "):  # the profile loader's rule for a blank or padded paths override
+            os.environ["FOUNDRY_PATHS_OFFICE"] = val
+            got.append(office())
+        os.environ["FOUNDRY_PATHS_OFFICE"] = str(tmp)
+        expect("a whitespace-only FOUNDRY_PATHS_OFFICE is unset (the profile's office, never the main checkout), and a "
+               "padded one loses its padding", got == [P.path("office"), tmp] and got[0] != P.main, got)
         expect("without rq.seats the profile's resource.seats are the seats", seats() == ["a", "y", "z"], seats())
         seats_file().write_text("# scratch seats\na\nb\n", encoding="utf-8")
         expect("rq.seats in the office overrides the profile's list", seats() == ["a", "b"], seats())
@@ -1350,9 +1379,7 @@ def selftest():
                (lock_of("a").name, last_of("a").name, lock_of("b").name, last_of("b").name)
                == ("rq.lock", "rq.last", "rq.lock.b", "rq.last.b"))
         now = time.time()
-        lock_of("b").mkdir()  # a long job holds b for 2 h; a is free
-        (lock_of("b") / "hold.json").write_text(json.dumps({"id": "EMP-L", "since": now - 600, "max": 7200}),
-                                                encoding="utf-8")
+        hold("b", "EMP-L", 600)  # a long job holds b for 2 h; a is free
         whole = {"id": "EMP-A", "job": "counted G2", "prio": 5, "at": now - 900, "beat": now, "all": True, "max": 7200}
         short = {"id": "EMP-X", "job": "unit tests", "prio": 5, "at": now - 60, "beat": now, "any": True, "max": 1200}
         expect("a short job queued behind a whole-resource job backfills the free seat",
@@ -1407,9 +1434,7 @@ def selftest():
                rc == 0 and not lock_of("b").is_dir() and requeued("EMP-X", time.time())
                and last_parts("b")[0] == "EMP-X" and last_parts("b")[2] == "src/app", (rc, read_released(), last_parts("b")))
         now = time.time()
-        lock_of("a").mkdir()  # a long job holds a; a whole-resource job waits; b is free
-        (lock_of("a") / "hold.json").write_text(json.dumps({"id": "EMP-L", "since": now - 600, "max": 7200}),
-                                                encoding="utf-8")
+        hold("a", "EMP-L", 600)  # a long job holds a; a whole-resource job waits; b is free
         write_queue([dict(whole, at=now - 900, beat=now)])
         rc, seat = take(job("EMP-X"), any_seat=True, via="run")
         expect("take() of EMP-X re-queued after its own do_release() does not backfill b ahead of the whole-resource job",
@@ -1423,9 +1448,7 @@ def selftest():
         # a free, b held long, a whole-resource job waiting ahead: a short job (another id) takes a
         shutil.rmtree(lock_of("a"))
         now = time.time()
-        lock_of("b").mkdir()
-        (lock_of("b") / "hold.json").write_text(json.dumps({"id": "EMP-L", "since": now - 600, "max": 7200}),
-                                                encoding="utf-8")
+        hold("b", "EMP-L", 600)
         write_queue([dict(whole, at=now - 900, beat=now)])
         rc, seat = take(job("EMP-Z"), any_seat=True, via="run")
         expect("take() of a short job behind a whole-resource waiter backfills the first seat when it is the free one",
@@ -1451,9 +1474,7 @@ def selftest():
         # exclusive jobs: by the profile's regex, by the flag, and no rule when the regex is empty
         now = time.time()
         gjob = dict(short, id="EMP-G", job="dev run G6")
-        lock_of("a").mkdir()
-        (lock_of("a") / "hold.json").write_text(json.dumps({"id": "EMP-H", "since": now, "max": 1800, "job": "dev run G5"}),
-                                                encoding="utf-8")
+        hold("a", "EMP-H", 0, 1800, job="dev run G5")
         expect("with resource.exclusive empty, two jobs naming G5 and G6 hold seats at the same time",
                allocate([dict(gjob)], now).get("EMP-G") == "b", allocate([dict(gjob)], now))
         RES["exclusive"] = r"\bG(?:5|6)\b"
@@ -1527,11 +1548,8 @@ def selftest():
         # status --json's facts: a counted sweep holds every seat, a counted run and a plain job wait
         now = time.time()
         for s in ("a", "b"):
-            lock_of(s).mkdir()
+            hold(s, "MGR-9-sweep", 7200, 3600, job="counted sweep: G1", lane=s, all=True, prio=0, via="run")
             (lock_of(s) / "holder").write_text("MGR-9-sweep\n", encoding="utf-8")
-            (lock_of(s) / "hold.json").write_text(json.dumps(
-                {"id": "MGR-9-sweep", "job": "counted sweep: G1", "since": now - 7200, "max": 3600, "lane": s,
-                 "all": True, "prio": 0, "via": "run"}), encoding="utf-8")
         write_queue([{"id": "EMP-7", "job": "unit tests", "prio": 5, "at": now - 50, "beat": now, "any": True, "max": 600},
                      {"id": "MGR-9-counted-G2", "job": "counted G2", "prio": 0, "at": now - 10, "beat": now, "all": True},
                      {"id": "EMP-5-dry-sweep", "job": "dry", "prio": 5, "at": now - 5, "beat": now, "lane": "b"}])
@@ -1630,8 +1648,7 @@ def selftest():
         else:
             rc, out = cli("run", "--id", "EMP-02", "--job", "unit tests", "--touched", "src/core", "--",
                           'printf "%s|%s" "$FOUNDRY_SEAT" "$FOUNDRY_SEATS" > "$RQ_T/out.txt"; exit 7')
-            got = (off2 / "out.txt").read_text(encoding="utf-8") if (off2 / "out.txt").exists() else None
-            last_b = (off2 / "rq.last.b").read_text(encoding="utf-8") if (off2 / "rq.last.b").exists() else ""
+            got, last_b = text_of(off2 / "out.txt"), text_of(off2 / "rq.last.b")
             expect("run sets the seat variables, exits with the command's exit code and releases the seat with a note",
                    rc == 7 and got == "b|b" and not (off2 / "rq.lock.b").is_dir()
                    and "unit tests (exit 7)" in last_b and "touched: src/core" in last_b, (rc, got, last_b, out))
@@ -1640,8 +1657,7 @@ def selftest():
             rc, out = cli("run", "--id", "EMP-03", "--job", "lint", "--seat", "b", "--touched", "docs", "--",
                           'printf "%s" "$MY_SEAT" > "$RQ_T/out.txt"',
                           FOUNDRY_RESOURCE_PREPARE=prep, FOUNDRY_RESOURCE_SEAT_ENV="MY_SEAT")
-            got = (off2 / "prep.txt").read_text(encoding="utf-8") if (off2 / "prep.txt").exists() else None
-            note = (off2 / "note.txt").read_text(encoding="utf-8") if (off2 / "note.txt").exists() else ""
+            got, note = text_of(off2 / "prep.txt"), text_of(off2 / "note.txt")
             expect("resource.prepare runs before the job with the seat, the last holder, its note and what it touched; "
                    "resource.seat_env renames the seat variable",
                    rc == 0 and got == "b|EMP-02|src/core|EMP-03|docs" and "unit tests (exit 7)" in note
@@ -1756,18 +1772,6 @@ def selftest():
                                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                             env=dict(env, FOUNDRY_PROFILE=str(prof), FOUNDRY_RQ_DIAG="1"), **new_group)
 
-            def until(cond, limit):
-                end = time.time() + limit
-                while time.time() < end and not cond():
-                    time.sleep(0.1)
-                return cond()
-
-            def text_of(path):
-                try:
-                    return path.read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    return ""
-
             sigs = [signal.CTRL_BREAK_EVENT] if os.name == "nt" else [signal.SIGTERM, signal.SIGHUP, signal.SIGINT]
             if os.name == "nt":
                 skipped.append("POSIX only: an INT (Ctrl+C) sent to `run` ends in exit 130 with no traceback (main's "
@@ -1786,16 +1790,7 @@ def selftest():
                                *(["--enforce-max"] if n == 0 else []), "--",
                                'echo $$ > "$RQ_T/job.pid"; (sleep 6; printf done > "$RQ_T/late.txt") & wait')
                 up = until(pidf.exists, 30)
-                try:
-                    proc.send_signal(sig)
-                    sent = True
-                except OSError:
-                    sent = False
-                try:
-                    rc = proc.wait(timeout=40)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    rc = "still running 40 s after the signal"
+                sent, rc = stopped(proc, sig, 40)
                 last_b = text_of(off2 / "rq.last.b")
                 if os.name == "nt" and (not sent or rc == 0):
                     skipped.append("a BREAK sent to `run`: this host delivered none (no console is attached)")
@@ -1824,15 +1819,7 @@ def selftest():
             t = time.time()
             proc = started(log, "run", "--id", "EMP-08", "--job", "waits", "--wait", "15s", "--", "true")
             up = until(lambda: any(e.get("id") == "EMP-08" for e in (json.loads(text_of(off2 / "rq.queue.json") or "[]"))), 30)
-            try:
-                proc.send_signal(sigs[0])
-            except OSError:
-                pass
-            try:
-                rc = proc.wait(timeout=60)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                rc = "still running 60 s after the signal"
+            _, rc = stopped(proc, sigs[0], 60)
             q_left = [e.get("id") for e in json.loads(text_of(off2 / "rq.queue.json") or "[]")]
             if os.name == "nt" and rc == 6:
                 skipped.append("a BREAK sent to a waiting `run`: this host delivered none (no console is attached)")
@@ -1868,22 +1855,9 @@ def selftest():
                        not late.exists())
     finally:
         RES, HOLD_TOKEN = keep_res, keep_token
-        for k, v in keep_env.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
         shutil.rmtree(tmp, ignore_errors=True)
-    for x in ok:
-        print(f"  ok   {x}")
-    for x in skipped:
-        print(f"  skip {x}")
-    for x in bad:
-        print(f"  FAIL {x}")
-    for x in diags:  # short lines, each one whole in a CI annotation
-        print("DIAG FAIL-info: " + x[:230])
-    print(f"rq selftest: {len(ok)} ok, {len(bad)} failed" + (f", {len(skipped)} skipped" if skipped else ""))
-    return 1 if bad else 0
+    # short lines, each one whole in a CI annotation
+    return cases.report(more=["DIAG FAIL-info: " + x[:230] for x in diags])
 
 
 def main():
@@ -1898,32 +1872,23 @@ def main():
     sub = p.add_subparsers(dest="cmd_name", required=True)
     for name in ("take", "run"):
         t = sub.add_parser(name)
-        t.add_argument("--id", required=True)
-        t.add_argument("--job", required=True)
+        fp.arguments(t, "--id!", "--job!")
         t.add_argument("--prio", type=int, default=5)
         t.add_argument("--max", type=dur_arg, default=default_max())
         t.add_argument("--wait", type=dur_arg, default=4 * 3600)
-        t.add_argument("--seat", default=None)
-        t.add_argument("--exclusive", action="store_true")
+        fp.arguments(t, "--seat", "--exclusive?")
         if name == "run":
-            t.add_argument("--all-seats", action="store_true")
+            fp.arguments(t, "--all-seats?")
             t.add_argument("--touched", default="")
-            t.add_argument("--no-prepare", action="store_true")
-            t.add_argument("--enforce-max", action="store_true")
+            fp.arguments(t, "--no-prepare?", "--enforce-max?")
             t.add_argument("cmd", nargs=argparse.REMAINDER)
     r = sub.add_parser("release")
-    r.add_argument("--id", required=True)
-    r.add_argument("--note", required=True)
+    fp.arguments(r, "--id!", "--note!")
     r.add_argument("--touched", default="")
-    f = sub.add_parser("force-release")
-    f.add_argument("--by", required=True)
-    f.add_argument("--note", required=True)
-    f.add_argument("--seat", default=None)
-    s = sub.add_parser("status")
-    s.add_argument("--resource", action="store_true")
-    s.add_argument("--json", action="store_true")
-    lv =sub.add_parser("leave")
-    lv.add_argument("--id", required=True)
+    fp.arguments(sub.add_parser("force-release"), "--by!", "--note!", "--seat")
+    fp.arguments(sub.add_parser("status"), "--resource?", "--json?")
+    lv = sub.add_parser("leave")
+    fp.arguments(lv, "--id!")
     lv.add_argument("--note", default="")
     a = p.parse_args()
     if a.cmd_name == "run" and a.cmd and a.cmd[0] == "--":

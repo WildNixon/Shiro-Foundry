@@ -39,9 +39,12 @@ import foundry_profile as fp  # noqa: E402
 
 TOOLS = ("foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py", "journal.py", "flow.py",
          "flow_graph.py", "flow_page.py", "plan_flow.py", "lanes_for.py", "sweep.py", "gym_init.py")
+# tools and skills a project may run without: doctor names one that is missing as a note, not a PROBLEM
+OPTIONAL_TOOLS = ("gm.py",)          # the general manager's desk; its badge is office.py gm's
 SELFTESTS = ("foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py", "journal.py", "plan_flow.py",
-             "sweep.py")
+             "sweep.py", "gm.py")
 SKILLS = ("founder", "manager", "employee", "flow", "bench", "gym")
+OPTIONAL_SKILLS = ("gm", "shift")
 MET = ("PASS", "Decided")
 STARTER_BANNER = ("<!-- STARTER: every row below is an example of the shape the tools read. "
                   "Replace all of it with this project's own goal, stages, milestones and requirements. -->\n\n")
@@ -143,6 +146,9 @@ def cmd_init(argv):
     rules = (tdir / "rules.example.md").read_text(encoding="utf-8") if tdir and (tdir / "rules.example.md").is_file() \
         else "# This project's rules and lessons\n\n## Always\n\n## The host\n"
     write(root / ".foundry" / "rules.md", rules, "the rules file; replace each bracketed line or delete it")
+    if tdir and (tdir / "gm.example.toml").is_file():
+        write(root / ".foundry" / "gm.toml", (tdir / "gm.example.toml").read_text(encoding="utf-8"),
+              "what the G.M.'s desk measures; a project with no G.M. can leave it as it is")
 
     P = fp.load(root)  # the profile just written
     road = (tdir / "ROADMAP.example.md").read_text(encoding="utf-8") if tdir and (tdir / "ROADMAP.example.md").is_file() \
@@ -227,12 +233,20 @@ def cmd_doctor(argv):
             missing += 1
     if not missing:
         say("ok", f"tools: all {len(TOOLS)} present in {P.rel('tools')}")
+    for t in OPTIONAL_TOOLS:
+        if (HERE / t).is_file() and (here_is_tools or (tools / t).is_file()):
+            say("ok", f"tool {t} present (optional)")
+        else:
+            say("note", f"optional tool {t} is not installed" + ("" if (HERE / t).is_file() else " beside founder.py")
+                + (" (the general manager's desk)" if t == "gm.py" else ""))
     home = Path(os.environ.get("FOUNDRY_HOME") or Path.home()) / ".claude" / "skills"
-    for level in SKILLS:
+    for level in SKILLS + OPTIONAL_SKILLS:
         name = P.skill(level)
         where = [d for d in (root / ".claude" / "skills", home) if (d / name / "SKILL.md").is_file()]
         if where:
             say("ok", f"skill {name} ({'project' if where[0] != home else 'user'})")
+        elif level in OPTIONAL_SKILLS:
+            say("note", f"optional skill {name} is not installed (looked in {root / '.claude' / 'skills'} and {home})")
         else:
             say("PROBLEM", f"skill {name} is not installed (looked in {root / '.claude' / 'skills'} and {home})")
     for name in ("office", "flow_out"):
@@ -248,6 +262,19 @@ def cmd_doctor(argv):
     if wt and not Path(wt).is_absolute() and ignored(root, wt) is False:
         say("PROBLEM", f"git.worktrees ({wt}) is not git-ignored: the first crew worktree would make the main checkout "
                        "read as dirty to a counted run (add it to .gitignore)")
+    # main_branch is what every badge is cut from and what handin's walls stand on
+    mb = str(P.get("main_branch") or "").strip() or "main"
+    code, _, _ = git(root, "rev-parse", "--verify", "--quiet", mb + "^{commit}")
+    if code not in (0, 1):
+        say("note", f"not a git repository here: cannot check that main_branch ({mb}) names a branch")
+    elif code == 1:
+        say("PROBLEM", f"main_branch ({mb}) names a ref git cannot find here: every hand-in but the manager's reads NOT "
+                       "READY. Set main_branch in the profile to the branch every badge is cut from")
+    elif mb != "main":
+        say("note", f"main_branch is {mb}, not main: in the commit that merges {mb} into main, set main_branch back to "
+                    "\"main\" in the profile (handin's walls and every brief read it)")
+    else:
+        say("ok", f"main_branch {mb}")
     say("ok" if P.path("state").is_file() else "PROBLEM",
         f"state {P.rel('state')}" + ("" if P.path("state").is_file() else " is missing (`board.py init`)"))
     if P.path("state").is_file() and read_json(P.path("state")) is None:
@@ -570,17 +597,11 @@ def selftest():
     import contextlib
     import io
     import tempfile
-    ok, bad = 0, []
-
-    def check(name, cond):
-        nonlocal ok
-        if cond:
-            ok += 1
-        else:
-            bad.append(name)
-
-    saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("FOUNDRY_")}
-    try:
+    cases = fp.Cases("founder")
+    check = cases.expect
+    with fp.env_kept():
+        for k in [k for k in os.environ if k.startswith("FOUNDRY_")]:
+            os.environ.pop(k)
         with tempfile.TemporaryDirectory() as td:
             root = Path(td) / "proj"
             root.mkdir()
@@ -590,20 +611,24 @@ def selftest():
             check("set_toml_value in a section keeps the comment", done and 'name = "GPU 0"  # none' in text)
             text, done = set_toml_value(text, None, "project", 'A "B"')
             check("set_toml_value top level, quoted", done and 'project = "A \\"B\\""   # name' in text)
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                rc = cmd_init(["--project", "Test Proj", "--resource", "the rig"])
+            prof_file = root / ".foundry" / "foundry.toml"
+
+            def said(command, *argv):
+                """(exit code, printed text) of one command."""
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    return command(list(argv)), out.getvalue()
+            rc, _ = said(cmd_init, "--project", "Test Proj", "--resource", "the rig")
             P = fp.load(root)
             check("init wrote a profile that parses", P.file is not None and not P.problems and P.project == "Test Proj")
             check("init named the resource and the crew", P.get("resource.name") == "the rig" and P.crew == "test-proj")
+            check("init wrote the G.M. desk's settings, which parse and measure nothing yet",
+                  not (templates() / "gm.example.toml").is_file() or fp.tomllib.loads((root / ".foundry" / "gm.toml").read_text(encoding="utf-8")).get("size") is None)
             check("init wrote rules and a starter roadmap", (root / ".foundry" / "rules.md").is_file()
                   and P.path("roadmap").read_text(encoding="utf-8").startswith("<!-- STARTER"))
             check("init exit follows board.py's presence", rc == (0 if (HERE / "board.py").is_file() else 1))
-            before = (root / ".foundry" / "foundry.toml").read_text(encoding="utf-8")
-            with contextlib.redirect_stdout(io.StringIO()) as b2:
-                cmd_init(["--project", "Other"])
-            check("init never overwrites", (root / ".foundry" / "foundry.toml").read_text(encoding="utf-8") == before
-                  and "kept" in b2.getvalue())
+            before = prof_file.read_text(encoding="utf-8")
+            _, again = said(cmd_init, "--project", "Other")
+            check("init never overwrites", prof_file.read_text(encoding="utf-8") == before and "kept" in again)
 
             road = ("# R\n\n| ID | Tier | Status | Lane |\n|---|---|---|---|\n"
                     "| APP-01 | P0 | PASS | G1 |\n| APP-02 | P0 | Planned | M2 |\n| APP-03 | P0 | Open | |\n"
@@ -632,37 +657,55 @@ def selftest():
             P.path("roadmap").unlink()
             check("audit without a roadmap reads on", any("missing" in n for n in audit(P)["not_read"]))
 
-            with contextlib.redirect_stdout(io.StringIO()) as b3:
-                rc = cmd_push(["new", "Push One", "--by", "FDR-1"])
+            rc, _ = said(cmd_push, "new", "Push One", "--by", "FDR-1")
             drafts = list(P.path("handoff").glob("*-push-one-draft.md"))
             body = drafts[0].read_text(encoding="utf-8") if drafts else ""
             check("push new writes a draft", rc == 0 and len(drafts) == 1 and "FDR-1" in body)
             check("push draft carries usage, the resource, decisions and failures",
                   "85% of the week" in body and "the rig" in body and "D1: ship without it?" in body and "F001" in body
                   and "D2" not in body)
-            with contextlib.redirect_stdout(io.StringIO()):
-                check("push new refuses to overwrite", cmd_push(["new", "Push One"]) == 2)
+            check("push new refuses to overwrite", said(cmd_push, "new", "Push One")[0] == 2)
 
-            with contextlib.redirect_stdout(io.StringIO()) as b4:
-                rc = cmd_doctor([])
-            d = b4.getvalue()
+            rc, d = said(cmd_doctor)
             check("doctor names missing skills as problems", rc == 1 and "skill foundry-manager is not installed" in d)
             check("doctor sees the starter state of things", "roadmap" in d and "shared resource: the rig" in d)
             for level in SKILLS:
                 sk = root / ".claude" / "skills" / P.skill(level)
                 sk.mkdir(parents=True)
                 (sk / "SKILL.md").write_text("x", encoding="utf-8")
-            with contextlib.redirect_stdout(io.StringIO()) as b5:
-                cmd_doctor([])
-            check("doctor finds project skills", "skill foundry-manager (project)" in b5.getvalue())
-    finally:
-        for k in [k for k in os.environ if k.startswith("FOUNDRY_")]:
-            os.environ.pop(k)
-        os.environ.update(saved)
-    for b in bad:
-        print("FAIL", b)
-    print(f"founder selftest: {ok} ok, {len(bad)} failed")
-    return 1 if bad else 0
+            _, d = said(cmd_doctor)
+            check("doctor finds project skills", "skill foundry-manager (project)" in d)
+            check("doctor names a missing G.M. skill as a note, not a PROBLEM",
+                  "note    optional skill foundry-gm is not installed" in d and "PROBLEM skill foundry-gm" not in d)
+
+            # main_branch, read against git: ok on main, a note on another branch git holds, a PROBLEM on one
+            # it cannot find. The identity for the scratch commit comes from the environment, never git config.
+            genv = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                    "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+            for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "scratch"],
+                         ["branch", "claude/int"]):
+                subprocess.run(["git", *args], cwd=str(root), capture_output=True, env=genv, timeout=60)
+            prof_text = prof_file.read_text(encoding="utf-8")
+
+            def doctor_with(branch):
+                text_, done_ = set_toml_value(prof_text, None, "main_branch", branch)
+                if not done_:
+                    text_ = f'main_branch = "{branch}"\n' + prof_text
+                prof_file.write_text(text_, encoding="utf-8")
+                return said(cmd_doctor)[1]
+
+            d_main, d_int, d_gone = doctor_with("main"), doctor_with("claude/int"), doctor_with("no-such-branch")
+            prof_file.write_text(prof_text, encoding="utf-8")
+            check("doctor says main_branch main is ok, with no note or problem about it",
+                  "ok      main_branch main" in d_main and "main_branch is" not in d_main
+                  and "PROBLEM main_branch" not in d_main)
+            check("doctor notes (not a PROBLEM) a main_branch other than main that git holds, naming the step "
+                  "to set it back in the commit that merges it into main",
+                  "note    main_branch is claude/int, not main: in the commit that merges claude/int into main" in d_int
+                  and "PROBLEM main_branch" not in d_int)
+            check("doctor names a main_branch git cannot find as a PROBLEM",
+                  "PROBLEM main_branch (no-such-branch) names a ref git cannot find" in d_gone)
+    return cases.report(listed=False)
 
 
 def main(argv):
@@ -678,14 +721,9 @@ def main(argv):
         return 0
     if cmd == "selftest":
         return selftest()
-    if cmd == "init":
-        return cmd_init(rest)
-    if cmd == "doctor":
-        return cmd_doctor(rest)
-    if cmd == "audit":
-        return cmd_audit(rest)
-    if cmd == "push":
-        return cmd_push(rest)
+    fn = {"init": cmd_init, "doctor": cmd_doctor, "audit": cmd_audit, "push": cmd_push}.get(cmd)
+    if fn:
+        return fn(rest)
     print(f"unknown command {cmd!r}\n")
     print(__doc__)
     return 2

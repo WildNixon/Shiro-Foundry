@@ -27,6 +27,7 @@ A worktree reads its own `.foundry/foundry.toml` when it has one, else the main 
 - [Titles, flagged titles and models](#titles-flagged-titles-and-models)
 - [Environment overrides](#environment-overrides)
 - [`.foundry/rules.md`](#foundryrulesmd)
+- [`.foundry/gm.toml`](#foundrygmtoml)
 - [Worked examples](#worked-examples)
 
 ## Top-level keys
@@ -44,6 +45,8 @@ A worktree reads its own `.foundry/foundry.toml` when it has one, else the main 
 |---|---|---|---|
 | `python` | `""`: the interpreter running the tool | `office.py` (briefs), `board.py` (printed commands) | The interpreter that briefs and help text name. Set a full path when the bare `python` on the host is not the one you want |
 | `test` | `""` | `office.py` | The project's own test command. Every builder's brief names it |
+| `check_running` | `""` | `office.py`, `board.py` | A marker file, relative to the checkout, that the project's own check writes while it runs and removes at its end. While it is there the roster and the board warn that a check is reading the tree. Empty: nothing to warn of |
+| `end_shift` | `[]` | `office.py` | Read-only command lines that `end-shift` runs. One that exits non-zero, times out or prints `N problems` gets a NOTE |
 
 ## `[paths]`
 
@@ -166,6 +169,7 @@ The shape of the roadmap's ids. The table formats are in [charts.md](charts.md#t
 | `git.push` | `false` | `office.py` | The brief's push rule. `false`: "no push". `true`: "push only your own branch, never the main branch". No tool enforces it |
 | `git.merge` | `"cherry-pick by commit"` | no tool | A rule for the manager |
 | `git.worktrees` | `".claude/worktrees"` | `office.py`, `founder.py` | Named in the brief's branch line. `founder.py init` git-ignores it, and `doctor` makes it a PROBLEM when it is not ignored: an untracked worktree folder makes the main checkout read as dirty to a counted run |
+| `git.build_dirs` | `[]` | `office.py` | Git-ignored build output in a badge's worktree (`["target"]`): `handin` prints its size and says when to remove it. Nothing is deleted |
 | `git.branch_prefix` | `"claude/"` | `office.py` | Named in the brief's branch line |
 | `hooks.protect` | `["docs/flow/road.graph.json", "docs/flow/road.edits.jsonl"]` | `graph_readonly.py` | Files only a tool may write. Left out of the file (the starter profile leaves it out), the hook protects the two road graph files under `paths.flow`, wherever that is. See [hooks.md](hooks.md) |
 | `hooks.protect_reason` | `""` | `graph_readonly.py` | Text that replaces the hook's refusal message |
@@ -257,18 +261,23 @@ A value is read by the default's type: a boolean takes `1`, `true`, `yes` or `on
 
 The profile holds facts a tool reads. The rules file holds what people and agents must know that no tool reads: this project's standing rules and lessons, sorted by situation, so an agent reads only the section it is in. A brief names the sections a job needs.
 
-`founder.py init` writes an outline with these sections; replace each bracketed line or delete it:
+`founder.py init` writes these sections. A line in brackets is a question to answer or delete; the others are starter rules other crews paid for. Keep the headings marked *: the skills point at them by name.
 
 | Section | What belongs there |
 |---|---|
 | Always | Whether the crew may push, and where. What needs your word every time. Where captures, logs and scratch files go |
+| The general manager * | The levels, and that a manager's question goes to the G.M. first, with the exceptions |
 | The host | The interpreter to use and why. What the shell here cannot do. What is not installed and where it runs instead |
 | At a slot start | What the manager checks before any work. Where the weekly usage is read, and what happens at the stop |
 | Using the shared resource | What it is, how many seats, what a job may assume about a seat. What is cleaned between jobs. How it is brought back after a restart. How a stuck job is stopped |
+| Briefs | What is checked before a hire: paths exist, the badge's files cover the job, one source for done-when |
 | Merging | The merge gate. The full check at each slot's end |
 | The charts | Any reader of the project's own that draws a system graph |
 | Before a counted run | The dev run first. What must be green and clean |
 | Before a builder hands in | The checks every change runs: format, lint, tests |
+| Saying a thing is done * | What a claim of "done" must quote, and that the user's sign-off is the user's |
+| Working with nobody watching * | The user's standing words, and what cannot happen on a timer's turn |
+| Refusals and the harness * | What to do after a refusal, and the two things that are not a way round |
 | Shared files | Files every lane reads, so a change there moves other lanes |
 | Reporting | Where run results go |
 | Closing a push | The freeze, the full sweep, where the close note goes |
@@ -276,6 +285,18 @@ The profile holds facts a tool reads. The rules file holds what people and agent
 Keep it short. Each line is a rule the project paid for; say in a few words what taught it. A rule that would hold in every project belongs in the skills, not here.
 
 After the founder's first version, a line is added the way any change to how the crew works is: logged in the journal, planned by the manager, approved by you. Neither the manager nor an employee edits the file.
+
+## `.foundry/gm.toml`
+
+What the general manager's desk measures. Every key is optional, and a project with no general manager can leave the file as `founder.py init` wrote it. The numbers are the user's.
+
+| Key | Default | What it does |
+|---|---|---|
+| `[desk] users_own` | `[]` | Words that mark a question as the user's to answer, beside the built-in ones (money, keys, limits, the goal, hooks, pushing) |
+| `[goal] command` | none | A free command that prints one line for each line of the goal. Without it the pulse says nothing about the goal |
+| `[goal] line`, `met`, `id`, `ignore_shifts`, `timeout_s` | `[MET ] APP-1 text`, `"MET"`, `\b[A-Z]{2,5}-\d+\b`, `[]`, `120` | How that output is read, and how a block names a line of the goal |
+| `[flow] quiet_hours`, `usage_margin`, `failures_planned_max` | `3`, `10`, `0` | When the pulse speaks up: no commit for this long, usage this close to the stop, more planned failures than this |
+| `[size.<area>] globs`, `skip`, `expect`, `max`, `why` | none | An area's line count against what was expected. Past `max` the general manager stops new work there and asks. `hire` prints the room left, and `hire --limit` holds a badge to its share |
 
 ## Worked examples
 

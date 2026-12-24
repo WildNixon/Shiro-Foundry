@@ -330,6 +330,9 @@ Everything here is in `paths.office` of the main checkout. Every worktree reache
 | [`handins-seen.json`](#handins-seenjson) | Which hand-ins the manager's round has shown | `office.py round --by` |
 | [`manager-timers.json`](#manager-timersjson) | The list of timers the manager keeps in its session | `office.py timers init`; dated one-shot timers by hand |
 | `briefs/` | Hand-off briefs (`handoff-<slot>-<YYYYMMDD>.md`) and long briefs the manager sends by path | `office.py handoff`; the manager |
+| `gm/inbox.jsonl` | The managers' questions to the general manager: one line for each ask, ruling, escalation and close | `gm.py inbox` |
+| `gm/actions.jsonl`, `gm/pulse.jsonl` | The corrective actions; one line for each pulse, which the map draws | `gm.py act`, `gm.py pulse` |
+| `shift-watch.jsonl` | One line for each run of the shift watch | the `foundry-shift` skill |
 | `adr-next.json` | The counter `hire --adr` reserves decision-record numbers from: `{"last": 12, "at": ...}` | `office.py hire --adr` |
 | [`pending-state.jsonl`](#pending-statejsonl) | State edits held during a freeze, one a line | `board.py` |
 | [`rq.*`](#the-queues-files) | The resource queue | `rq.py` |

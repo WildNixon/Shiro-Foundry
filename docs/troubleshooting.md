@@ -561,7 +561,7 @@ Blocked: docs/flow/road.graph.json and docs/flow/road.edits.jsonl are written on
 `graph_readonly.py` stopped a direct write of the road graph: a write that names one of its two files, or a shell command that removes, moves or replaces them through their folder (`rm -rf docs/flow`, a copy into it, `git checkout .`, `git restore .`, `git clean`, `git stash push` with a pathspec that covers it). A command handed to a shell by name (`bash -c "..."`) is read too. It refuses everyone, the manager too. The manager and the founder change the graph with `flow.py graph ...`; anyone else asks the manager. If the command only read the file and was refused anyway, stop and tell the manager: the manager decides whether it was a false positive.
 
 ```
-Blocked: `python -` reads the script from stdin, which can hang the call in this shell. Write the script to a file (a scratch folder is fine) and run it by path: `<python> <file>`.
+Blocked: `python -` reads the script from stdin, which can hang the call in this shell. Write the script to a file (a scratch folder is fine) and run it by path: `<python> <file>`. If it was a stray probe, delete it and run the rest of the command. (The same holds for a python with no script: `python <<EOF`, `python < file`, `... | python`.)
 ```
 
 `no_python_stdin.py` stopped a python fed on stdin. Write the script to a file and run the file. If a note or a report was refused, it quoted a blocked command literally: describe the command in words.

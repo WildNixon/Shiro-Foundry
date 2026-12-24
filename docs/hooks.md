@@ -129,17 +129,17 @@ What gets past the hook is caught afterwards: `flow.py graph verify` fails when 
 
 ## `no_python_stdin.py`
 
-Refuses a shell command that feeds python its script on stdin: `python -`, `python3 - <<EOF`, `... | py -`. In some harness shells such a python never sees the end of its input, and the call hangs until it times out.
+Refuses a shell command that feeds python its script on stdin: `python -`, `python3 - <<EOF`, `... | py -`; a python with no script, `-c` or `-m` (`python <<EOF`, `python < file`, `... | python`, `python` alone); and the same when the interpreter is a quoted full path or a shell variable (`"$PY" -`). It looks at every command of a text of several lines. In some harness shells such a python never sees the end of its input, and the call hangs until it times out. It was also the slip one crew logged most: about fifteen journal entries for the same stray probe, after the rule had been written down.
 
 The refusal tells the agent what to do instead:
 
 ```
-Blocked: `python -` reads the script from stdin, which can hang the call in this shell. Write the script to a file (a scratch folder is fine) and run it by path: `<python> <file>`.
+Blocked: `python -` reads the script from stdin, which can hang the call in this shell. Write the script to a file (a scratch folder is fine) and run it by path: `<python> <file>`. If it was a stray probe, delete it and run the rest of the command. (The same holds for a python with no script: `python <<EOF`, `python < file`, `... | python`.)
 ```
 
 Heredoc data is not a command: a `python -` line inside the body of `cat > f <<EOF` passes.
 
-**What it cannot see.** It reads the command line of a `Bash` or `PowerShell` call. A python started some other way (from inside a script, by another tool) is not checked.
+**What it cannot see.** It reads the command line of a `Bash` or `PowerShell` call. A python started some other way (from inside a script, inside `sh -c '...'`, through `xargs`, by another tool) is not checked. A variable counts as an interpreter when its name says python (`$PY`, `$PYTHON`, `$py_exe`) or the same command sets it to one; any other name is not known. `python -c` code that reads stdin itself is not looked into.
 
 One side effect to know: a hook reads the whole command line. A note or a failure report that quotes a blocked command literally is refused too. Describe a blocked command in words ("the interpreter reading a script from standard input").
 

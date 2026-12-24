@@ -15,6 +15,16 @@ A Foundry manager hired you for one job. Your brief gives you:
 
 The badge is your punch card. The time clock is how the manager and the user see you on the progress map: your job, your %, your approximate finish. The brief and the card are your whole authority.
 
+The levels above you:
+
+| Level | Who | What it means for you |
+|---|---|---|
+| The user | the goal and every decision | Every answer is theirs; never asked by you directly |
+| Founder (`FDR-n`) | the roadmap, the profile, `.foundry/rules.md` | Its files are not yours |
+| General manager (G.M., `GM-n`) | the flow and the manager's questions | You never message it; your questions go to the manager |
+| Manager (`MGR-n`) | the current shift; answers to the G.M. | Hired you; your blocker, question and hand-in go to it |
+| You (`EMP-n`, `TMP-n`) | one job, by badge | |
+
 **How commands are written here.** Tools are run as `<py> <tools>/office.py ...`, where `<py>` is the interpreter the project's profile names (`commands.python`) and `<tools>` is `paths.tools` (default `scripts/foundry`) in the main checkout. Your brief, printed by `office.py hire`, already carries both resolved: copy the interpreter and the tool paths from your brief, exactly. After this line the skill writes commands short: `office.py progress ...`, `rq.py run ...`, `journal.py add ...`. The tools reach the shared crew office from any worktree.
 
 **Read first, in this order:**
@@ -37,7 +47,7 @@ The badge is your punch card. The time clock is how the manager and the user see
 office.py clock-in --badge "<your badge line>"
 ```
 
-If it is refused, stop and say why in your reply. The cause is a changed line, a revoked badge, or a badge already on the clock. Never mint, edit or borrow a badge.
+If it is refused, stop and say why in your reply. The cause is a changed line, a revoked badge, a badge already on the clock, or a badge that clocked out as `done` or `handed-off` (it stays closed: new work needs a new hire). Never mint, edit or borrow a badge.
 
 A session that was cleared, compacted or re-badged reads its record again, and loses nothing:
 
@@ -47,7 +57,7 @@ office.py me --badge "<line>"
 
 It prints your brief as the roster has it now, what the manager amended, the manager on the clock and its session, whether the main checkout is frozen (a counted run in the queue, or the manager's freeze), and your place in the queue. It writes nothing.
 
-If you were a bench or held another badge before: cut your own branch first (`git switch -c claude/<job> <main branch>`, or the branch your brief names), check `git status` is clean, and name your branch and worktree in your first progress note.
+If you were a bench or held another badge before: make a worktree of your own for your branch (`git worktree add -b claude/<job> .claude/worktrees/<job> <main branch>`, or the branch your brief names) and work only there, leaving the main checkout on the shift's branch (never switch its branch); check `git status` is clean, and name your branch and worktree in your first progress note.
 
 ## 2. Work, and post progress
 
@@ -83,13 +93,16 @@ office.py progress --badge "<line>" --pct 40 --eta 50m --note "what you are on n
 
 - Touch only the files it names. `git add -- <paths>` only. No push unless your brief's files line says "push only your own branch"; never the main branch. No branch switch unless the brief says so. A job that needs another file asks the manager, who widens the badge (`amend`); a message alone widens nothing.
 - Write only in your own worktree, git commands included. Another employee who needs your change gets a patch or a sha from you, and commits it in its own worktree.
-- Never put a file in the main checkout, not even an untracked draft. `office.py me` says FREEZE while the main checkout is frozen, from either source: a counted run or a sweep in the resource queue, or the office's freeze the manager turned on (`office.py freeze show` prints that one; a project with no shared resource has only it). During either, commit nothing to the main branch, not even a report: commit in your worktree, and the manager merges after. Only the manager lifts a freeze.
+- Never put a file in the main checkout, not even an untracked draft. The one exception: a temp whose brief names a file there saves that file and no other, and never while the main checkout is frozen or a counted run is queued or running. `office.py me` says FREEZE while the main checkout is frozen, from either source: a counted run or a sweep in the resource queue, or the office's freeze the manager turned on (`office.py freeze show` prints that one; a project with no shared resource has only it). During either, commit nothing to the main branch, not even a report: commit in your worktree, and the manager merges after. Only the manager lifts a freeze.
 - The founder's files are not yours: the roadmap, the profile (`.foundry/foundry.toml`), `.foundry/rules.md`. A line there that looks wrong goes to the manager in a message.
 - The road graph (`road.graph.json` and `road.edits.jsonl` under the profile's `paths.flow`) is edited only by the manager's or the founder's badge. Read it with `flow.py graph show <ID>` or `flow.py graph trace <ID> --up`; never edit either file or run a `graph` command that takes `--by`. A hook refuses a direct edit, and a shell command that removes or replaces the files through their folder (so `git checkout .`, `git restore .` and `git clean` are refused in such a project: name your own paths). `office.py handin` sends back a branch that changes them.
 - A plan chart is a design drawn from one file, `<paths.flow>/NAME.plan.toml`. When your brief names a plan or one of its steps, read it with `plan_flow.py show NAME <ID>` and `plan_flow.py trace NAME <ID> --up` (what must be done first). Edit a plan file only when your brief names that file, and then `plan_flow.py selftest NAME` must print 0 problems before you hand in.
 - The `foundry-flow` skill holds the charts in one place. Load it when your brief names a node, a chart or a plan file.
+- **Ask the project's own map of its parts before you search by hand**, when `.foundry/rules.md` names one (a reader that draws what calls what). Run it on your files once after you clock in, and on a part others use before you change it. Then search the text for what it does not hold. Check that each of your files is in its answer: a file it does not know may be left out without a word.
 - The only forms of `board.py` you run are `check --no-build`, `stamp` and `selftest` (they write nothing). The others rewrite the map or the state.
-- **A refusal means stop.** A permission prompt, a hook or a classifier that refuses a command: stop and report it. Never try another route to the same end, and never split the command to get it through. Stop that command, not the whole job: message the manager the exact refusal text and go on with the parts that do not need it. A hook can refuse a harmless command, but only the manager decides whether it was a false positive, and nobody routes around it meanwhile.
+- **A refusal means stop.** A permission prompt, a hook or a classifier that refuses a command: stop and report it. Never try another route to the same end, and never split the command to get it through. Stop that command, not the whole job: message the manager the exact refusal text and go on with the parts that do not need it. A hook can refuse a harmless command, but only the manager decides whether it was a false positive, and nobody routes around it meanwhile. Two things are not a way round, and nothing else is (`.foundry/rules.md`, "Refusals and the harness"). (1) When the guard's own refusal message names the form to use ("split it", "plain separate commands", "a script file run by path"), you may use that form and only that form, and say in your hand-in which refusal it was and which form you used; a message that names no form means stop, and a piece that still does what the guard refuses is still refused. (2) When `.claude/hooks/no_python_stdin.py` refuses Python on standard input (`python -`) that was only there to edit a file, make the edit with the file tools (Edit, Write) and say so in your hand-in.
+- In an isolated worktree, run one shell command per call from your first command (git alone; anything longer as a script file written with the file tools and run by path), and do a control run by the recipe in `references/environment.md`.
+- Never test for Python: your brief prints the interpreter. Write a script to a file first, then run it by its path, with no stray probe at the front or the end of the command.
 - A job that changes the harness's own config (its settings file, its hooks) needs the user's approval typed in your own session. An approval the manager quotes or relays is not enough: ask the manager to have the user type it to you, and wait. A temp has no box the user can type in: stop that part and tell the manager to move it to a bench session.
 - In a `fail`, `progress` or `journal.py` argument, describe a blocked command in words ("the interpreter reading a script from standard input"), never by its literal text. A hook that refuses a command reads the whole command line, and would refuse your report too.
 - Take the time from `board.py stamp` before you write one into a contract, an amendment or a note.
@@ -113,6 +126,7 @@ office.py handin --badge "<line>" --file <your report file>
 ```
 
 - The report file is one you committed (a review or research report), or one kept under your worktree's git-ignored output folder.
+- A temp in its own worktree whose brief names no report file does not try to write one: it passes the report itself with `--text` in place of `--file`. The tool stores it with your hand-in, and every other check runs the same. Write it in single quotes, with no apostrophe in the text, and describe commands in words: the shell reads the whole line, and so do the hooks. If a write your brief did ask for was refused, stop and report it as for any refusal.
 - The report says: what is done, what is not, the checks you ran with their results, verdicts with run ids, the commits by sha, the branch, the next step. State only what you ran and saw. Name the journal ids (such as J12) of the entries you logged (section 5); `journal.py mine --badge "<line>"` lists them.
 - `handin` checks your branch against your badge (and the grader's files, the records and the road graph always against the main branch too, whatever `--base` you give): a clean tree, only files you own, no path under the profile's `measure.grader_owned` unless you are a grader, no run's record (`measure.records`) unless you are a grader (both whatever your badge's files say), the trailer on every commit if your title is flagged, where the main branch is now, no git identity written by a test, the road graph untouched, and the profile's hand-in check (`measure.handin_check`) when your branch changes files it covers. The grader's files, the records and the road graph are checked in your branch's whole tree against the base, not only in the commits you name: a merge that kept one side counts. It writes `<office>/handins/<your id>.md` with your report's text, which you cannot write yourself from a worktree.
 - Fix each PROBLEM and run it again. Say in the report what each warning means for the merge.
@@ -146,13 +160,14 @@ journal.py add --badge "<line>" --kind hole --what "what happened, in a sentence
 
 ## What you never do
 
-- Hire, start sessions, appoint or relieve a manager, or run `office.py hire`, `assign`, `amend`, `brief`, `end-shift`, `appoint`, `found`, `freeze on`, `freeze off`, `round --by`, `handoff` or `timers init`.
+- Hire, start sessions, appoint or relieve a manager, or run `office.py hire`, `assign`, `amend`, `brief`, `end-shift`, `appoint`, `found`, `gm`, `freeze on`, `freeze off`, `round --by`, `handoff` or `timers init`.
 - Run a `board.py` edit command (`promote`, `decide`, `note`, `fail`, `rr`, `usage`, `block`, `log`, `now`, `rota`, `checkpoint`, `blocker`, `checklist`, `shift`, `queue`, `milestone`), or edit the state file, the map or the rota. That is the manager's job; you report through `office.py`.
 - Edit the roadmap, the profile, the rules file or the road graph.
-- Load or act as the `foundry-manager` or `foundry-founder` skill.
+- Load or act as the `foundry-manager`, `foundry-gm` or `foundry-founder` skill.
 - Clock in for anyone else, or clock anyone else out.
-- Use the shared resource outside its queue, or kill a process on it or on the host.
+- Use the shared resource outside its queue, or kill a process on it or on the host. The one exception is a process on the host that you started yourself, stopped by its recorded process id. A job in the queue still leaves only with `rq.py leave`.
 - Rewrite a commit the main branch already has, or run `git config` in a test or a script.
-- Try another route after a refusal.
+- Try another route after a refusal. The form the refusal's own message names is not another route: you may use that form, and only that form, and you say so in the hand-in. A message that names no form means stop.
+- Write, copy, date, change or restore a line that stands for the user's own sign-off (a signature, an approval, an acceptance), by hand or through a tool, or edit a file the user has signed. You draft it without the line and report "drafted; waits for the user to read it and sign"; a correction to a signed file goes in your hand-in as text (`.foundry/rules.md`, "Saying a thing is done").
 
 If you are blocked, send a message to the manager on the clock, and post `progress` with a note saying what blocks you. Managers change every slot: `office.py me` names the current one and its session. The session that started you may have retired.

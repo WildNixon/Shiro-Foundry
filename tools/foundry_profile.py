@@ -26,6 +26,7 @@ FOUNDRY_PROFILE (the toml file), and FOUNDRY_<SECTION>_<KEY> for any scalar key,
 Standard library only; Python 3.11 or newer (tomllib).
 """
 
+import contextlib
 import copy
 import json
 import os
@@ -34,7 +35,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 
 DEFAULTS = {
     "project": "",                 # the project's name as people say it; empty: the main checkout's folder name
@@ -44,6 +45,8 @@ DEFAULTS = {
     "commands": {
         "python": "",              # the interpreter briefs and help text name; empty: the one running the tool
         "test": "",                # the project's own test command; every builder's brief names it
+        "check_running": "",       # a marker file the project's check keeps while it runs; "" = none, nothing warns
+        "end_shift": [],           # read-only command lines end-shift runs; one with a problem prints a NOTE
     },
     "paths": {                     # relative to the checkout unless absolute
         "tools": "scripts/foundry",
@@ -101,6 +104,9 @@ DEFAULTS = {
         "counted": "",             # the command of a counted run, with <lane>
         "dev": "",                 # the command of a dev (uncounted) run
         "sweep": "",               # the command that runs every lane, if the project has one
+        # only a grader's commits may change these. An entry is a path, which walls it and everything under it, or a
+        # glob such as `gym/collect_*.py`, whose `*` stays within one folder (in a badge's `--files` a `*` crosses
+        # folders; here it does not).
         "grader_owned": ["gym/prereg", "gym/lanes", "gym/run.py", "gym/gym_kit.py"],
         "records": ["gym/series", "gym/charts", "gym/grades"],
         "selftest": "",            # the gym's own selftest command
@@ -132,6 +138,7 @@ DEFAULTS = {
         "push": False,             # the crew never pushes unless the founder's profile says so
         "merge": "cherry-pick by commit",
         "worktrees": ".claude/worktrees",
+        "build_dirs": [],          # git-ignored build output in a worktree whose size handin prints, e.g. ["target"]
         "branch_prefix": "claude/",
     },
     "titles": {},                  # extra hire cards: name -> {like, role, kinds, does, may_write, hands_in, independent}
@@ -230,6 +237,23 @@ def _coerce(text, like):
     return text
 
 
+# The keys whose blank (empty or whitespace-only) FOUNDRY_<SECTION>_<KEY> override counts as unset, so the file's
+# value or the default stands. "*" is every key of the section.
+#   paths.*: a blank path would resolve to the checkout itself (the office or the state file at the main checkout's root).
+#   measure.grader_owned, records, grader_no_read: a blank list would make hand-in check no grader's file and no record.
+#   For these list keys a value with no non-empty item (", ,", " , ") is blank too.
+# Every other key keeps a blank value on purpose (git.worktrees "", resource.name "" = none).
+BLANK_IS_UNSET = {
+    "paths": "*",
+    "measure": ("grader_owned", "records", "grader_no_read"),
+}
+
+
+def _blank_is_unset(sec, k):
+    keys = BLANK_IS_UNSET.get(sec, ())
+    return keys == "*" or k in keys
+
+
 def _env_overrides(data):
     for sec, val in list(data.items()):
         if isinstance(val, dict):
@@ -237,6 +261,11 @@ def _env_overrides(data):
                 if isinstance(like, dict):
                     continue
                 e = os.environ.get(f"FOUNDRY_{sec}_{k}".upper())
+                if e is not None and _blank_is_unset(sec, k) and (
+                        not e.strip() or (isinstance(like, list) and not _coerce(e, like))):
+                    e = None  # blank, or a list of only blank items (", ,"): unset
+                if e is not None and sec == "paths":
+                    e = e.strip()  # a set paths override loses its padding
                 if e is not None:
                     val[k] = _coerce(e, like)
         else:
@@ -366,31 +395,96 @@ def load(start=None, strict=True):
     return p
 
 
+# ---------------------------------------------------------------- shared by the tools and their selftests
+
+def arguments(parser, *names):
+    """Add the plain arguments of a command, in order, to its argparse parser: "--x!" must be given, "--x?" is a
+    switch, any other name takes a text. An argument with a type, a default or a destination is added by itself."""
+    for name in names:
+        more = {"required": True} if name.endswith("!") else {"action": "store_true"} if name.endswith("?") else {}
+        parser.add_argument(name.rstrip("!?"), **more)
+
+
+class Cases:
+    """The cases of one tool's selftest: expect() keeps each as passed or failed, with the detail of a failed one;
+    report() prints them (with `listed`, the passed ones too) and the count, and gives the exit code."""
+
+    def __init__(self, tool):
+        self.tool, self.ok, self.bad, self.skipped = tool, [], [], []
+
+    def expect(self, what, cond, detail=None):
+        (self.ok if cond else self.bad).append(what + ("" if cond or detail is None else f": {detail}"))
+
+    def report(self, listed=True, more=()):
+        pad = "  " if listed else ""
+        lines = [f"  ok   {w}" for w in self.ok] if listed else []
+        lines += [f"{pad}skip {w}" for w in self.skipped] + [f"{pad}FAIL {w}" for w in self.bad] + list(more)
+        count = f"{len(self.ok)} ok, {len(self.bad)} failed"
+        count += f", {len(self.skipped)} skipped" if self.skipped else ""
+        print("\n".join([*lines, f"{self.tool} selftest: {count}"]))
+        return 1 if self.bad else 0
+
+
+@contextlib.contextmanager
+def env_kept():
+    """For a selftest: whatever the block sets, changes or removes in the environment is put back at its end."""
+    was = dict(os.environ)
+    try:
+        yield
+    finally:
+        for k in [k for k in os.environ if k not in was]:
+            os.environ.pop(k)
+        os.environ.update(was)
+
+
+def remove_tree(path):
+    """Remove a folder and all in it. A file that is read-only (git's objects on Windows) is made writable and tried
+    once more; what still cannot go is left, never an error."""
+    import shutil
+
+    def retry(func, p, _exc):
+        try:
+            os.chmod(p, 0o700)
+            func(p)
+        except OSError:
+            pass
+
+    try:  # onexc came with 3.12, where onerror is deprecated
+        shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": retry})
+    except OSError:
+        pass
+
+
 def selftest():
     import tempfile
-    ok, bad = 0, []
-
-    def check(name, cond):
-        nonlocal ok
-        if cond:
-            ok += 1
-        else:
-            bad.append(name)
-
-    saved = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("FOUNDRY_")}
-    try:
+    cases = Cases("foundry_profile")
+    check = cases.expect
+    with env_kept():
+        for k in [k for k in os.environ if k.startswith("FOUNDRY_")]:
+            os.environ.pop(k)
         with tempfile.TemporaryDirectory() as td:
             root = Path(td) / "my proj"
             (root / ".foundry").mkdir(parents=True)
             (root / "scripts" / "foundry").mkdir(parents=True)
+            toml = root / ".foundry" / "foundry.toml"
+
+            def loaded(strict=True, **env):
+                """The profile read with these FOUNDRY_ variables set for this one read."""
+                with env_kept():
+                    os.environ.update({f"FOUNDRY_{k}": v for k, v in env.items()})
+                    return load(root, strict=strict)
+
+            def lenient(text):
+                """The profile read from this text, its problems listed and not raised."""
+                toml.write_text(text, encoding="utf-8")
+                return loaded(strict=False)
             p = load(root)
             check("defaults without a file", p.file is None and p.badge_prefix == "FB1")
             check("project from the folder", p.project == "my proj" and p.crew == "my-proj")
             check("office under main", p.path("office") == p.main / "out" / "foundry")
-            (root / ".foundry" / "foundry.toml").write_text(
-                'project = "Kestrel"\nbadge_prefix = "kb1"\n[paths]\noffice = "out/crew"\n'
-                '[resource]\nname = "dev VM"\nseats = ["a", "b"]\n[crews.other]\nlessons = "x.jsonl"\n',
-                encoding="utf-8")
+            toml.write_text('project = "Kestrel"\nbadge_prefix = "kb1"\n[paths]\noffice = "out/crew"\n'
+                            '[resource]\nname = "dev VM"\nseats = ["a", "b"]\n[crews.other]\nlessons = "x.jsonl"\n',
+                            encoding="utf-8")
             p = load(root / "scripts" / "foundry")
             check("found from a subfolder", p.root == root.resolve())
             check("file values", p.project == "Kestrel" and p.badge_prefix == "KB1" and p.rel("office") == "out/crew")
@@ -400,16 +494,40 @@ def selftest():
             check("slots in order", [s["id"] for s in p.slots()] == ["day", "swing", "night"])
             check("tool line quotes a spaced path", p.tool("office.py").endswith('office.py"'))
             check("missing key", p.get("nope.nothing", 7) == 7)
-            os.environ["FOUNDRY_PATHS_OFFICE"] = str(Path(td) / "office")
-            os.environ["FOUNDRY_LIMITS_USAGE_STOP"] = "95"
-            os.environ["FOUNDRY_RESOURCE_SEATS"] = "a, b"
-            p = load(root)
+            p = loaded(PATHS_OFFICE=str(Path(td) / "office"), LIMITS_USAGE_STOP="95", RESOURCE_SEATS="a, b")
             check("env path", p.path("office") == Path(td) / "office")
             check("env int and list", p.get("limits.usage_stop") == 95 and p.get("resource.seats") == ["a", "b"])
-            for k in ("FOUNDRY_PATHS_OFFICE", "FOUNDRY_LIMITS_USAGE_STOP", "FOUNDRY_RESOURCE_SEATS"):
-                os.environ.pop(k)
-            (root / ".foundry" / "foundry.toml").write_text("project = [broken", encoding="utf-8")
-            p = load(root, strict=False)
+            for blank in ("", "   "):  # a blank paths override counts as unset: never the main checkout itself
+                p = loaded(PATHS_OFFICE=blank, PATHS_STATE=blank)
+                check(f"blank paths override {blank!r} keeps the file's office",
+                      p.rel("office") == "out/crew" and p.path("office") == p.main / "out" / "crew")
+                check(f"blank paths override {blank!r} keeps the default state",
+                      p.rel("state") == "docs/progress/state.json")
+            check("a set paths override still applies, trimmed",
+                  loaded(PATHS_OFFICE="  out/elsewhere  ").rel("office") == "out/elsewhere")
+            p = loaded(GIT_WORKTREES="", RESOURCE_NAME="")
+            check("blank git.worktrees still gives blank", p.get("git.worktrees") == "")
+            check("blank resource.name still gives blank (no resource)",
+                  p.get("resource.name") == "" and not p.has_resource())
+            toml.write_text('[measure]\ngrader_owned = ["g/lanes", "g/run.py"]\nrecords = ["g/series"]\n'
+                            'grader_no_read = ["src"]\n', encoding="utf-8")
+            listed = {"grader_owned": ["g/lanes", "g/run.py"], "records": ["g/series"], "grader_no_read": ["src"]}
+            mkeys = {k: f"MEASURE_{k.upper()}" for k in listed}
+            for blank in ("", "   ", ", ,", " , "):  # a blank measure list would make hand-in check nothing: unset
+                for k, var in mkeys.items():
+                    check(f"blank FOUNDRY_{var}={blank!r} keeps the file's list",
+                          loaded(**{var: blank}).get(f"measure.{k}") == listed[k])
+            for k, var in mkeys.items():
+                check(f"a set FOUNDRY_{var} still overrides",
+                      loaded(**{var: " x/one , x/two "}).get(f"measure.{k}") == ["x/one", "x/two"])
+            toml.write_text('project = "Kestrel"\n', encoding="utf-8")
+            check("a blank measure list leaves the default where the file names none",
+                  loaded(MEASURE_GRADER_OWNED=" ").get("measure.grader_owned") == DEFAULTS["measure"]["grader_owned"])
+            p = loaded(MEASURE_SELFTEST="run me", MEASURE_HANDIN_CHECK="", MEASURE_HANDIN_CHECK_PATHS=", ,")
+            check("other measure keys are unchanged (a blank handin_check stays blank, ', ,' handin_check_paths is [])",
+                  p.get("measure.selftest") == "run me" and p.get("measure.handin_check") == ""
+                  and p.get("measure.handin_check_paths") == [])
+            p = lenient("project = [broken")
             check("a broken file is reported, defaults stand", p.problems and p.badge_prefix == "FB1")
             import contextlib, io
             code = None
@@ -420,29 +538,18 @@ def selftest():
                     code = e.code
             check("a broken file stops a tool: exit 2, the reason on stderr",
                   code == 2 and "cannot be read" in err.getvalue())
-            (root / ".foundry" / "foundry.toml").write_bytes('project = "x"\n'.encode("utf-16"))
-            p = load(root, strict=False)
+            toml.write_bytes('project = "x"\n'.encode("utf-16"))
+            p = loaded(strict=False)
             check("a file that is not UTF-8 is a problem, not a traceback", any("not UTF-8" in x for x in p.problems))
-            (root / ".foundry" / "foundry.toml").write_text('paths = "x"\n[resource]\nseats = "a"\n[limits]\nusage_stop = "80"\n',
-                                                            encoding="utf-8")
-            p = load(root, strict=False)
+            p = lenient('paths = "x"\n[resource]\nseats = "a"\n[limits]\nusage_stop = "80"\n')
             check("wrong kinds are named, the defaults stand",
                   len(p.problems) == 3 and p.rel("office") == "out/foundry" and p.get("limits.usage_stop") == 80)
-            (root / ".foundry" / "foundry.toml").write_text('project = "ok"\n[titles.x]\nlike = "fixer"\n[models]\nbuilder = "m"\n',
-                                                            encoding="utf-8")
-            p = load(root, strict=False)
+            p = lenient('project = "ok"\n[titles.x]\nlike = "fixer"\n[models]\nbuilder = "m"\n')
             check("free tables (titles, models) take any keys", not p.problems and p.get("titles.x.like") == "fixer")
-            os.environ["FOUNDRY_PROFILE"] = str(root / "nope.toml")
-            p = load(root, strict=False)
+            p = loaded(strict=False, PROFILE=str(root / "nope.toml"))
             check("FOUNDRY_PROFILE naming no file is a problem", any("names no file" in x for x in p.problems))
-            os.environ.pop("FOUNDRY_PROFILE")
             check("defaults were not mutated", DEFAULTS["paths"]["office"] == "out/foundry" and DEFAULTS["badge_prefix"] == "FB1")
-    finally:
-        os.environ.update(saved)
-    for b in bad:
-        print("FAIL", b)
-    print(f"foundry_profile selftest: {ok} ok, {len(bad)} failed")
-    return 1 if bad else 0
+    return cases.report(listed=False)
 
 
 def main(argv):

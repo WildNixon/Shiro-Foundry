@@ -190,9 +190,10 @@ def configure(protect=None, prefix=None, reason=None, flow_tool="flow.py"):
     verb = "is" if len(clean) == 1 else "are"
     REASON = reason or (
         f"Blocked: {listed} {verb} written only by `{flow_tool} graph ...` (link, unlink, confirm, node, undo), "
-        f"which takes the manager's badge line (--by \"{prefix or DEFAULT_PREFIX} ID:MGR-...\") and logs the edit. "
-        "The manager uses that; anyone else may read the graph (flow.py graph show, graph trace, the built page) "
-        "and asks the manager for a change.")
+        f"which takes the manager's badge line (--by \"{prefix or DEFAULT_PREFIX} ID:MGR-...\") or the G.M.'s, "
+        f"while on the clock (--by \"{prefix or DEFAULT_PREFIX} ID:GM-...\"), and logs the edit. "
+        "The manager and the G.M. use that; anyone else may read the graph (flow.py graph show, graph trace, "
+        "the built page) and asks the manager for a change.")
 
 
 def read_toml(path) -> dict:

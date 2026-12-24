@@ -29,9 +29,11 @@ A project may add a third chart of its own: a reader that draws the system as bu
 | Road graph | Owns its shape: seeds it once, decides its nodes and gates. Edits through `flow.py graph ... --by` | Keeps it true during a shift (a decision answered, a block reordered, a seeded link checked). Edits through `flow.py graph ... --by` | Reads only: `graph show`, `graph trace`, `graph verify`, `flow.py brief`, the page. Never a command that takes `--by`; never the two files |
 | Plan chart | Makes and edits plans for the roadmap and a push (`plan_flow.py new`, `build`); in the main checkout with its own badge (`--by "<founder's line>"`), or in its own worktree with none | Makes it (`plan_flow.py new`), edits the plan file, reads it | Reads. Makes or edits a plan file only when the brief names that one file, and only in its own worktree |
 
+- The G.M. on the clock edits both charts with its own badge, as the manager does: `flow.py graph ... --by`, and `plan_flow.py new` and `build` in the main checkout, take the signed line of the roster's current G.M. while it is clocked in, and refuse an earlier G.M.'s badge or one that is off the clock.
+
 - A hook refuses a direct write to the road graph's two files from anyone, founder and manager included: a write that names a file, and a shell command that removes, moves or replaces them through their folder (`rm -rf` of it, a copy into it, `git checkout .`, `git restore .`, `git clean`, `git stash push` with a pathspec that covers it). `office.py handin` sends back a branch that changes them. A hand edit shows as TAMPERED in `flow.py selftest` and on the page. The hook protects the two files under the profile's `paths.flow`, wherever that is, unless the profile's `hooks.protect` lists other files.
 - A plan file has no hook: `office.py handin` flags one changed outside the badge's files. So a brief names the one plan file (`<paths.flow>/NAME.plan.toml`), never the whole flow folder.
-- Any `plan_flow.py` write that would land in the main checkout (`new` there, a `build` there, or an `--out` that points into it) takes the badge of the roster's manager or of the founder (`--by "<badge line>"`, the same two badges `flow.py graph` takes) and refuses anyone else (exit 2), so a crew member's plan or page cannot land there.
+- Any `plan_flow.py` write that would land in the main checkout (`new` there, a `build` there, or an `--out` that points into it) takes the badge of the roster's manager, of the founder, or of the current G.M. on the clock (`--by "<badge line>"`, the same three badges `flow.py graph` takes) and refuses anyone else (exit 2), so a crew member's plan or page cannot land there.
 - An employee who sees a wrong link, a missing step or a stale chart messages the manager; it does not fix the chart. A manager who thinks the graph's shape is wrong (a milestone missing from the roadmap, a gate that should not exist) writes a proposal for the founder; the roadmap is not the manager's to edit.
 
 ## The freeze comes first
@@ -83,7 +85,8 @@ Outside a freeze, edit `<paths.flow>/NAME.plan.toml`, then `plan_flow.py selftes
 
 | When | Run |
 |---|---|
-| Slot start, and every hand-off | `flow.py build` and `plan_flow.py build --by "<badge line>"` (every plan). Read `flow.py build`'s findings: what is ready to start, which decisions gate the most work, where work has waited longest, usage against the stop |
+| Slot start, and every hand-off | `flow.py selftest` and `plan_flow.py selftest`: 0 problems, or each is fixed, filed or proposed; the hand-off log entry says which |
+| A milestone, a decision, the roadmap or a plan changed, or before work is re-ordered | `flow.py build` and `plan_flow.py build --by "<badge line>"` (every plan). Read `flow.py build`'s findings: what is ready to start, which decisions gate the most work, where work has waited longest, usage against the stop |
 | While the crew waits on the shared resource | The same builds. The edits they call for too, unless the resource is busy with a counted run or a freeze is on: then the edits wait |
 | Planning or reordering a push | `flow.py graph trace M6 --up` |
 | Writing a brief for a milestone | `flow.py graph show M3`; name the node in the brief |
@@ -93,6 +96,8 @@ Outside a freeze, edit `<paths.flow>/NAME.plan.toml`, then `plan_flow.py selftes
 | Asking the user to decide | `plan_flow.py list`, then show them the plan's page: its questions view is what is theirs |
 
 On the road graph's page, a click on a node shows its links, and a double-click opens a milestone: what it waits on, the requirements it closes, its gym pipeline.
+
+The road graph holds what the roadmap's milestone table holds. Work that is not a milestone there is not on it, and "ready to start" says nothing about that work: read `gm.py pulse` and `board.py queue list`.
 
 ## Crew: read and use
 
@@ -105,7 +110,7 @@ Everything here writes nothing to the tree and needs no badge.
 | One step of a plan your brief names: what goes in, what comes out, what must be done first | `plan_flow.py show NAME <ID>`, `plan_flow.py trace NAME <ID> --up` |
 | Every link of a plan, then its problems | `plan_flow.py edges NAME` |
 | Which plans exist | `plan_flow.py list` |
-| A page to look at | Run from your own worktree, `plan_flow.py build NAME` writes under its output folder (`--out <dir>` for anywhere else). `plan_flow.py` works on the checkout your shell stands in, and refuses to write in the main checkout without the manager's or the founder's badge, an `--out` that points there included |
+| A page to look at | Run from your own worktree, `plan_flow.py build NAME` writes under its output folder (`--out <dir>` for anywhere else). `plan_flow.py` works on the checkout your shell stands in, and refuses to write in the main checkout without the manager's, the founder's or the current G.M.'s badge, an `--out` that points there included |
 
 How to use what you read:
 

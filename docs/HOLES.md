@@ -1,6 +1,6 @@
 # Known holes
 
-What is not verified, not enforced or still missing at 0.2.1, most important first. The first audit's list (0.1.0) had 28 items; the changelog says which were closed and how. What is left is here, with nothing rounded up.
+What is not verified, not enforced or still missing at 0.3.0, most important first. The first audit's list (0.1.0) had 28 items; the changelog says which were closed and how. What is left is here, with nothing rounded up.
 
 ## Not verified
 
@@ -16,31 +16,43 @@ What is not verified, not enforced or still missing at 0.2.1, most important fir
 7. **No push is a printed rule.** The brief says it (or "only your own branch" when the profile allows pushing); nothing stops a `git push`.
 8. **A freeze holds the tools, not git.** While a counted run or a freeze is on, the board holds its edits and the graph, plan and gym tools refuse to write in the main checkout. A plain `git commit` there is not stopped by any tool; the sweep notices and stops.
 9. **The session's model.** The brief prints the model a title should run on, and the hand-in check enforces a flagged title's commit trailer. Setting a session to that model is done in the app by the manager.
-10. **The hook cannot see everything.** `graph_readonly.py` refuses direct edits and the common shell routes to the road graph's files. `hooks/README.md` lists what it cannot see (8.3 short names and links, names built by the shell, a `cd` in an earlier call, a bare `git reset --hard`). The signed edit log catches a change the hook missed: `flow.py selftest` then says TAMPERED.
+10. **The hooks cannot see everything.** `graph_readonly.py` refuses direct edits and the common shell routes to the road graph's files. `hooks/README.md` lists what it cannot see (8.3 short names and links, names built by the shell, a `cd` in an earlier call, a bare `git reset --hard`). The signed edit log catches a change the hook missed: `flow.py selftest` then says TAMPERED.
 11. **`rq.py --max` is enforced only when asked** (`--enforce-max` or `resource.enforce_max`). Otherwise a hold past its limit only reads OVERDUE. A `take` hold is never ended.
+12. **Who mints the general manager.** `office.py gm` asks for the user's words but takes no `--by`, and no hook guards it. That it runs only where the user typed the words is a rule in the skill.
+13. **A bare `cd` moves the session.** It has put a manager's next command in the wrong checkout more than once. The rule is in the skills and the rules file; no hook refuses it.
+14. **Skipping git's own hooks** (`--no-verify`) and writing a line that stands for the user's sign-off are forbidden in the rules file, and nothing checks either.
+15. **A manager gone quiet still counts as present.** With a general manager badge on the clock but nobody behind it, a manager's question waits at the desk. `foundry-shift` reports the silence; no tool falls back to the user by itself.
 
 ## Missing
 
-12. **A way to read usage.** The manager reads the plan's weekly usage in the app and records it with `board.py usage`. The round reminds it when the last reading is old.
-13. **A system graph reader.** The canvas can draw the system as built; the reader that makes that graph from a project's code is the project's own to write.
-14. **Timers are a list, not timers.** `office.py timers init` writes what the manager should create in its session; the tool creates none, and they end with the session. A timer that must survive a restart is a scheduled task the user sets.
-15. **Another harness.** `foundry-bench` and the manager's `references/app.md` describe the Claude desktop app's session tools by name. Another harness needs its own version of those two files.
+16. **A way to read usage.** The manager reads the plan's weekly usage in the app and records it with `board.py usage`. The round reminds it when the last reading is old.
+17. **A system graph reader.** The canvas can draw the system as built; the reader that makes that graph from a project's code is the project's own to write.
+18. **Timers are a list, not timers.** `office.py timers init` writes what the manager should create in its session; the tool creates none, and they end with the session. A timer that must survive a restart is a scheduled task the user sets.
+19. **Another harness.** `foundry-bench` and the manager's `references/app.md` describe the Claude desktop app's session tools by name. Another harness needs its own version of those two files.
+
+20. **Hand-in of joined work.** `handin` has no form for a badge that joins several branches: a commit already on main as a copy, or a reviewer stacked on a grader's unmerged commit, needs `--base` or `--commits` chosen by hand.
+21. **One queue for long checks.** Two full test runs at once can time each other out. Without a shared resource in the profile nothing makes them take turns.
+22. **Stale worktrees** are not listed by any tool; `rotate` lists sessions.
+23. **A restarted host is not noticed.** The roster shows a crew silent all at once; reading the last start time is a rule.
+24. **`gym_init.py check` reads fixture files as lanes** when they sit in `gym/lanes`, and a lane with no prereg gets no warning at the hire.
 
 ## Rough edges
 
-16. Decision briefs (`D<n>-topic.md`) and decision records hired with `--adr` (`NNNN-topic.md`) share `paths.decisions`.
-17. The default lane pattern and push-block pattern (`G1`, `Q1`) are the source projects' habits. Both are profile keys.
-18. The queue's files keep their original key names inside (`lane` for a seat, `gui` for exclusive); `rq.py status --json` prints the new names.
-19. With two seats free, `rq.py run` may take the second and leave the first for a `take`.
-20. Briefs print commands with the host's absolute paths (the map prints them relative). Fine for one machine; a brief pasted to another machine needs its paths changed.
-21. A badge's title or model cannot be amended; it takes a new hire.
-22. With a shared resource the sweep releases and re-takes the seats for each lane. Its freeze holds the checkout throughout, but a job already waiting for the whole resource can run between two lanes.
-23. `measure.sweep`, `measure.done_means` and `git.merge` are notes for people; no tool reads them.
-24. The defaults of `measure.grader_owned` and `measure.records` are written as `gym/...`. A project that moves `paths.gym` must change those two lists with it.
-25. On Windows, when Git's `bash` is not first on the PATH, the queue can find the WSL launcher's `bash.exe` instead (it fails with "no installed distributions"). Set `resource.shell` to the shell you mean.
-26. `board.py init` and `check` ignore the starter roadmap, but two commands do not: `decide ask` numbers past the starter's example decisions, and `milestone set` on an id the starter names still takes that milestone from the starter. `milestone sync` refreshes the planned ones after the founder writes the real roadmap; one already in progress keeps its starter title until it is renamed by hand.
-27. Two independent reviews of this release found 8 High and 17 Medium defects between them; all were fixed and most fixes have a test that fails without them. A third review has not been done. The walls most worth a fresh pair of eyes are the hand-in check (`office.py handin`), the sweep's "was this lane really run" rule, and the hook's shell matching.
+25. Decision briefs (`D<n>-topic.md`) and decision records hired with `--adr` (`NNNN-topic.md`) share `paths.decisions`.
+26. The default lane pattern and push-block pattern (`G1`, `Q1`) are the source projects' habits. Both are profile keys.
+27. The queue's files keep their original key names inside (`lane` for a seat, `gui` for exclusive); `rq.py status --json` prints the new names.
+28. With two seats free, `rq.py run` may take the second and leave the first for a `take`.
+29. Briefs print commands with the host's absolute paths (the map prints them relative). Fine for one machine; a brief pasted to another machine needs its paths changed.
+30. A badge's title or model cannot be amended; it takes a new hire.
+31. With a shared resource the sweep releases and re-takes the seats for each lane. Its freeze holds the checkout throughout, but a job already waiting for the whole resource can run between two lanes.
+32. `measure.sweep`, `measure.done_means` and `git.merge` are notes for people; no tool reads them.
+33. The defaults of `measure.grader_owned` and `measure.records` are written as `gym/...`. A project that moves `paths.gym` must change those two lists with it.
+34. On Windows, when Git's `bash` is not first on the PATH, the queue can find the WSL launcher's `bash.exe` instead (it fails with "no installed distributions"). Set `resource.shell` to the shell you mean.
+35. `board.py init` and `check` ignore the starter roadmap, but two commands do not: `decide ask` numbers past the starter's example decisions, and `milestone set` on an id the starter names still takes that milestone from the starter. `milestone sync` refreshes the planned ones after the founder writes the real roadmap; one already in progress keeps its starter title until it is renamed by hand.
+36. Two independent reviews of this release found 8 High and 17 Medium defects between them; all were fixed and most fixes have a test that fails without them. A third review has not been done. The walls most worth a fresh pair of eyes are the hand-in check (`office.py handin`), the sweep's "was this lane really run" rule, and the hook's shell matching.
 
 ## The source projects
+
+The 0.3.0 changes were used daily by one crew, on Windows, in the project they came from. In this general form they have been run by their tests and a fresh install only: the profile keys that replaced that project's own paths (`commands.check_running`, `commands.end_shift`, `git.build_dirs`, `[desk] users_own`), the wider stdin hook and the rewritten skills have not yet had a working day.
 
 Glasswing and Shiro still run their own older copies. Moving one over is mostly a profile (`badge_prefix`, `paths.office` and the roadmap id shapes keep its badges, office and roadmap valid), plus renamed queue files and flags; [Adopting](adopting.md) has the steps. Do it at a slot boundary with nothing counted in the queue, after the test in item 1.

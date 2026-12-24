@@ -20,12 +20,15 @@ The ideas the tools and skills rest on. Each section says what the thing is, who
 |---|---|---|---|
 | **You** (the user) | none | The goal, every cut line, every approval, the answer to every decision | |
 | **Founder** | `FDR-<n>` | The roadmap, the profile and the rules file, the road graph's shape, plan charts, the queue of shifts and pushes, the decision register | Directs the crew, runs a slot, grades, merges, builds |
+| **General manager** (optional) | `GM-<n>` | The flow: the order of the queue and of a shift's blocks, plan charts, the pulse, corrective action, the manager's questions before the user sees them | Changes the goal, the roadmap's content or a limit; approves spending; answers for the user; grades, merges, builds, hires |
 | **Manager** | `MGR-<n>` | The current shift: its blocks, the crew, checkpoints, failures, notes, the log, the rota, the journal | Edits the roadmap, the profile or the rules file; grades what it directed |
 | **Employees** | `EMP-<n>` (a session), `TMP-<n>` (a temp) | One job each: builder, grader, reviewer, scout | Manage, or touch files outside their brief |
 
-You start the founder and the manager by typing `/foundry-founder` and `/foundry-manager`. No agent makes itself either one. Employees are hired by the manager and load the `foundry-employee` skill.
+You start the founder and the manager by typing `/foundry-founder` and `/foundry-manager`. The general manager is made with `/foundry-gm`, on words you typed. No agent makes itself any of these. Employees are hired by the manager and load the `foundry-employee` skill.
 
-There is one founder badge and one manager badge at a time. The founder is outside the headcount and cannot hire.
+There is one founder badge and one manager badge at a time. The founder is outside the headcount and cannot hire. So is the general manager, of whom there is at most one.
+
+With a general manager at the desk, a manager's question goes to it first (`gm.py inbox ask`). It rules from a source you already gave (an answered decision, a roadmap row, a rule), or brings the question to you under a D-number with a recommendation. Refusals, keys and the usage stop still come straight to you. With nobody at the desk the manager files its questions with you as before, so a small project can leave the level out.
 
 ```mermaid
 flowchart TD

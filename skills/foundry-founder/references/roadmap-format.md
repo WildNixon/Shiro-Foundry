@@ -6,7 +6,7 @@ line at a time, wherever the row stands in the file. Headings, prose and the hea
 people; the tools skip them.
 
 This page lists every row shape the tools accept, each with a small example, and ends with a complete roadmap.
-The same roadmap is `profile/ROADMAP.example.md`.
+The same roadmap is `templates/ROADMAP.example.md` in the tools folder (`paths.tools`, default `scripts/foundry`).
 
 The roadmap's place is `paths.roadmap` in the profile (`docs/ROADMAP.md` unless the project says otherwise).
 
@@ -30,7 +30,9 @@ The IDs in the examples are the defaults. A project that names things its own wa
 Rules that hold for every row:
 
 - A row starts at the start of a line with `| ` and its cells are split by ` | ` (one space each side).
-- A pipe inside a cell is written `\|`. A row that opens like a milestone or decision row and does not parse is
+- In a milestone or decision row, a pipe inside a cell is written `\|`. A stage row's first three cells and a
+  requirement row's Where cell cannot hold a pipe: with `\|` or an unspaced `|` the row is not read, and a pipe
+  with spaces round it starts the next cell, so the row is read wrongly. A row that opens like a milestone or decision row and does not parse is
   named by its line in `flow.py selftest`, and so is an id that stands in two rows.
 - A requirement ID that takes part in a list or a run ends in `-digits` and holds at least one letter: `APP-01`.
   The digits keep their width, so `APP-01–03` is `APP-01`, `APP-02`, `APP-03`.
@@ -285,6 +287,6 @@ Nothing in it is met by a lane yet, as in a new project: a row becomes `PASS` wh
 To check a roadmap after an edit:
 
 ```
-python tools/flow.py selftest     # 0 problems, or a FAIL line for each
-python tools/flow.py edges        # each milestone with what it waits on, each decision with what it gates
+python scripts/foundry/flow.py selftest     # 0 problems, or a FAIL line for each
+python scripts/foundry/flow.py edges        # each milestone with what it waits on, each decision with what it gates
 ```

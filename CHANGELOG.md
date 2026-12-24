@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.3.0 (2026-12-23)
+
+What one crew learned in seventeen days on 0.2.1. Everything here came out of its journal, with that project's own facts taken out or turned into profile keys.
+
+### A level between founder and manager
+
+- `gm.py` and the `foundry-gm` skill: an optional general manager. The pulse (goal lines met, work that serves no line, size against what was expected, where work waits), an inbox that takes the manager's questions before you see them, and a log of corrective actions. It rules only from a source you already gave.
+- `office.py gm` mints its badge on your own words. `board.py decide ask` holds a manager to the inbox, with three exceptions (a refusal, a key, the usage stop). The map draws the last pulse.
+- `foundry-shift`: a read-only watch on the rota that reports an empty slot, a silent manager or usage at the line.
+- `.foundry/gm.toml` with a starter from `founder.py init`.
+
+### Tools
+
+- `office.py rotate` and `retire`: which sessions are spent, which hold something, which seats the next block needs. The manager's `rotation.md` has the procedure.
+- `hire --lane` gives a grader its lane's files; `--base-check` names commits the main branch lacks; `--limit` gives a badge its share of an area's lines and `handin` checks it; each badge gets a scratch folder of its own.
+- A badge clocked out as `done` or `handed-off` stays closed: new work is a new hire.
+- `handin --text` takes a report without a file; it also warns of leftovers and prints the size of build output.
+- `end-shift` keeps a temp that is still working, and runs the chart selftests and your own checks.
+- The tools warn when the main checkout is not on the branch the shift works on.
+- `journal.py`: `approve --file`, and clearer refusals. `board.py` writes the map in one step, so a reader never sees half a page. A blank `FOUNDRY_*` override no longer empties a path or the measure's walls. A failing selftest prints its FAIL lines last.
+- New profile keys: `commands.check_running`, `commands.end_shift`, `git.build_dirs`.
+
+### Hooks
+
+- `no_python_stdin.py` also refuses a python with no script (`python <<EOF`, `python < file`, `... | python`) and an interpreter given by a quoted path or a shell variable, anywhere in a command of several lines. The refusal says to delete a stray probe. This was the crew's most repeated slip.
+
+### Skills, rules and templates
+
+- `foundry-manager` is split: the procedures are in `commands.md`, `crew-work.md` and `rotation.md`, and SKILL.md says when to open each.
+- The rules file starts with rules, not only questions: briefs, the merge gate, saying a thing is done, working with nobody watching, refusals. The skills point at those sections by name.
+- The one form a refusal's own message names may be used; anything else is still another route.
+- The gym: no bar moves after counted data, in either direction; the pin of an amended contract is the one field changed in place; MEASURING and SATURATED need no failure entry.
+
+### Upgrading from 0.2.1
+
+`install.py --force` replaces the files that differ and keeps each old one as `.bak-<date>`. Then copy the starred sections of `templates/rules.example.md` that your rules file lacks, and `templates/gm.example.toml` to `.foundry/gm.toml` if you want a general manager. Do it at a slot boundary. A manager's `decide ask` now needs `--from-inbox`, with or without a general manager.
+
 ## 0.2.1 (2026-11-24)
 
 The first release with a green CI run on every system.

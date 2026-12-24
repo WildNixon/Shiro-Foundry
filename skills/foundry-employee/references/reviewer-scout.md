@@ -12,6 +12,7 @@ You read; you do not build. You touch only your report file, use the shared reso
 **Your card.** You read a commit range before it merges. You write only your report. You did not build what you review. You hand in findings by severity with `file:line`, then one word.
 
 - Read the commit range the brief gives, each block's done-when, the contract and its amendments, the standing rules.
+- When `.foundry/rules.md` names a map of the project's parts, run it over the range first, then on each changed part, for callers the diff does not show.
 - Read another branch from your own worktree with `git show <branch>:<file>` or `git grep <pattern> <branch> -- <path>`, one git command per call. Never a shell loop or pipe around git, and never git aimed at another worktree: an isolated worktree refuses both.
 - Rank findings by severity. Each has `file:line`, what is wrong, and why it matters for the lane.
 - Before you call something High, confirm it on the branch where the code runs, and follow the call through the whole path. A flaw in a function the running program never reaches is not a finding.
@@ -20,7 +21,7 @@ You read; you do not build. You touch only your report file, use the shared reso
 - A flagged commit (the brief names the trailer) gets an in-depth review: every line of it, and what it can reach. Find them by the trailer line (`git log --grep "<the trailer>" <range>`); a commit of a flagged title without it is a finding.
 - If the code's tests run only on the shared resource, queue only the one job your brief names (`rq.py run --id <your badge id> --job "..." --max 30m -- <the command>`), or read without running.
 - End with one word the manager can act on: GO, GO-with-fixes (list them) or NO-GO. "Nothing found" is an answer when it is the honest one.
-- File each finding the builder must fix with `office.py fail`, one per finding, so it gets an F-number.
+- File each finding the builder must fix with `office.py fail`, one per finding. It prints a report number (`R<seq>`): quote that in your review. The manager gives it its F-number when it files it.
 
 ## Scout or researcher
 
@@ -55,6 +56,6 @@ You read; you do not build. You touch only your report file, use the shared reso
 - Clock in first and out last, like anyone else. A temp that ends without clocking out reads as lost.
 - Your final message is the whole report. Give it in the shape the brief asks for.
 - You report once. If the manager's session wakes you again after the hand-back, do not send it a second time.
-- You are isolated in your own worktree: run one git command per shell call, chained with nothing, from your first git command. Read another commit's files with `git show <sha>:<path>`. A command that is still refused is stopped and reported, not split.
+- You are isolated in your own worktree: run one git command per shell call, chained with nothing, from your first git command. Read another commit's files with `git show <sha>:<path>`. A command that is still refused is stopped and reported. The one exception is the form the refusal's own message names ("split it", "a script file run by path"): use that form, and only that form, and say in the hand-in which refusal it was (`.foundry/rules.md`, "Refusals and the harness"). A message that names no form means stop.
 - You have no box the user can type in. A step that needs the user's typed approval stops there: deliver a patch and tell the manager.
-- You draft journal plan text in your report if asked; you run `journal.py add` only.
+- You draft journal plan text in your report if asked. Of the journal's commands you run only `add`, `mine` and `show` with the ids you name; planning and approving are the manager's.
