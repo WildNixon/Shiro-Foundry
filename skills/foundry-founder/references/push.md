@@ -42,7 +42,7 @@ Written <date time> by <your badge> on the user's "<the words that asked for it>
 - <milestone>: waits on D<n> / carried / not in this budget.
 
 ## The user's calls before the first block
-1. Settings: usage stop, headcount, heavy work pre-approved or not, the model for each title.
+1. Settings: usage stop, headcount, heavy work pre-approved or not, workflows allowed or not, the model for each title.
 2. D<n>: <question> (recommended: …).
 ```
 
@@ -56,8 +56,8 @@ Written <date time> by <your badge> on the user's "<the words that asked for it>
 
 Only after the approval:
 
-- **The shifts** go into the state's `queue`, one JSON file a shift, each with its `id`, `title`, `milestone`, `crew_max` (always: `queue add` refuses a shift without one, and `office.py hire` refuses on a shift without one), `heavy_ok` and `blocks` (each block a `title`, a `time` and a `done_when`; the counted block its `checkpoint`): `board.py queue add --file <shift>.json`, in order (`--at <n>` for a place; `queue list`, `queue move <id> <n>` and `queue rm <id> --note "..."` to check and correct). The `crew_max` and `heavy_ok` in each file are the user's, as the draft quotes them.
-- **A limit of the shift already running**, changed by the approval: `board.py shift set --crew-max <n> --heavy-ok yes|no --by <badge id> --words "<the user's own words>"`. The manager runs it when one is on the clock.
+- **The shifts** go into the state's `queue`, one JSON file a shift, each with its `id`, `title`, `milestone`, `crew_max` (always: `queue add` refuses a shift without one, and `office.py hire` refuses on a shift without one), `heavy_ok`, `workflow_ok` (only where the user allows workflows on that shift) and `blocks` (each block a `title`, a `time` and a `done_when`; the counted block its `checkpoint`): `board.py queue add --file <shift>.json`, in order (`--at <n>` for a place; `queue list`, `queue move <id> <n>` and `queue rm <id> --note "..."` to check and correct). The `crew_max`, `heavy_ok` and `workflow_ok` in each file are the user's, as the draft quotes them.
+- **A limit of the shift already running**, changed by the approval: `board.py shift set --crew-max <n> --heavy-ok yes|no --workflow-ok [--off] --by <badge id> --words "<the user's own words>"`. The manager runs it when one is on the clock.
 - **The dated one-shot timers** (the freeze, the close) go into the manager's timer list (`<office>/manager-timers.json`; `office.py timers init` writes its recurring entries, a dated one is added by hand, and `office.py timers show` checks the shape). The manager creates the timers in its session.
 - **The road graph** gets the push's order where it differs from the roadmap's (`flow.py graph link Q3a Q3b --by "<your line>"`).
 

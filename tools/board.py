@@ -19,8 +19,10 @@
                              file the next F<nnn> in state.failures, rebuild
     python board.py rr --kind review --by "TMP-1 x" --topic "text" [--report P --commit C
                              --finding "a | b" --action "a | b"]   file the next RR<nnn>, rebuild
-    python board.py usage 12 [--stop 80] [--reset 2030-01-07T01:00-06:00]
-                             record the week's usage (percent) for the usage chart, rebuild
+    python board.py usage 12 [--stop 80] [--reset 2030-01-07T01:00-06:00] [--badge WFL-01 --when before|after]
+                             record the week's usage (percent) for the usage chart, rebuild. --badge and
+                             --when mark it as the reading before or after that badge's run: with both, this
+                             command and `brief` (usage.runs) print the difference
     python board.py block 3 done [--note "text"]   set block 3 of the current shift, rebuild
     python board.py decide ask --by FDR-1 --question "text" [--options "a | b"] [--recommend "a"]
                              [--needed-before M12] [--brief docs/decisions/D7-x.md] [--asked-by MGR-3]
@@ -70,6 +72,10 @@
                              --words "the user's own words"
                              the current shift. crew_max and heavy_ok are the user's numbers: --words is
                              required with them, and is appended to the shift's `when` with the time
+    python board.py shift set --workflow-ok [--off] --by MGR-1 --words "the user's own words"
+                             the user allows workflows on this shift (--off: no longer), recorded the same way;
+                             office.py hire --kind workflow is refused without it. A queue entry has the key
+                             workflow_ok, and promote carries it
     python board.py shift blocks --file blocks.json
                              replace the current shift's blocks with a JSON list, before its work begins
                              (refused once a block is done, skipped, partial or in progress)
@@ -289,12 +295,12 @@ CREW = {
 NOT_PASSING = ("FAIL", "VOID", "MARGINAL", "STARVED")  # a lane's latest run in one of these needs a failure entry
 BLOCK_STATUSES = ("done", "partial", "skipped", "in-progress", "pending", "blocked", "paused")  # what `block` may set
 # the edit commands' options: each command takes only its own, anything else is refused (and nothing written)
-EDIT_OPTS = {"note": ("by",), "usage": ("stop", "reset"), "block": ("note",),
+EDIT_OPTS = {"note": ("by",), "usage": ("stop", "reset", "badge", "when"), "block": ("note",),
              "fail": ("what", "lane", "run-id", "verdict", "plan", "owner", "status", "from", "note", "commit"),
              "rr": ("kind", "by", "topic", "report", "commit", "finding", "action", "slot", "date"),
              "decide": ("by", "question", "options", "recommend", "needed-before", "brief", "words", "note", "id",
                         "from-inbox", "exception", "asked-by", "said-in")}
-EDIT_FLAGS = {"milestone": ("force", "prune"), "decide": ("refresh",)}  # options that take no value
+EDIT_FLAGS = {"milestone": ("force", "prune"), "decide": ("refresh",), "shift": ("workflow-ok", "off")}  # options that take no value
 FILE_OPTS = ("--file", "--crew-file")  # options whose value is a JSON file (or the JSON itself, as a held edit keeps it)
 MILESTONE_STATUSES = ("done", "partial", "in-progress", "planned")
 # each form of the newer edit commands: (command, verb or None) -> the options it takes, and its usage line
@@ -319,9 +325,10 @@ EDIT_FORMS = {
     ("checklist", "done"): ((), "checklist done <n>"),
     ("checklist", "rm"): ((), "checklist rm <n>"),
     ("checklist", "reset"): ((), "checklist reset"),
-    ("shift", "set"): (("crew-max", "heavy-ok", "milestone", "when", "by", "words"),
-                       'shift set [--crew-max <n>] [--heavy-ok yes|no] [--milestone M] [--when "text"] --by <badge id> '
-                       '--words "the user\'s own words" (--words is required with --crew-max and --heavy-ok)'),
+    ("shift", "set"): (("crew-max", "heavy-ok", "milestone", "when", "by", "words", "workflow-ok", "off"),
+                       'shift set [--crew-max <n>] [--heavy-ok yes|no] [--workflow-ok [--off]] [--milestone M] [--when "text"] '
+                       '--by <badge id> --words "the user\'s own words" (--words is required with --crew-max, --heavy-ok '
+                       'and --workflow-ok)'),
     ("shift", "blocks"): (("file",), "shift blocks --file blocks.json"),
     ("queue", "add"): (("file", "at"), "queue add --file shift.json [--at <n>]"),
     ("queue", "rm"): (("note", "by"), 'queue rm <shift id> --note "text" [--by <badge id>]'),
@@ -462,6 +469,42 @@ def usage_points(usage):
         else:
             good.append((when.timestamp(), float(v), p))
     return good, bad
+
+
+def usage_runs(usage):
+    """What each run marked in the usage points cost, oldest first: [{"badge", "before", "after", "points", "text"}] for
+    every badge with a reading `before` and a later one `after` this week (the last `before` ahead of the last `after`).
+    `points` is the percent points the whole plan's week moved by, whatever else ran meanwhile: an upper bound."""
+    good = [(v, p) for _, v, p in usage_points(usage)[0] if isinstance(p.get("badge"), str)]
+    out = []
+    for bid in dict.fromkeys(p["badge"] for _, p in good):
+        mine = [(v, p.get("when")) for v, p in good if p["badge"] == bid]
+        last = max((i for i, (_, w) in enumerate(mine) if w == "after"), default=-1)
+        start = [v for v, w in mine[:max(last, 0)] if w == "before"]
+        if not start:
+            continue
+        a, b = start[-1], mine[last][0]
+        out.append({"badge": bid, "before": a, "after": b, "points": round(b - a, 2) if b >= a else None,
+                    "text": f"{a:g}% before, {b:g}% after: " + (
+                        f"{round(b - a, 2):g} point(s) of the week, other work in that time included" if b >= a else
+                        "the reading fell (the week was reset, or one was read wrong), so no difference")})
+    return out
+
+
+def badge_ids():
+    """Every badge id on the crew office's roster; None when the roster cannot be read."""
+    try:
+        return set(office.read_roster(office.office_dir())["badges"])
+    except Exception:
+        return None
+
+
+def runs_as_workflow(text):
+    """True when a badge text opens with a workflow's id: many agents of one model are no grader, however they agree."""
+    return bool(re.match(r"WFL-\d", str(text or "").strip(), re.I))
+
+
+WORKFLOW_GRADER = "refused: {} is a workflow, and a workflow never grades; the grader is a session of its own"
 
 
 def counted_checkout():
@@ -962,7 +1005,7 @@ Items = namedtuple("Items", "need main fields")  # the keys an item must have, t
 _BLOCK = {"time": "text", "title": "text", "done_when": "text", "status": "text", "note": "text", "checkpoint": "id?"}
 _BLOCKER = {"what": "text", "owner": "text", "needs": "text", "fallback": "text", "shift": "id?", "at": "text"}
 _SHIFT = {"id": "text", "title": "text", "when": "text", "milestone": "text", "plan_file": "text", "crew_max": "whole",
-          "heavy_ok": "flag", "before_start": "texts", "blocks": Items((), "title", _BLOCK)}
+          "heavy_ok": "flag", "workflow_ok": "flag", "before_start": "texts", "blocks": Items((), "title", _BLOCK)}
 _GOAL = Items(("id", "title", "status"), "title",
               {"id": "text", "title": "text", "status": "text", "lane": "text", "note": "text", "milestone": "text"})
 STATE_SCHEMA = {
@@ -1250,7 +1293,8 @@ def starter_state(now=None):
                 "position": "The state was just started; the manager writes the first shift plan.", "tree": "",
                 "plan_file": f"{STATE_REL} (the shift's blocks)"},
         "shift": {"id": "start", "title": "No shift planned yet", "when": "not started",
-                  "crew_max": P.get("limits.crew_max", 4), "heavy_ok": False, "before_start": [], "blocks": []},
+                  "crew_max": P.get("limits.crew_max", 4), "heavy_ok": False, "workflow_ok": False,
+                  "before_start": [], "blocks": []},
         "queue": [], "blockers": [], "log": [],
         "milestones": [], "lanes": {},
         "rota": {"slots": starter_slots(), "days": []},
@@ -2730,6 +2774,8 @@ def crew_html(state, crew, now):
             facts_.append(f"heard {local_dt(b['heard']):%H:%M}")
         if b.get("session"):
             facts_.append(f"session {b['session']}")
+        if b.get("kind") == "WORKFLOW":
+            facts_ += [office.workflow_text(b), f"runs in {office.host_words(b)}"]
         for k, label in (("lane", "lane"), ("vmdir", "seat")):
             if b.get(k):
                 facts_.append(f"{label} {b[k]}")
@@ -2967,7 +3013,7 @@ def pulse_html(gm, named=()):
                  for cls, word, key in (("s-next", "at the G.M.'s desk", "open"), ("s-warn", "waits on the user", "escalated"))
                  for q in gm[key])
     acts = "".join(f'<li><span class="meta">{esc(str(r.get("at", "")).replace("T", " ")[:16])} · {esc(r.get("by", ""))} · '
-                   f'{esc(r.get("kind", ""))}</span><br>{esc(r.get("what", ""))}<br><span class="meta">why: {esc(r.get("why", ""))}'
+                   f'{esc(r.get("kind", ""))}{" · " + esc(r["badge"]) if r.get("badge") else ""}</span><br>{esc(r.get("what", ""))}<br><span class="meta">why: {esc(r.get("why", ""))}'
                    + (f' · serves {esc(r["serves"])}' if r.get("serves") else "") + "</span></li>" for r in gm["actions"])
     skipped = "".join(f"<li>{esc(x)}</li>" for x in gm["notes"])
     return (f'<h2 id="pulse">The G.M.\'s pulse</h2>\n<p class="sub">The general manager\'s last pulse, its open questions and its '
@@ -3324,7 +3370,7 @@ def render(state, lanes, facts, warns, now, crew):
 {pulse_sec}<h2 id="status">Status</h2>
 <p class="sub">Drawn at build time from the shift plan, the rota, the crew office and the gym's series ({esc(GYM_REL)}/series). Hover a mark for its facts.</p>
 <div class="two">
-  <div class="card"><h3>This shift's blocks</h3><p>{esc(shift.get("id", ""))}{(" · " + esc(shift["milestone"])) if shift.get("milestone") else ""} · crew_max {esc(shift.get("crew_max", "—"))} · heavy work {"pre-approved" if shift.get("heavy_ok") else "asks first"}</p>{shift_bar(blocks)}</div>
+  <div class="card"><h3>This shift's blocks</h3><p>{esc(shift.get("id", ""))}{(" · " + esc(shift["milestone"])) if shift.get("milestone") else ""} · crew_max {esc(shift.get("crew_max", "—"))} · heavy work {"pre-approved" if shift.get("heavy_ok") else "asks first"}{" · workflows allowed" if shift.get("workflow_ok") else ""}</p>{shift_bar(blocks)}</div>
   <div class="card"><h3>Today's rota</h3><p>{slots_n} slot{"s" if slots_n != 1 else ""} a day; each names the shift it runs and its manager.</p>{rota_today(S, crew, now)}</div>
 </div>
 <div class="two" style="margin-top:12px">
@@ -3568,7 +3614,7 @@ def promote():
     state["shift"] = {"id": nxt["id"], "title": nxt["title"],
                       "when": nxt.get("when", "not started; it starts on the user's call"),
                       "plan_file": f"{STATE_REL} (these blocks)",
-                      **{k: nxt[k] for k in ("milestone", "crew_max", "heavy_ok") if k in nxt},
+                      **{k: nxt[k] for k in ("milestone", "crew_max", "heavy_ok", "workflow_ok") if k in nxt},
                       "before_start": nxt.get("before_start", []), "blocks": nxt["blocks"]}
     # the finished shift's own blockers go with it; the standing ones (untagged) stay
     state["blockers"] = new_blockers + [b for b in state.get("blockers", []) if not old_id or b.get("shift") != old_id]
@@ -3618,7 +3664,8 @@ def check(state, lanes, facts, warns, now, crew, rebuilt=True):
     entry = next((e for e in (S.get("rota") or {}).get("days", [])
                   if isinstance(e, dict) and e.get("date") == f"{local_dt(s0):%Y-%m-%d}"), {}).get(slot) or {}
     print(f"  rota: {slot} slot {local_dt(s0):%H:%M}-{local_dt(s1):%H:%M}; on the rota: {entry.get('shift') or 'nothing'}"
-          f"; crew_max {shift.get('crew_max', 'not set')}; heavy work {'pre-approved' if shift.get('heavy_ok') else 'asks first'}")
+          f"; crew_max {shift.get('crew_max', 'not set')}; heavy work {'pre-approved' if shift.get('heavy_ok') else 'asks first'}"
+          f"; workflows {'allowed' if shift.get('workflow_ok') else 'ask first'}")
     on = [b for b in crew["badges"] if b["on"] or b["status"] == "HIRED"]
     print(f"  crew ({len(on)}; {OFFICE} roster for the full list):")
     for b in sorted(on, key=lambda b: (b["role"] not in TOP_ROLES, b["id"])):
@@ -4117,6 +4164,8 @@ def edit_more(cmd, opts, flags, pos, state, now):
                 return no(f"{lane} already has a checkpoint; change it with board.py checkpoint set {lane}")
             if same_badge(text("builder"), text("grader")):
                 return no(f"refused: the grader is the builder ({text('grader')}); a grader is independent", 3)
+            if runs_as_workflow(text("grader")):
+                return no(WORKFLOW_GRADER.format(text("grader")), 3)
             blocks = (shift or {}).get("blocks") or []
             n = None
             if "block" in opts:
@@ -4139,6 +4188,8 @@ def edit_more(cmd, opts, flags, pos, state, now):
         new = {**cp, **{k: text(k) for k in opts}}
         if same_badge(new.get("builder"), new.get("grader")):
             return no(f"refused: the grader would be the builder ({new.get('grader')}); a grader is independent", 3)
+        if "grader" in opts and runs_as_workflow(text("grader")):
+            return no(WORKFLOW_GRADER.format(text("grader")), 3)
         cp.update({k: text(k) for k in opts})
         return 0, f"checkpoint {args[0]}: " + ", ".join(f"{k} {text(k) or 'cleared'}" for k in opts)
 
@@ -4322,12 +4373,12 @@ def edit_more(cmd, opts, flags, pos, state, now):
                           "(board.py queue add) or change the blocks by hand", 3)
             shift["blocks"] = [{**b, "status": "pending"} for b in blocks]
             return 0, f"the shift {shift.get('id')} has {len(blocks)} block(s), all pending"
-        changes = [k for k in ("crew-max", "heavy-ok", "milestone") if k in opts]
-        if args or not text("by") or not (changes or "when" in opts):
+        changes = [k for k in ("crew-max", "heavy-ok", "milestone") if k in opts] + sorted(flags & {"workflow-ok"})
+        if args or not text("by") or not (changes or "when" in opts) or ("off" in flags and "workflow-ok" not in flags):
             return no(usage)
-        if ("crew-max" in opts or "heavy-ok" in opts) and not text("words"):
-            return no("refused: crew_max and heavy_ok are the user's numbers; --words \"the user's own words\" is "
-                      "required with --crew-max and --heavy-ok")
+        if ("crew-max" in opts or "heavy-ok" in opts or "workflow-ok" in flags) and not text("words"):
+            return no("refused: crew_max, heavy_ok and workflow_ok are the user's; --words \"the user's own words\" is "
+                      "required with --crew-max, --heavy-ok and --workflow-ok")
         if "crew-max" in opts and not re.fullmatch(r"[0-9]{1,3}", text("crew-max")):
             return no(f"--crew-max takes a whole number; not {text('crew-max')!r}")
         if "heavy-ok" in opts and text("heavy-ok") not in ("yes", "no"):
@@ -4343,6 +4394,9 @@ def edit_more(cmd, opts, flags, pos, state, now):
         if "heavy-ok" in opts:
             shift["heavy_ok"] = text("heavy-ok") == "yes"
             said.append(f"heavy_ok {text('heavy-ok')}")
+        if "workflow-ok" in flags:
+            shift["workflow_ok"] = "off" not in flags
+            said.append(f"workflow_ok {'no' if 'off' in flags else 'yes'}")
         if "milestone" in opts:
             shift["milestone"] = text("milestone")
             said.append(f"milestone {shift['milestone']}")
@@ -4551,7 +4605,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
                             '[--by <badge id>] [--needed-before M3] | decide adopt D<n> --refresh | decide list [--open]',
                   "note": 'usage: board.py note --by <badge id> [--] "text"',
                   "usage": "usage: board.py usage <weekly percent 0-100> [--stop <percent 0-100>] "
-                           "[--reset <ISO time of the weekly reset>]",
+                           "[--reset <ISO time of the weekly reset>] [--badge <badge id> --when before|after]",
                   "block": 'usage: board.py block <n> <status> [--note "text"]; statuses: ' + ", ".join(BLOCK_STATUSES),
                   "fail": 'usage: board.py fail --what "text" [--lane L] [--run-id R] [--verdict V] [--plan P] [--owner O] '
                           "[--status " + "|".join(FAIL_STATUSES) + "] [--from R12,R13]\n"
@@ -4727,8 +4781,17 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
             # inf, nan and out-of-range percents are typos; nan would also write invalid JSON
             if not all(math.isfinite(v) and 0 <= v <= 100 for v in (pct, stop if stop is not None else 0)):
                 raise ValueError("a percent is 0 to 100")
+            if len({"badge", "when"} & set(opts)) == 1 or opts.get("when", "before") not in ("before", "after"):
+                raise ValueError("a run's reading names the badge and which of the two it is")
         except ValueError:
             return refuse(usage_line)
+        run = {k: opts[k].strip() for k in ("badge", "when") if k in opts}
+        ids = badge_ids() if run and gate and at is None else ()
+        if ids is None:
+            return refuse(f"--badge {run['badge']!r} cannot be checked: the crew office's roster cannot be read ({OFFICE} roster "
+                          "says why); nothing was recorded")
+        if run and gate and at is None and run["badge"] not in ids:
+            return refuse(f"--badge {run['badge']!r} is on no roster line ({OFFICE} roster): a run's reading names its badge")
         found = damage_at(state, "usage", "usage.reset", "usage.points")
         if found:
             raise BadInput(f"{damage_text(found)}; fix it by hand first")
@@ -4743,8 +4806,13 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
                 u["reset"], u["points"] = opts["reset"], []  # a new week starts a new line
         if stop is not None:
             u["stop"] = int(stop) if stop == int(stop) else stop
-        u.setdefault("points", []).append({"at": now.isoformat(timespec="minutes"), "weekly": int(pct) if pct == int(pct) else pct})
+        u.setdefault("points", []).append({"at": now.isoformat(timespec="minutes"), "weekly": int(pct) if pct == int(pct) else pct, **run})
         said = f"usage {pct:g}% recorded ({len(u['points'])} point(s) this week)"
+        if run:
+            cost = next((r for r in usage_runs(u) if r["badge"] == run["badge"]), None)
+            said += (f"; {run['badge']}: {cost['text']}" if cost else
+                     f"; the reading {run['when']} {run['badge']}'s run" + (
+                         ", and this week has none from before it, so there is no difference to print" if run["when"] == "after" else ""))
     elif cmd in ("fail", "rr"):
         if pos and not (cmd == "fail" and pos[0] == "set"):
             return refuse(usage_line)
@@ -4927,7 +4995,7 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
         "tree": {"branch": facts["branch"], "head": facts["head"], "dirty": len(facts["dirty"])},
         "now": S["now"],
         "slot": {"id": slot, "start": t(s0), "end": t(s1), "rota": entry},
-        "shift": {k: shift.get(k) for k in ("id", "title", "milestone", "crew_max", "heavy_ok", "when")},
+        "shift": {k: shift.get(k) for k in ("id", "title", "milestone", "crew_max", "heavy_ok", "workflow_ok", "when")},
         "blocks": [{"time": b.get("time"), "status": b.get("status"), "checkpoint": b.get("checkpoint"),
                     "title": b.get("title", "")[:160]} for b in blocks],
         "next_block": up and {k: up.get(k) for k in ("time", "title", "done_when", "checkpoint")},
@@ -4935,6 +5003,7 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
         "crew": [{"id": b["id"], "name": b["name"], "role": b["role"], "kind": b["kind"], "status": b["status"],
                   "pct": b["pct"], "eta": t(b["eta"]), "heard": t(b["heard"]), "session": b.get("session"),
                   "lane": b.get("lane"), "job": b.get("job", ""),
+                  **({k: b.get(k) for k in ("agents", "total", "budget", "host_session")} if b["kind"] == "WORKFLOW" else {}),
                   # what its job is doing in the resource queue (the office reports it under `vm`)
                   **({"resource": b.get("vm")} if has_resource() else {})}
                  for b in crew["badges"] if b["on"] or b["status"] == "HIRED"],
@@ -4949,7 +5018,9 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
                      for r in res["seats"]] + ([{"queue": [e.get("id") for e in res["queue"]]}] if res["queue"] else []),
         "usage": {"stop": usage_stop(S.get("usage")),
                   **{k: v for k, v in (S.get("usage") or {}).items() if k != "points"},
-                  "last": ((S.get("usage") or {}).get("points") or [None])[-1]},
+                  "last": ((S.get("usage") or {}).get("points") or [None])[-1],
+                  # what the week's usage moved by while a badge's run was going, for each with both readings
+                  **({"runs": runs} if (runs := usage_runs(S.get("usage"))) else {})},
         # a passed checkpoint of an earlier shift is history: counted here, listed by --full
         "checkpoints": [{**cp, **({"note": cut(cp["note"], 240)} if "note" in cp else {}),
                          "verdict": (lanes.get(cp.get("lane", "")) or {}).get("verdict"),

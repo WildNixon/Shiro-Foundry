@@ -698,7 +698,7 @@ Nothing here is queued until the user approves it; record the approval below in 
 
 ## The user's calls before the first block
 
-1. Settings: the usage stop ({stop}% now), the headcount ({crew_max} now), heavy work pre-approved or not, the model for each title.
+1. Settings: the usage stop ({stop}% now), the headcount ({crew_max} now), heavy work pre-approved or not, workflows (many agents under one badge) allowed or not, the model for each title.
 {decisions}
 
 ## Carried in

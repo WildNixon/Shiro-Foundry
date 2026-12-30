@@ -51,7 +51,7 @@ A fix to a skill or a tool of the foundry itself is the founder's and the user's
 
 0. An hour before the end: the journal's plan (above). The hand-off entry names the plan file, the approved J ids and what still waits.
 1. Finish or pause the running block. A paused block's status is `partial`, with a `note` saying exactly where it stopped. Write its log entry.
-2. `office.py end-shift --by "<your line>" --out <scratchpad>/crew.json`. A temp that never came in or went silent is clocked out as `lost`; one still working carries over. Sessions still on the clock carry over: they keep working under the next manager. Tell them by message that the manager changes.
+2. `office.py end-shift --by "<your line>" --out <scratchpad>/crew.json`. A temp that never came in or went silent is clocked out as `lost`; one still working carries over. A workflow is treated the same, but it ends with your session: let it hand in first, or clock it out as `lost` and say so in the hand-off. Sessions still on the clock carry over: they keep working under the next manager. Tell them by message that the manager changes.
 3. `office.py handoff --by "<your line>"` writes the next manager's brief and prints its path (`<office>/briefs/handoff-<slot>-<YYYYMMDD>.md`; `--out FILE` for another place; it never overwrites). The office and the state fill what they know: Now, the shift's blocks, who is on the clock, open failures and decisions, a freeze or counted run, the journal, usage. You fill the rest by hand:
    - The benches line: each bench's number, session id, worktree and state.
    - The user's words this slot, quoted, each with its time.
@@ -95,7 +95,7 @@ When the user tells the manager to keep running the slots, one session can manag
 
 ## Starting a slot automatically (optional, only on the user's yes)
 
-Desktop scheduled tasks at the slot starts, each opening a session with `/foundry-manager shift-change` (the outgoing manager, if one is still on the clock) or `/foundry-manager start`. Create them only when the user asks. They are the user's standing instruction to run the slot, and they still respect `heavy_ok`.
+Desktop scheduled tasks at the slot starts, each opening a session with `/foundry-manager shift-change` (the outgoing manager, if one is still on the clock) or `/foundry-manager start`. Create them only when the user asks. They are the user's standing instruction to run the slot, and they still respect `heavy_ok` and `workflow_ok`.
 
 ## Closing a shift of work
 

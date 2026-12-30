@@ -19,7 +19,7 @@ A session can also be spent before its job is done. `get_usage` with its session
 
 ## Never retired
 
-- The session running a counted run, a sweep or any background job, and any session while a freeze is on.
+- The session running a counted run, a sweep, a workflow or any background job, and any session while a freeze is on.
 - The founder's, the G.M.'s and the manager's own sessions. A manager is relieved (`shifts.md`), not archived by its successor until its timers are deleted and its jobs have ended.
 - A session with uncommitted work, or a branch nobody has named in a hand-off. Never discard work to make a session spent.
 - A session the user opened for themself. You retire what a manager hired, and benches by their title.

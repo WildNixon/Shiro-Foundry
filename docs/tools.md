@@ -70,6 +70,7 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 | `office.py gm --name NAME --words "..." [--relieve] [--session local_...]` | The session where the user typed the words, or the manager | Mints the one general manager badge (`GM-n`), only on the user's own words. Outside the headcount; it hires no one |
 | `office.py appoint --name NAME [--relieve] [--session local_...] [--this-slot \| --slot day\|swing\|night]` | Manager | Mints the one MANAGER badge (`MGR-n`). Refused while another manager is on the clock and UP, unless `--relieve`. A manager appointed within 20 minutes of the next slot's start is that slot's manager; `--this-slot` keeps the current slot. `--slot` names the slot now, or the next one in the last hour before it starts |
 | `office.py hire --by MGR_LINE --name N (--role R \| --title T) --kind session\|temp --job TEXT --eta 90m [--lane G1] [--rq \| --seat NAME] [--files TEXT] [--done-when TEXT] [--force-files] [--adr] [--model ID [--force-model]] [--base-check SHA,SHA...] [--limit AREA=N,...]` | Manager | Mints an employee badge (`EMP-n` for a session, `TMP-n` for a temp) and prints its line and a ready brief |
+| `office.py hire --by MGR_LINE --name N --title reviewer\|scout\|triager --kind workflow --agents N [--total N] --budget 200k --job TEXT --eta 40m [--files TEXT] [--done-when TEXT] [--model ID]` | Manager | Mints one badge (`WFL-n`) for a script that runs many agents, and prints its line and brief. See below |
 | `office.py assign ID --session local_... [--by MGR_LINE] [--dry-run]` | Manager | Records the session the app returned for a badge (a manager's or a founder's too). `--dry-run` lists the badges and lanes the session has held, says whether `assign` would be refused, and writes nothing |
 | `office.py amend ID --by MGR_LINE [--job TEXT] [--add-files TEXT \| --set-files TEXT] [--done-when TEXT] [--eta 2h] [--rq \| --seat NAME] [--force-files] [--limit AREA=N,...]` | Manager | Widens, narrows or rewords a badge's job. Logged in the time clock |
 | `office.py brief ID --by MGR_LINE` | Manager | Reprints a badge's line and its brief as the roster has it now |
@@ -88,6 +89,13 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 - `--base-check`: the brief says which of these commits the main branch lacks and which branches hold them.
 - `--limit AREA=N`: the net lines this badge may add in an area of `.foundry/gm.toml`; `handin` makes more than 20 past it a PROBLEM.
 - The brief's push rule follows `git.push`: `false` (the default) prints "no push"; `true` prints "push only your own branch, never the main branch".
+
+**A workflow** (`--kind workflow`) is one badge for the whole run, and counts as one toward `crew_max`. The session that starts the script holds the badge; the script's agents punch nothing.
+
+- `--agents`: how many work at once. `--total`: how many in the whole run (default: the same). `--budget`: the tokens the run may spend, as `200k`, `1.5M` or a whole number. The tool keeps the three on the roster and prints them in the brief; it counts no token itself.
+- Refused (exit 3), each with the way out in the message: the roles builder and grader; no `--budget` or no `--agents`; `--limit`, `--adr` or `--base-check` (it commits nothing); more at once than `limits.workflow_agents`, every run on the clock counted together; more in the run than `limits.workflow_total`; a shift with no `workflow_ok`; a newest usage point older than 4 hours, or none; usage within `limits.workflow_usage_margin` points of the stop.
+- It has no session of its own (`assign` is refused): it runs in its host, the hiring manager's session, and ends with it. `rotate` holds that session while the run is on the clock. `end-shift` treats a run as it treats a temp.
+- `amend` changes its job text, files and estimate. Its agents and budget stay as hired: clock it out and hire again for others.
 
 `hire` refuses (exit 3): an unknown title or role; a title whose profile card is broken; a kind the card does not allow; a grader as a temp; a grader with no `--lane`; a second grader for a lane on the shift; `--rq` or `--seat` with no shared resource; a `--seat` another badge holds; any hire while the shift has no `crew_max`, has one that is no number, or is at it.
 
@@ -116,6 +124,8 @@ A line of the time clock that cannot be read is skipped, and a value that cannot
 | `office.py handin --badge LINE --repo DIR --by MGR_LINE` | Manager | The same check, run for an employee. Logged under the manager, so it does not count as the employee being heard |
 
 `handin` takes the report once: `--file` for a file, or `--text` for a hire that cannot write one (a temp in an isolated worktree). A text report is held to every check a file is. `--file` given twice is refused. A warning says when `FOUNDRY_PROFILE`, `FOUNDRY_MAIN_BRANCH`, or a `FOUNDRY_MEASURE_*` or `FOUNDRY_PATHS_FLOW*` variable was set for the check: each stands in for the profile and can move the walls, so the manager runs it again without them.
+
+A workflow's hand-in is its report alone: no branch, worktree or commit is looked at, and `--commits` is refused. No report is a PROBLEM. A warning names each of the lines `Run:`, `Agents:` and `Not covered:` the report lacks, more agents than the hire allowed, and untracked files in the main checkout newer than its clock-in.
 
 `--base` is the branch you were cut from (default: the profile's `main_branch`). Without `--commits`, the commits checked are those on the branch past the base. A re-run without `--file` keeps the report an earlier run filed. An earlier READY hand-in with a different report is kept as `<ID>.<n>.md`. The hand-in file's heading names the badge, its title and READY or NOT READY.
 
@@ -154,7 +164,7 @@ The walls always stand against the profile's main branch as well as `--base`. `-
 | Command | Who | What it does |
 |---|---|---|
 | `office.py round [--by MGR_LINE] [--json]` | Manager | The manager's wake-up: what needs the manager, most pressing first (usage, what waits on the user, a counted run or freeze, reports not filed, new hand-ins, STALE or OVERDUE crew, the journal's plan), then the crew, the seats and a `first: ...` line. Only a live `<ID>.md` counts as a hand-in; an earlier one kept as `<ID>.<n>.md` is not listed. With `--by` it also posts the manager's heartbeat and marks the listed hand-ins seen. Without it, it writes nothing |
-| `office.py end-shift --by MGR_LINE [--lose-temps] [--out crew.json]` | Manager | The slot's crew summary. A temp that never came in or went silent is clocked out as lost; one still working stays on the clock (`--lose-temps` clocks every temp out as lost). `--out` writes the log entry's crew list as JSON, for `board.py log add --crew-file`. It also runs the chart tools' selftests and the profile's `commands.end_shift`, and prints a NOTE for each with a problem |
+| `office.py end-shift --by MGR_LINE [--lose-temps] [--out crew.json]` | Manager | The slot's crew summary. A temp that never came in or went silent is clocked out as lost; one still working stays on the clock (`--lose-temps` clocks every temp out as lost). A workflow is treated the same, and one still going is named with the session it ends with. `--out` writes the log entry's crew list as JSON, for `board.py log add --crew-file`. It also runs the chart tools' selftests and the profile's `commands.end_shift`, and prints a NOTE for each with a problem |
 | `office.py rotate --by MGR_LINE [--json]` | Manager | One line for each session the roster knows: SPENT (its work is handed in, clean and merged or named), HOLD and why, or NEVER; then the idle benches and the seats the next block needs. Writes nothing |
 | `office.py retire ID --by MGR_LINE --archived --words "..."` | Manager | Records that a SPENT session was archived, on the user's word; `assign` then refuses that session |
 | `office.py handoff --by MGR_LINE [--out FILE]` | Manager | Writes the next manager's hand-off brief as Markdown (default `<office>/briefs/handoff-<slot>-<YYYYMMDD>.md`) and prints its path. Three sections are left for the manager to fill by hand. Never overwrites: a second call writes `<name>-2` |
@@ -198,7 +208,7 @@ The general manager's desk. Its badge is minted by `office.py gm`, and `--by` is
 | `gm.py inbox rule Q3 --by LINE --ruling "..." --source "..." [--settled]` | General manager | Rules from a source. Refused with no source, for a question already filed as a decision, and for one that touches what is the user's unless `--settled` |
 | `gm.py inbox escalate Q3 --by LINE [--recommend "a"] [--why "..."]` | General manager | Takes it to the user; prints the `decide ask` line |
 | `gm.py inbox close Q3 --by LINE --decision D31` | General manager | The user answered and the manager has been told |
-| `gm.py act --by LINE --kind K --what "..." --why "..." [--serves "APP-1"] [--words "..."]` | General manager | Logs a corrective action: `reorder`, `resize`, `stop`, `fix-round`, `review`, `workflow`, `unblock`, `escalate`; or a `research` use. Refused without `--words` when it touches what is the user's |
+| `gm.py act --by LINE --kind K --what "..." --why "..." [--serves "APP-1"] [--words "..."]` | General manager | Logs a corrective action: `reorder`, `resize`, `stop`, `fix-round`, `review`, `workflow`, `unblock`, `escalate`; or a `research` use. `--kind workflow --badge WFL-01` logs it against one workflow run. Refused without `--words` when it touches what is the user's (a workflow's caps and `workflow_ok` too) |
 | `gm.py actions [--last 10]`, `gm.py never` | Anyone | The log; what the general manager may and may never do |
 | `gm.py stand-down --by LINE` | General manager | Says how to leave the desk (`office.py clock-out`). Writes nothing |
 
@@ -355,7 +365,7 @@ Each edit sets `updated`, writes the state and rebuilds the map. Each command ta
 | Command | Writes | Notes |
 |---|---|---|
 | `board.py note --by MGR-1 "text"` | `notes` | A note at the top |
-| `board.py usage 12 [--stop 80] [--reset 2030-01-07T01:00-06:00]` | `usage` | A weekly-usage point, in percent. A later `--reset` starts a new line of points |
+| `board.py usage 12 [--stop 80] [--reset 2030-01-07T01:00-06:00] [--badge WFL-01 --when before\|after]` | `usage` | A weekly-usage point, in percent. A later `--reset` starts a new line of points. `--badge` and `--when` go together and mark the reading before or after that badge's run; with both, the command and `brief` (`usage.runs`) print the difference |
 | `board.py block 3 done [--note "text"]` | `shift.blocks[2]` | Statuses: `done`, `partial`, `skipped`, `in-progress`, `pending`, `blocked`, `paused` |
 | `board.py fail --what "text" [--lane L] [--run-id R] [--verdict V] [--plan P] [--owner O] [--status open\|planned\|fixed\|dropped] [--from R12,R13]` | `failures` | The next `F<nnn>`. Without `--status`, an entry with a plan and an owner is `planned`, any other `open` |
 | `board.py fail set F012 [--status open\|planned\|fixed\|dropped] [--note "text"] [--commit SHA] [--plan P] [--owner O]` | `failures` | Changes one that is filed: plans it, closes it, reopens it. Closing (`fixed`, `dropped`) takes `--note` or `--commit`, and records the day in `closed`; a note is dated and added to the notes before it. A `--what` under 10 characters is not filed (exit 3) |
@@ -364,7 +374,7 @@ Each edit sets `updated`, writes the state and rebuilds the map. Each command ta
 | `board.py now [--headline "text"] [--position "text"] [--tree <sha>\|auto]` | `now` | At least one of the three. `--tree auto` is the last commit on this branch that is not only records (the map's files, reports, notes, run records) |
 | `board.py rota set --date 2030-01-02 --slot day [--shift ID] [--manager MGR-2] [--ends 16:00] [--note "text"]` | `rota.days` | Writes or updates that day's slot entry. An empty `--ends` or `--note` takes the key out |
 | `board.py rota slots [--rr-min 90]` | `rota.slots[].rr`, `rota.rr_since` | Writes each slot's research-and-review window from its start (default length: `slots.review_window_min`), and sets `rota.rr_since` to now when it is missing |
-| `board.py checkpoint add --lane G1 --milestone M1 [--builder EMP-3] [--grader EMP-4] [--note "text"] [--block 3]` | `checkpoints`, `lanes`, and `checkpoint` on that block | A grader who is the builder is refused |
+| `board.py checkpoint add --lane G1 --milestone M1 [--builder EMP-3] [--grader EMP-4] [--note "text"] [--block 3]` | `checkpoints`, `lanes`, and `checkpoint` on that block | A grader who is the builder is refused, and so is a workflow (`WFL-n`) as the grader |
 | `board.py checkpoint set G1 [--builder ID] [--grader ID] [--note "text"]` | `checkpoints` | |
 | `board.py rounds open --id R1 --lane <lane or check> --cap 5 --by MGR-1 [--until-dry 2]` | `rounds` | Opens a loop of fix or review rounds, with its cap stated before round one. Refused (exit 3) while the lane has an open loop, so the count cannot be started again midway |
 | `board.py rounds add R1 --value 3 --commit SHA [--by EMP-3]` | `rounds`, and `failures` at a STOP | One round, on the commit it ran on. The value is a number that should fall: failures left, findings open. With `--until-dry` it is how many new things the round found. Prints GO ON, DONE or STOP. Refused (exit 3) after a STOP, after DONE and on a closed loop |
@@ -374,6 +384,7 @@ Each edit sets `updated`, writes the state and rebuilds the map. Each command ta
 | `board.py blocker rm 2\|"start of its text" --note "text" [--by MGR-1]` | `blockers`, `notes` | What it was and the note go to `notes` |
 | `board.py checklist add "text"`, `checklist done 2`, `checklist rm 2`, `checklist reset` | `checklist` | The list the next manager walks: add a line, tick one, remove one, clear the ticks |
 | `board.py shift set [--crew-max 4] [--heavy-ok yes\|no] [--milestone M1] [--when "text"] --by MGR-1 --words "the user's own words"` | `shift` | `crew_max` and `heavy_ok` are the user's numbers: `--words` is required with them, and is appended to the shift's `when` with the time |
+| `board.py shift set --workflow-ok [--off] --by MGR-1 --words "the user's own words"` | `shift` | The user allows workflows on this shift (`--off`: no longer). Recorded in `when` the same way. Goes with the other options of `shift set` |
 | `board.py shift blocks --file blocks.json` | `shift.blocks` | Replaces the current shift's blocks with a JSON list, before its work begins. Refused once a block is done, skipped, partial or in progress |
 | `board.py queue add --file shift.json [--at 1]` | `queue` | A queued shift has `id`, `title`, `crew_max` and `blocks` (each with a title). Ids are unique across the shift and the queue. Place 1 is promoted next |
 | `board.py queue rm ID --note "text" [--by MGR-1]`, `board.py queue move ID 1` | `queue` | |

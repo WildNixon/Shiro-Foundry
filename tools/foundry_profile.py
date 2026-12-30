@@ -92,6 +92,11 @@ DEFAULTS = {
         "stale_min": 45,           # an employee silent this long reads STALE
         "overdue_min": 15,         # this far past its finish reads OVERDUE
         "manager_stale_min": 120,
+        # a workflow (office.py hire --kind workflow). The user's numbers, set low on purpose: what a harness itself
+        # allows is not known here, and the lower of the two is what counts
+        "workflow_agents": 4,      # agents at work at once, over every workflow on the clock
+        "workflow_total": 12,      # agents in one run
+        "workflow_usage_margin": 10,  # no workflow is started within this many points of the usage stop
     },
     "resource": {                  # the one shared thing the crew queues for (a VM, a GPU, a device); name "" = none
         "name": "",

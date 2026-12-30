@@ -37,6 +37,11 @@
                                                     for a hire that can add code or tests), "assign first" for a
                                                     session, and a warning when a grader's new lane may not fit the gym
                                                     or when no checkpoint of its lane names a current builder
+    office.py hire --by MGR_LINE --name N --title reviewer|scout|triager --kind workflow --agents N [--total N]
+                   --budget 200k --job TEXT --eta 40m [--files TEXT] [--done-when TEXT] [--model ID]
+                                                    a badge for a run of many agents: --agents is how many work at
+                                                    once, --total how many in the whole run (default: --agents), --budget
+                                                    the tokens it may spend (200k, 1.5M or a number)
     office.py assign ID --session local_... [--by MGR_LINE] [--dry-run]
                                                     record the session that start_session returned (a manager's or a
                                                     founder's too); --by, when given, is the manager's line
@@ -117,13 +122,21 @@ line; FOUNDRY_DEBUG=1 prints the traceback); 3 refused (the message says why; a 
 
 Titles. A badge is hired on a card. The built-in cards: builder and fixer (role BUILDER, session or temp), grader
 (GRADER, session only, independent), reviewer (REVIEWER, session or temp, independent), scout, triager and cleaner
-(SCOUT, temp or session). A card says what the title does, what it may write and what it hands in, and the brief
+(SCOUT, temp or session); reviewer, scout and triager also as a workflow. A card says what the title does, what it may write and what it hands in, and the brief
 prints it as "Your card (title)". --role alone hires on the role's own card. A project adds or changes a card in
 the profile:
 
     [titles.auditor]
     like = "reviewer"                 # a built-in card to start from
     kinds = ["session"]               # and any of: role, kinds, does, may_write, hands_in, independent
+
+Workflows. A script that starts many agents is hired as one badge (WFL-n) and counts as one toward crew_max. The session
+that starts the script holds the badge: it clocks in, posts, hands in and clocks out, and the script's agents punch
+nothing. It runs in the hiring manager's own session (its host) and ends with it. The hire is refused for a builder or
+a grader, with no --budget, past limits.workflow_agents (every run on the clock counted together) or
+limits.workflow_total, on a shift with no workflow_ok (board.py shift set --workflow-ok --words "..."), and when the
+newest usage point is older than 4 hours or within limits.workflow_usage_margin points of the stop. It has no worktree
+and no commits: handin takes its report (--file or --text) and looks at no branch.
 
 Models. The brief prints `Model: <id>` when the profile's [models] names the title or the role (the title first),
 or when the hire gave --model. A title with a [flagged.<title>] table (model, trailer) is built on that model, the
@@ -162,6 +175,7 @@ import shutil
 import subprocess
 import sys
 import time
+from fractions import Fraction
 from pathlib import Path
 
 if len(sys.argv) > 1 and sys.argv[1] in ("selftest", "_stress"):
@@ -219,7 +233,10 @@ SLOT_PICK_LEAD_S = 60 * 60  # appoint --slot names the slot now or the next one 
 ROLES = ("FOUNDER", "GM", "MANAGER", "BUILDER", "GRADER", "REVIEWER", "SCOUT")
 TOP = ("FOUNDER", "GM", "MANAGER")  # outside the headcount, never OVERDUE, never hired
 SOLO = ("FOUNDER", "GM")  # a clock only: no finish estimate, no brief, never clocked out by the manager, never hires
-KINDS = ("SESSION", "TEMP")
+KINDS = ("SESSION", "TEMP", "WORKFLOW")
+HOSTED = ("TEMP", "WORKFLOW")  # these work inside the session of the badge that hired them, and end with it
+PREFIX = {"SESSION": "EMP", "TEMP": "TMP", "WORKFLOW": "WFL"}  # an employee badge's id, by its kind
+WORKFLOW_ROLES = ("REVIEWER", "SCOUT")  # what a workflow may be hired as: it reads, and never builds or grades
 RESULTS = ("done", "partial", "failed", "handed-off", "lost", "relieved", "cancelled")  # cancelled: hired and never used
 CLOSED = ("done", "handed-off", "cancelled")  # a badge whose last punch is a clock-out with one of these never clocks in again
 REFUSAL_LINE = (  # printed into every brief; a brief carries no journal tag, so none stands here
@@ -612,7 +629,7 @@ ROSTER_NEED = {"id": str, "line": str, "name": str, "role": str, "kind": str, "i
 ROSTER_MAY = {"session": str, "revoked": "time", "revoked_why": str, "shift": str, "slot": str, "slot_start": "time",
               "eta_s": "num", "job": str, "done_when": str, "files": str, "lane": str, "vmdir": str, "title": str,
               "by": str, "model": str, "adr": str, "host_badge": str, "host_session": str, "base_check": list,
-              "limit": dict}
+              "limit": dict, "agents": "num", "total": "num", "budget": "num"}
 
 
 def _is_a(v, want):
@@ -1184,15 +1201,15 @@ TITLE_CARDS = {
                        "the verdict the grader's code prints",
                "may_write": "only the measure's files ({grader_owned})",
                "hands_in": "the pinned measure and the verdict word, quoted from the grader's output"},
-    "reviewer": {"role": "REVIEWER", "kinds": ["session", "temp"], "independent": True,
+    "reviewer": {"role": "REVIEWER", "kinds": ["session", "temp", "workflow"], "independent": True,
                  "does": "reads a change or a plan it had no part in and says GO or NO-GO, its findings ranked by severity",
                  "may_write": "its review file only (under {reviews}/)",
                  "hands_in": "the review file: each finding with its file and line"},
-    "scout": {"role": "SCOUT", "kinds": ["temp", "session"], "independent": False,
+    "scout": {"role": "SCOUT", "kinds": ["temp", "session", "workflow"], "independent": False,
               "does": "reads and reports: research, a survey, a question answered with its sources",
               "may_write": "its report file only (under {research}/)",
               "hands_in": "the report file"},
-    "triager": {"role": "SCOUT", "kinds": ["temp", "session"], "independent": False,
+    "triager": {"role": "SCOUT", "kinds": ["temp", "session", "workflow"], "independent": False,
                 "does": "sorts failure reports: reproduces each, names the cause or the next check, and drafts its "
                         "failure entry",
                 "may_write": "its report file only (under {research}/)",
@@ -1238,7 +1255,7 @@ def title_cards():
             raw = t["kinds"] if isinstance(t["kinds"], list) else re.split(r"[,\s]+", str(t["kinds"]))
             kinds = [str(k).strip().lower() for k in raw if str(k).strip()]
             if not kinds or any(k.upper() not in KINDS for k in kinds):
-                problems.append(f"kinds {t['kinds']!r}: a list of session, temp")
+                problems.append(f"kinds {t['kinds']!r}: a list of session, temp, workflow")
             else:
                 card["kinds"] = kinds
         for k in CARD_TEXTS:
@@ -2013,6 +2030,201 @@ def lane_builder_warning(state, roster, lane):
             "run's record cannot say `independence: met`")
 
 
+# --- workflows: many agents under one badge ---
+
+def parse_tokens(text):
+    """hire --budget as a whole number of tokens: 200k, 1.5M or a plain number. A Refused names what it takes."""
+    m = re.fullmatch(r"([0-9]{1,12}(?:\.[0-9]{1,6})?)\s*([km]?)", str(text or "").strip().lower())
+    # exact, not a float: 2.01 * 1000 is a hair under 2010 as a float and would read as no whole number
+    n = Fraction(m.group(1)) * {"": 1, "k": 10**3, "m": 10**6}[m.group(2)] if m else 0
+    if n < 1 or n != int(n):
+        raise Refused(f"--budget {text!r}: the tokens the run may spend, as 200k, 1.5M or a whole number")
+    return int(n)
+
+
+def tokens_text(n):
+    """A number of tokens as a person says it: 200k, 1.5M, 950."""
+    n = _num(n)
+    if n is None:
+        return "not known"
+    for size, word in ((1e6, "M"), (1e3, "k")):
+        if n >= size and n % (size / 1000) == 0:
+            return f"{n / size:.6g}{word}"
+    return f"{n:.0f}"
+
+
+def workflow_text(b):
+    """What a workflow badge was hired for, in a few words; '' for any other badge."""
+    if b.get("kind") != "WORKFLOW":
+        return ""
+    return (f"up to {_num(b.get('agents')) or 0:g} agents at once, {_num(b.get('total')) or 0:g} in the run, "
+            f"budget {tokens_text(b.get('budget'))} tokens")
+
+
+def workflow_args(a, kind, role, title):
+    """{agents, total, budget} of a workflow hire, {} for the other kinds. Everything a workflow hire is refused for
+    that its own command line shows; workflow_refusal has the rest."""
+    given = [f"--{k}" for k in ("agents", "total", "budget") if getattr(a, k, None) is not None]
+    if kind != "WORKFLOW":
+        if given:
+            raise Refused(f"{', '.join(given)} belong{'s' if len(given) == 1 else ''} to --kind workflow: add it, or leave "
+                          f"{'it' if len(given) == 1 else 'them'} out for a {kind.lower()}")
+        return {}
+    if role not in WORKFLOW_ROLES:
+        raise Refused(f"a workflow is never hired as a {role}: " + (
+            "agents of one model that agree are one opinion, not a grade. Hire the grader as its own session "
+            "(--title grader --kind session --lane <lane>)" if role == "GRADER" else
+            "it has no worktree and no commits. Hire each builder on a badge and files of its own (--kind session or temp); "
+            "a workflow reads, as a reviewer, a scout or a triager"))
+    if a.budget is None:
+        raise Refused("a workflow needs --budget: the tokens the run may spend, said before it starts (--budget 200k)")
+    if a.agents is None:
+        raise Refused("a workflow needs --agents: how many of its agents work at once (and --total for how many in the "
+                      "whole run, when that is more)")
+    other = [f"--{k.replace('_', '-')}" for k in ("adr", "limit", "base_check") if getattr(a, k, None)]
+    if other:
+        raise Refused(f"{', '.join(other)}: for a badge that commits, and a workflow commits nothing. Leave it out, or hire "
+                      "a session or a temp for the change")
+    agents, total = a.agents, a.agents if a.total is None else a.total
+    if agents < 1 or total < agents:
+        raise Refused(f"--agents {agents} at once and --total {total} in the run: at least 1, and the total no smaller than "
+                      "what runs at once")
+    return {"agents": agents, "total": total, "budget": parse_tokens(a.budget)}
+
+
+def workflow_refusal(run, state, c, now):
+    """Why this shift takes no workflow of this size now, as one line that names the way out, or None."""
+    lim, board = (lambda k: _num(prof().get("limits." + k)) or 0), tool("board.py")
+    most, whole = lim("workflow_agents"), lim("workflow_total")
+    going = [b for b in headcount(c) if b["kind"] == "WORKFLOW"]
+    busy = sum(_num(b.get("agents")) or 0 for b in going)
+    if busy + run["agents"] > most:
+        return (f"{run['agents']} agent(s) at once" + (f" beside the {busy:g} of {', '.join(b['id'] for b in going)}" if busy else "")
+                + f" is past the profile's limits.workflow_agents ({most:g}): ask for fewer at once with more in --total"
+                + (", wait for that run to clock out" if busy else "") + ", or the user raises the limit in the profile")
+    if run["total"] > whole:
+        return (f"{run['total']} agents in the run is past the profile's limits.workflow_total ({whole:g}): split the job "
+                "into two runs, one after the other, or the user raises the limit in the profile")
+    sh = state.get("shift") if isinstance(state.get("shift"), dict) else {}
+    if sh.get("workflow_ok") is not True:
+        return (f"the shift {shift_facts(state)[0]} has no workflow_ok: only the user allows a workflow. Ask, then record "
+                f"the answer: `{board} shift set --workflow-ok --by <your badge id> --words \"<the user's own words>\"`")
+    u = usage_facts(state, now)
+    if u["old"] or u["at"] > now + 3600:  # a reading dated ahead of the clock would stay fresh until its date came
+        return (f"a workflow is started on a fresh reading of the week's usage, and {usage_text(u, now)}: read it in the "
+                f"app and record it, `{board} usage <percent>` (no older than {USAGE_FRESH_S // 3600} hours)")
+    margin = max(lim("workflow_usage_margin"), 0)  # below zero it would let a run start past the stop
+    if u["stop"] is None or u["last"] >= u["stop"] - margin:
+        return (f"the week's usage is too near its stop for a workflow: {usage_text(u, now)}, and the profile's "
+                f"limits.workflow_usage_margin keeps {margin:g} points free. Read the job with one temp instead, or ask "
+                "the user")
+    return None
+
+
+def workflow_brief(rec, mgr, state=None):
+    """The brief of a workflow badge: for the session that starts the script, with the text every agent of it gets. What
+    is the same for every run comes first and this run's own lines last."""
+    p, cmd, board = prof(), tool(), tool("board.py")
+    folder = f"<scratchpad>/{rec['id']}/"
+    lines = [
+        f"You start one workflow for {p.project}: a script that runs many agents under one badge. The badge and the job "
+        "are at the end of this brief. Before the script starts, clock in with the command there.",
+        "",
+        "One badge, one line on the clock:",
+        "- You, the session that starts the script, hold the badge: you clock in, post progress, hand in and clock out. "
+        "The script's agents run no office command and no board command, and get no badge line.",
+        "- Start it only where the user's own words allow a workflow and it can end inside the slot: it lives and dies with "
+        "this session. If the harness refuses to start it, that is the answer: clock out as failed and tell the manager.",
+        "- Write the agent count and the budget below into the script. At the budget it stops, and says what it left.",
+        "",
+        "What the script tells every agent (this text first and the same for all, its own question last):",
+        "- Read only. A command that writes runs in a worktree of the agent's own, never in the main checkout.",
+        "- Change no code, no roadmap, no road graph, no state, no gym file. Grade nothing, merge nothing, start no agent.",
+        "- Return findings, each one JSON object: where (path:line, from the checkout's top), what, severity (high, med, "
+        "low), mark (R when you made it happen, with the command in repro; S when you only read it; X when you looked "
+        f"into it and it is not one), by (the badge id below). `{tool('findings.py')} merge` joins them.",
+        "- Say what you did not look at. Nothing found is an answer; a guess is not a finding.",
+        "",
+        "What comes out is a finding, however many agents agree on it: never a grade and never a milestone, which moves on a "
+        "counted run. Where the card below asks for GO or NO-GO, hand in the findings; the manager decides on them.",
+        "",
+        "The hand-in. It holds the findings, and these three lines, each on a line of its own:",
+        "    Run: <the run's id, as the harness names it>",
+        "    Agents: <how many ran> (<how many gave no answer, and which part each had>)",
+        "    Not covered: <what nobody read or checked, and why; \"nothing\" when that is so>",
+        "It has no branch and no commits, so the check reads the report only.",
+        REFUSAL_LINE,
+        "While a counted run is queued or a freeze is on, nothing in the main checkout may change, tracked or not.",
+        f"Post progress at least every 30 min:  {cmd} progress --badge \"<the badge line>\" --pct N --eta 20m --note "
+        "\"what the run is on\"",
+        f"Log a hole or a failure of the process when you hit it:  {tool('journal.py')} add --badge \"<the badge line>\" "
+        "--kind hole|failure|improvement --what \"...\" --fix \"<a draft fix>\"",
+    ]
+    known = [str(k) for k in ((state or {}).get("tooling_known") or []) if k]
+    if known:
+        lines.append("Known tooling bugs and their workarounds (state.tooling_known):")
+        lines += [f"    - {k}" for k in known]
+    lines += ["", f"This run: badge {rec['id']} ({rec['name']}, {title_text(rec)}), hired by the manager {mgr['id']}."]
+    lines += card_lines(rec) + model_lines(rec)
+    lines += [f"Agents: at most {_num(rec.get('agents')) or 0:g} at once and {_num(rec.get('total')) or 0:g} in the whole run.",
+              f"Budget: {tokens_text(rec.get('budget'))} tokens for the whole run.",
+              f"Job: {rec['job']}"]
+    if rec.get("done_when"):
+        lines.append(f"Done when: {rec['done_when']}")
+    if rec.get("lane"):
+        lines.append(f"Lane: {rec['lane']} (read about it; its verdict is its grader's)")
+    if rec.get("files"):
+        lines.append(f"Files: {rec['files']} (what the run reads, or where its report goes; no commit comes from this badge)")
+    if rec.get("vmdir") == RQ:
+        lines.append(f"{res_name()[:1].upper() + res_name()[1:]}: through the queue only, one job at a time for the whole run, "
+                     f"`{tool('rq.py')} run --id {rec['id']} --job \"...\" --max {p.get('resource.default_max') or '30m'} -- <command>`")
+    elif rec.get("vmdir"):
+        lines.append(f"Seat: {p.get('resource.seat_env') or 'FOUNDRY_SEAT'}={rec['vmdir']} on {res_name()}, one command at a "
+                     "time for the whole run")
+    lines += [f"Approximate time: {ago(rec.get('eta_s') or 0)} from your clock-in.",
+              manager_now_line(),
+              "In this order:",
+              f"    {board} usage <percent> --badge {rec['id']} --when before     (the week's usage, read in the app)",
+              f"    {cmd} clock-in --badge \"{rec['line']}\"",
+              f"    ... the script; keep each agent's answer as a file under {folder} ...",
+              f"    {cmd} handin --badge \"<the badge line>\" --file {folder}report.md     (or --text \"...\")",
+              f"    {board} usage <percent> --badge {rec['id']} --when after",
+              f"    {cmd} clock-out --badge \"<the badge line>\" --result done|partial|failed --note \"...\"",
+              "The two usage lines are the manager's to run, in the main checkout."]
+    return "\n".join(lines)
+
+
+RUN_LINES = (("Run", "the run's id"), ("Agents", "how many agents ran"),
+             ("Not covered", "what nobody read or checked, and why (\"nothing\" when that is so)"))
+
+
+def workflow_handin(rec, body, c):
+    """The hand-in check of a workflow: its report, and nothing of git's. The same (problems, warnings) as
+    handin_checks."""
+    bad, warn = [], []
+    if not body.strip():
+        return ["no report: a workflow hands in its findings and what it did not cover, with --file REPORT.md or "
+                "--text \"...\""], warn
+    said = {}
+    for name, what in RUN_LINES:
+        m = re.search(rf"^[ \t\ufeff>*#_-]*{name}[*_]*\s*:[*_]*[ \t]*(\S.*)$", body, re.I | re.M)
+        if m:
+            said[name] = m.group(1)
+        else:
+            warn.append(f"the report has no line `{name}: ...` ({what})")
+    ran = re.match(r"\d{1,6}", said.get("Agents", ""))
+    if ran and int(ran.group()) > (_num(rec.get("total")) or 0):
+        warn.append(f"{ran.group()} agents ran and the hire allowed {_num(rec.get('total')) or 0:g} in the run: say so to the "
+                    "manager")
+    since = next((b["in_at"] for b in c.get("badges", ()) if b["id"] == rec["id"]), None)
+    left = new_leftovers(main_checkout(), since) if since else []
+    if left:
+        warn.append(f"{len(left)} untracked file(s) in the main checkout are newer than the run's clock-in ({', '.join(left[:6])}"
+                    f"{' …' if len(left) > 6 else ''}): a workflow writes nothing there; name to the manager each one that is "
+                    "the run's")
+    return bad, warn
+
+
 def cmd_hire(a, d, now):
     key = load_key(d)
     state = read_state()
@@ -2042,12 +2254,14 @@ def cmd_hire(a, d, now):
     else:
         raise Refused("hire needs --role or --title")
     if kind not in KINDS:
-        raise Refused(f"kind {a.kind!r}: session or temp")
+        raise Refused(f"kind {a.kind!r}: session, temp or workflow")
+    run = workflow_args(a, kind, role, title)
     if role == "GRADER" and kind != "SESSION":
         raise Refused("a GRADER is its own session: a subagent of the manager is not independent of the build")
     if card.get("kinds") and kind.lower() not in card["kinds"]:
-        raise Refused(f"title {title} is hired as {' or '.join(card['kinds'])}, not as a {kind.lower()}"
-                      + (": its card says independent, and a subagent of the manager is not" if card.get("independent") else ""))
+        raise Refused(f"title {title} is hired as {' or '.join(card['kinds'])}, not as a {kind.lower()}" + (
+            " (its card's `kinds` in the profile says which; the built-in reviewer, scout and triager take one)" if run else
+            ": its card says independent, and a subagent of the manager is not" if card.get("independent") else ""))
     if role == "GRADER" and not a.lane:
         raise Refused("a GRADER is hired for a lane (--lane G1)")
     model = (getattr(a, "model", None) or "").strip()
@@ -2085,6 +2299,9 @@ def cmd_hire(a, d, now):
         if len(hc) >= crew_max:
             raise Refused(f"the shift {shift_id} is at its crew_max of {crew_max} "
                           f"({', '.join(b['id'] + ' ' + b['name'] for b in hc)}); clock someone out or raise crew_max with a note")
+        no = workflow_refusal(run, state, c, now) if run else None
+        if no:
+            raise Refused(no)
         if role == "GRADER" and any(b.get("lane") == a.lane and b["role"] == "GRADER" for b in hc):
             raise Refused(f"lane {a.lane} already has a GRADER on this shift")
         seat = seat_arg(a)
@@ -2098,22 +2315,23 @@ def cmd_hire(a, d, now):
         hslot = hire_slot(rota_slots(state), mgr, now)
         # last of all under the lock, so a hire refused above uses no number up
         adr = {"adr": reserve_adr(d, main_checkout(), now, adr_taken)} if a.adr else {}
-        # a temp works in the session of the badge whose signed line hired it, as the roster holds it
+        # a temp (and a workflow) works in the session of the badge whose signed line hired it, as the roster holds it
         # now; never typed in. No session there: both stay empty, and the hire still goes through.
-        hs = (mgr.get("session") or "") if kind == "TEMP" else ""
-        host = {"host_badge": mgr["id"] if hs else "", "host_session": hs} if kind == "TEMP" else {}
-        rec = mint(d, key, roster, prefix="EMP" if kind == "SESSION" else "TMP", name=a.name, role=role, kind=kind,
+        hs = (mgr.get("session") or "") if kind in HOSTED else ""
+        host = {"host_badge": mgr["id"] if hs else "", "host_session": hs} if kind in HOSTED else {}
+        rec = mint(d, key, roster, prefix=PREFIX[kind], name=a.name, role=role, kind=kind,
                    state=state, now=now, slot=hslot, job=a.job, done_when=a.done_when or "", lane=a.lane or "", vmdir=seat,
                    files=files, eta_s=eta_s, by=mgr["id"], title=title,
                    **({"model": model} if model else {}), **({"base_check": shas} if shas else {}), **adr, **host,
-                   **({"limit": limit} if limit else {}))
+                   **({"limit": limit} if limit else {}), **run)
         write_roster(d, roster)
     plate(d, rec)
     print(f"hired {rec['id']} {rec['name']} ({title_text(rec)}, {kind.lower()}); crew {len(hc) + 1} of {crew_max} on {shift_id}")
     m_id, m_from = model_of(rec)
     if m_id:
         print(f"  model: {m_id} ({m_from}): set the session to it before it starts"
-              + ("; a temp runs on the model its Agent call names" if kind == "TEMP" else ""))
+              + ("; a temp runs on the model its Agent call names" if kind == "TEMP" else
+                 "; the script's agents run on the model the script names" if run else ""))
     if flagged and flagged["trailer"]:
         print(f"  flagged title: every commit ends with `{flagged['trailer']}` (handin checks it); its commits get an "
               "in-depth review")
@@ -2121,19 +2339,25 @@ def cmd_hire(a, d, now):
         print(f"  host: {rec['id']} works in {mgr['id']}'s session {hs} (from the roster at the hire)" if hs else
               f"  ! no host: {mgr['id']} has no session in the roster, so a build by this temp cannot be graded as "
               "independent")
+    if run:
+        print(f"  workflow: {workflow_text(rec)}; one badge, one of crew_max. It runs in "
+              + (f"{mgr['id']}'s session {hs} and ends with it" if hs else
+                 f"{mgr['id']}'s session, which the roster does not know, and ends with it"))
+        print(f"  its cost: `{tool('board.py')} usage <percent> --badge {rec['id']} --when before` now, and `--when after` once it "
+              "has handed in")
     if rec.get("adr"):
         print(f"  ADR {rec['adr']} reserved for {rec['id']} ({(d / ADR_COUNTER).as_posix()})")
     if lane_filled:
         print(f"  lane {a.lane}: the grader's files were filled from its lane: {', '.join(lane_filled)}")
     mb = main_branch()
     rc_b, tip = git(["rev-parse", "--short=10", mb], main_checkout())
-    if rc_b == 0 and tip.strip():
+    if rc_b == 0 and tip.strip() and not run:
         print(f"  base: {mb} is at {tip.strip()} now. A worktree cut there hands in as it is; one cut from another commit "
               f"(a branch of a branch, a reviewed commit) hands in with `handin --base <that commit>`, and its brief "
               "says so")
     for w in forced:
         print(f"  ! --force-files: {w}")
-    if unchecked_note(a.files):
+    if unchecked_note(a.files) and not run:  # its hand-in checks no file
         print(f"  ! files: {unchecked_note(a.files)}")
     for w in vendored_warnings(a.files):
         print(f"  ! vendored: {w}")
@@ -2141,7 +2365,7 @@ def cmd_hire(a, d, now):
         print(f"  ! report path: {w}")
     for w in harness_warnings(a.files, kind):
         print(f"  ! harness config: {w}")
-    for x in size_lines(files):
+    for x in size_lines(files) if not run else []:
         print(f"  {x}")
     gw = gym_room_warning(a.lane) if role == "GRADER" and a.lane else None
     if gw:
@@ -2154,7 +2378,8 @@ def cmd_hire(a, d, now):
               "this badge, and paste the badge line whole; a session that still holds a badge gets its next job only "
               "after it clocks out (`assign --dry-run` says first whether it may take one)")
     print(f"badge: {rec['line']}")
-    print("\n--- brief (paste into start_session's prompt or the Agent prompt) ---")
+    print("\n--- brief (" + ("for the session that starts the script" if rec.get("kind") == "WORKFLOW" else
+                            "paste into start_session's prompt or the Agent prompt") + ") ---")
     print(brief(rec, mgr, state))
     return 0
 
@@ -2511,6 +2736,8 @@ def tests_lines(rec):
 
 
 def brief(rec, mgr, state=None):
+    if rec.get("kind") == "WORKFLOW":
+        return workflow_brief(rec, mgr, state)
     p = prof()
     cmd = tool()
     res = res_name()
@@ -2646,6 +2873,9 @@ def cmd_assign(a, d, now):
         rec = roster["badges"].get(a.id)
         if not rec:
             raise Refused(f"no badge {a.id}")
+        if rec["kind"] == "WORKFLOW":
+            raise Refused(f"{a.id} is a workflow: it has no session of its own and runs in its host's ({host_words(rec)}). For a "
+                          "run in another session, hire that session (--kind session) for the job")
         c = crew(d, now)
         by = None
         if getattr(a, "by", None):  # optional: when given, it is the manager's line, never a founder's
@@ -2710,6 +2940,8 @@ def cmd_amend(a, d, now):
                           f"amend would reach no one. {CLOSED_REMEDY[None]}, with a new brief for the new work")
         if rec.get("revoked") or me["status"] in ("OUT", "REVOKED"):
             raise Refused(f"{a.id} is clocked out; hire again instead of amending")
+        if limit and rec["kind"] == "WORKFLOW":
+            raise Refused(f"--limit: {a.id} is a workflow and commits nothing, so there are no lines to count. Leave it out")
         handed = [e for e in read_events(d) if e["id"] == a.id and e["ev"] == "handin" and e.get("ok")
                   and e["at"] >= (me["in_at"] or 0) and e["at"] <= now]
         was = {}
@@ -2744,7 +2976,7 @@ def cmd_amend(a, d, now):
         print(f"  ! vendored: {w}")
     for w in forced:
         print(f"  ! --force-files: {w}")
-    if (a.add_files or a.set_files) and unchecked_note(rec.get("files", "")):
+    if (a.add_files or a.set_files) and rec["kind"] != "WORKFLOW" and unchecked_note(rec.get("files", "")):
         print(f"  ! files: {unchecked_note(rec.get('files', ''))}")
     if a.job or a.done_when or a.add_files or a.set_files:  # the amended brief against the amended files
         for w in report_path_warnings(rec.get("files", ""), rec.get("job", ""), rec.get("done_when", "")):
@@ -2752,7 +2984,11 @@ def cmd_amend(a, d, now):
     if a.add_files or a.set_files:  # the amended files on a temp badge
         for w in harness_warnings(rec.get("files", ""), rec.get("kind", "")):
             print(f"  ! harness config: {w}")
-    print(f"tell {a.id} ({rec.get('session') or 'no session recorded'}) by message: the badge line is unchanged")
+    if rec["kind"] == "WORKFLOW":
+        print(f"  ! agents already running have the old text: this reaches {a.id} only if its script has not started. Its "
+              f"agents and budget stay as hired ({workflow_text(rec)}); for others, clock it out and hire again")
+    else:
+        print(f"tell {a.id} ({rec.get('session') or 'no session recorded'}) by message: the badge line is unchanged")
     print_brief(rec, mgr)
     return 0
 
@@ -2760,7 +2996,8 @@ def cmd_amend(a, d, now):
 def print_brief(rec, mgr):
     """The badge line and the brief as `hire` printed it, from the roster record as it is now."""
     print(f"badge: {rec['line']}")
-    print("\n--- brief (paste into start_session's prompt or the Agent prompt) ---")
+    print("\n--- brief (" + ("for the session that starts the script" if rec.get("kind") == "WORKFLOW" else
+                            "paste into start_session's prompt or the Agent prompt") + ") ---")
     print(brief(rec, {"id": rec.get("by") or mgr["id"]}, safe_state()[0]))
 
 
@@ -3679,7 +3916,12 @@ def cmd_handin(a, d, now):
     if a.file and not Path(a.file).is_file():
         raise Refused(f"--file {a.file!r}: no such file" + (" (a hire that cannot write one passes its report with --text)"))
     base = a.base or main_branch()
-    bad, warn, facts = handin_checks(rec, Path(a.repo) if a.repo else Path.cwd(), base, commits, c, report=a.file)
+    run = rec["kind"] == "WORKFLOW"  # a report and no branch: nothing of git's is looked at
+    if run and commits:
+        raise Refused(f"--commits: {rec['id']} is a workflow and commits nothing. Hand in its report without it; a fix it "
+                      "found is a builder's or a fixer's badge")
+    bad, warn, facts = ([], [], {"commits": [], "files": [], "tip": "", "branch": "", "worktree": ""}) if run else \
+        handin_checks(rec, Path(a.repo) if a.repo else Path.cwd(), base, commits, c, report=a.file)
     out = d / "handins" / f"{rec['id']}.md"
     mark = "## The employee's report"
     body = ""
@@ -3690,22 +3932,27 @@ def cmd_handin(a, d, now):
     elif out.is_file():  # a re-run without --file keeps the report an earlier run filed
         old = out.read_text(encoding="utf-8", errors="replace")
         body = old.split(mark, 1)[1].strip() if mark in old else ""
+    if run:
+        w_bad, w_warn = workflow_handin(rec, body, c)
+        bad, warn = bad + w_bad, warn + w_warn
     verdict = "READY" if not bad else "NOT READY"
     lines = [f"# Hand-in {rec['id']} {rec['name']} ({title_text(rec)}): {verdict}",
              "",
              f"- checked {local(now):%Y-%m-%d %H:%M %Z} by `office.py handin`{' (run by ' + by + ')' if by else ''}: "
              f"{len(bad)} problem(s), {len(warn)} warning(s)",
+             *([f"- workflow: hired for {workflow_text(rec)}; host {host_words(rec)}",
+                "- no branch and no commits: the report was checked, and no worktree was looked at"] if run else [
              f"- worktree: {facts['worktree']}" + (" (the main checkout)" if facts["in_main"] else ""),
              f"- branch: {facts['branch']} at {facts['tip']}" + (f", forked from {base} at {facts['base']}" if facts.get("base") else ""),
              f"- commits ({len(facts['commits'])}): {', '.join(facts['commits']) or 'none'}",
-             f"- files changed ({len(facts['files'])}): {', '.join(facts['files'][:40]) or 'none'}" + (" …" if len(facts["files"]) > 40 else ""),
+             f"- files changed ({len(facts['files'])}): {', '.join(facts['files'][:40]) or 'none'}" + (" …" if len(facts["files"]) > 40 else "")]),
              f"- job: {rec.get('job', '')}",
              f"- done when: {rec.get('done_when') or '(none given)'}"]
     if "handin_check" in facts:
         lines.append(f"- the project's hand-in check (`{prof().get('measure.handin_check')}`): {facts['handin_check']}")
     if facts.get("limit"):
         lines.append("- net lines against the brief's limit: " + ", ".join(f"{k} {v}" for k, v in facts["limit"].items()))
-    built = build_line(facts)
+    built = "" if run else build_line(facts)
     lines += [f"- PROBLEM: {x}" for x in bad] + [f"- warning: {x}" for x in warn] + ([f"- {built}"] if built else [])
     if body:
         lines += ["", mark, "", body.rstrip()]
@@ -3718,7 +3965,8 @@ def cmd_handin(a, d, now):
                          "problems": len(bad), "warnings": len(warn),
                          **({"for": rec["id"]} if by else {})})
     print(f"hand-in check for {rec['id']}: {verdict} ({len(bad)} problem(s), {len(warn)} warning(s))")
-    print(f"  {facts['branch']} at {facts['tip']} in {facts['worktree']}; {len(facts['commits'])} commit(s), {len(facts['files'])} file(s)")
+    if not run:
+        print(f"  {facts['branch']} at {facts['tip']} in {facts['worktree']}; {len(facts['commits'])} commit(s), {len(facts['files'])} file(s)")
     for x in bad:
         print(f"  PROBLEM  {x}")
     for x in warn:
@@ -3730,8 +3978,12 @@ def cmd_handin(a, d, now):
                                              "  (no --file or --text: the check only; pass your report with one)"))
     if kept:
         print(f"  the earlier hand-in, with another report, is kept as {kept.as_posix()}")
-    print("  fix the problems and run it again; then clock out with the same commits" if bad else
-          f"  then: clock-out --result … --commits {','.join(facts['commits']) or '<none>'}")
+    if run:
+        print("  give the report and run it again" if bad else
+              f"  then: `{tool('board.py')} usage <percent> --badge {rec['id']} --when after`, and clock-out --result …")
+    else:
+        print("  fix the problems and run it again; then clock out with the same commits" if bad else
+              f"  then: clock-out --result … --commits {','.join(facts['commits']) or '<none>'}")
     if not bad and rec.get("role") == "BUILDER" and rec.get("kind") != "TEMP":  # a temp has one go
         print("  but stay clocked in until the manager says the review is in, unless your brief says otherwise: a badge "
               "that clocked out as done cannot come back for a fix round")
@@ -3786,6 +4038,8 @@ def cmd_me(a, d, now):
           f"last heard {hhmm(me['heard'], now)}; session {rec.get('session') or 'not recorded'}")
     if missing and state_file().exists():
         print(f"note: {missing}")
+    if rec["kind"] == "WORKFLOW":
+        print(f"your run: {workflow_text(rec)}; it runs in {host_words(rec)} and ends with that session")
     if rec["kind"] == "TEMP":
         print(f"your host: {host_words(rec)} (the session you work in; `office.py host {rec['id']}` says how it is known)")
     m_id, m_from = model_of(rec)
@@ -3803,7 +4057,7 @@ def cmd_me(a, d, now):
     mb = main_branch()
     # a session in the main checkout is never told to work on the main branch; the manager, the founder and the G.M.
     # work there by their office, so the line is for every other badge
-    if rc == 0 and br.strip() == mb and rec.get("role") not in TOP:
+    if rc == 0 and br.strip() == mb and rec.get("role") not in TOP and rec["kind"] != "WORKFLOW":
         print(f"  you are on {mb}: never commit here. Cut {prof().get('git.branch_prefix', 'claude/')}<job> (from {mb}, or "
               "the sha your brief names) in your own worktree, as the brief's branch line says")
     ins = [e["at"] for e in read_events(d) if e["ev"] == "in" and e["id"] == rec["id"]]
@@ -3916,6 +4170,9 @@ def cmd_clock_out(a, d, now):
         else:
             rec = verify_line(key, roster, a.badge)
             note = a.note
+        if commits and rec["kind"] == "WORKFLOW":
+            raise Refused(f"--commits: {rec['id']} is a workflow and commits nothing. Clock it out without; a commit belongs to "
+                          "the badge that made it")
         me = next(b for b in c["badges"] if b["id"] == rec["id"])
         # a badge marked lost whose own agent clocks out was alive after all: its result is taken and recorded
         back = not a.by and not me["on"] and me["result"] == "lost"
@@ -3930,6 +4187,10 @@ def cmd_clock_out(a, d, now):
             and not any(e["ev"] == "handin" and e.get("for", e["id"]) == rec["id"] for e in read_events(d))):
         print("  note: no hand-in check on record for this badge (office.py handin, run in your worktree); the manager "
               "will run the same checks before the merge")
+    if (rec["kind"] == "WORKFLOW" and a.result in ("done", "partial")
+            and not any(e["ev"] == "handin" and e.get("for", e["id"]) == rec["id"] for e in read_events(d))):
+        print(f"  note: no hand-in on record for this run, so what it found and did not cover is nowhere: `{tool()} handin "
+              "--badge ... --file REPORT.md` still takes it")
     return 0
 
 
@@ -3979,6 +4240,8 @@ def cmd_roster(a, d, now):
               f"heard {hhmm(b['heard'], now)}" + (f"; {res}: {b['vm']}" if b.get("vm") else "") +
               (f"; \"{b['note']}\"" if b["note"] else ""))
         print(f"        job: {b.get('job', '')}")
+        if workflow_text(b):
+            print(f"        workflow: {workflow_text(b)}")
         if rq_start_text(b, now):  # the short form: `me` prints the conditions
             print(f"        queue {rq_start_text(b, now).split(' if every job')[0]}"
                   + ("" if b.get("vm_start_why") else " (an estimate, not a bound)"))
@@ -4057,18 +4320,23 @@ def cmd_end_shift(a, d, now):
         mgr = manager_of(d, key, roster, a.by, c)
         # a temp on the clock carries over to the next manager, a silent one too (an agent deep in a long check
         # posts nothing for an hour and still works); only --lose-temps clocks those out. One never clocked in is lost.
-        temps = [b for b in c["badges"] if b["kind"] == "TEMP" and (b["status"] == "HIRED" or a.lose_temps and b["on"])]
+        # A workflow still going is treated the same way.
+        temps = [b for b in c["badges"] if b["kind"] in HOSTED and (b["status"] == "HIRED" or a.lose_temps and b["on"])]
         for b in temps:
             append_event(d, {"at": now, "id": b["id"], "ev": "out", "result": "lost", "note": f"still in at {mgr['id']}'s end-shift"})
         append_event(d, {"at": now, "id": mgr["id"], "ev": "shift-end", "note": f"slot {slot}, shift {shift_facts(state)[0]}"})
     c = crew(d, now)
     worked = [b for b in c["badges"] if b["role"] not in TOP and (b["on"] or (b["out_at"] or 0) >= s0 or b["issued"] >= s0)]
-    print(f"end of slot {slot} ({hhmm(s0, now)}-{hhmm(s1, now)}) by {mgr['id']}; temps clocked out: {', '.join(b['id'] for b in temps) or 'none'}")
+    print(f"end of slot {slot} ({hhmm(s0, now)}-{hhmm(s1, now)}) by {mgr['id']}; temps and workflows clocked out: {', '.join(b['id'] for b in temps) or 'none'}")
     carry = [b for b in worked if b["on"]]
     if carry:
         print("  still on the clock (they carry over to the next slot's manager): " + ", ".join(
             f"{b['id']} {b['name']} {b['pct']}%" + (f" {b['status']}, host {host_words(b)}" if b["status"] != "UP" else "")
             for b in carry))
+    for b in carry:
+        if b["kind"] == "WORKFLOW":
+            print(f"  {b['id']} is a workflow still going in {host_words(b)}: it ends with that session, and no other can take it "
+                  "up. Keep the session open until it hands in, or clock it out as lost, and say which in the hand-off")
     summary = [f"{b['id']} {b['name']} ({b['role'].lower()}{', ' + b['session'] if b.get('session') else ''}): "
                f"{b['result'] or ('on the clock ' + str(b['pct']) + '%')}, {b['hours']:.1f} h" for b in worked]
     print("  the log entry's crew field:")
@@ -4237,6 +4505,15 @@ def usage_text(u, now):
     if _num(u.get("last")) is None:
         return f"no usage point recorded; {stop}"
     return f"{u['last']:g}% at {hhmm(u['at'], now)} ({ago(now - u['at'])} ago); {stop}"
+
+
+def unread_runs(state, c):
+    """The workflows that ended with a usage point marked `before` in this week's points and none marked `after`."""
+    u = state.get("usage") if isinstance(state.get("usage"), dict) else {}
+    seen = {w: {p.get("badge") for p in u.get("points") or [] if isinstance(p, dict) and p.get("when") == w
+                and isinstance(p.get("badge"), str)} for w in ("before", "after")}
+    return [b["id"] for b in c["badges"] if b["kind"] == "WORKFLOW" and b["status"] == "OUT"
+            and b["result"] not in ("cancelled",) and b["id"] in seen["before"] - seen["after"]]
 
 
 def open_decisions(state):
@@ -4440,6 +4717,9 @@ def round_facts(d, state, missing, now):
         last = f"the last is {u['last']:g}% at {hhmm(u['at'], now)}" if u["last"] is not None else "none is recorded"
         need("usage", f"no usage point in the last {USAGE_FRESH_S // 3600} hours ({last}): read the plan's weekly usage "
                       f"and record it, `{board} usage <percent>`")
+    for bid in unread_runs(state, c):
+        need("usage", f"the workflow {bid} has ended and has a usage reading from before it and none from after: read the "
+                      f"week's usage and record it, `{board} usage <percent> --badge {bid} --when after`")
     # (b) what waits on the user
     for x in open_decisions(state):
         before = f" (needed before {x['needed_before']})" if x.get("needed_before") else ""
@@ -4492,7 +4772,8 @@ def round_facts(d, state, missing, now):
         if b["role"] in TOP:
             continue
         who = f"{b['id']} {b['name']} ({title_text(b)})"
-        sess = f"session {b['session']}" if b.get("session") else "no session recorded"
+        sess = (f"it runs in {host_words(b)}" if b["kind"] == "WORKFLOW" else
+                f"session {b['session']}" if b.get("session") else "no session recorded")
         if b["status"] in ("STALE", "OVERDUE"):
             need("crew", f"{who} is {b.get('status_text') or b['status']}, last heard {hhmm(b['heard'], now)} ({sess}): "
                          "look at its session, then message it or clock it out as lost")
@@ -4531,7 +4812,8 @@ def round_facts(d, state, missing, now):
                      "text": f"{b['id']} {b['name']} {title_text(b)} {b['kind'].lower()}: "
                              f"{b.get('status_text') or b['status']} {b['pct']}% {eta}; heard {hhmm(b['heard'], now)}"
                              + (f"; {res_name()}: {b['vm']}" if b.get("vm") else "")
-                             + f"; {b.get('session') or 'no session'}"})
+                             + (f"; {workflow_text(b)}; runs in {host_words(b)}" if b["kind"] == "WORKFLOW" else
+                                f"; {b.get('session') or 'no session'}")})
     seats = []
     if has_resource():
         held = {h["lane"]: h for h in rq["holds"]}
@@ -4712,6 +4994,9 @@ def rotate_facts(d, state, now, quick=False, c=None):
             rows.append(row)
             continue
         why = []
+        hosts = [x["id"] for x in c["badges"] if x["kind"] == "WORKFLOW" and x["on"] and x.get("host_session") == sess]
+        if hosts:
+            why.append(f"the workflow {', '.join(hosts)} runs in it and ends with it")
         if b["status"] in LIVE:
             why.append("on the clock" if b["status"] != "HIRED" else "hired, not clocked in yet")
         hi = next((e for e in reversed(mine) if e["ev"] == "handin"), None)
@@ -4896,7 +5181,9 @@ def cmd_handoff(a, d, now):
     L += ["", f"## On the clock ({len(on)})", ""]
     for b in on:
         eta = hhmm(b["eta"], now) if b.get("eta") and b["role"] not in SOLO else "none"
-        L.append(f"- {b['id']} {b['name']}, {title_text(b)}, {b['kind'].lower()}, session {b.get('session') or 'not recorded'}: "
+        where = (f"runs in {host_words(b)} and ends with that session" if b["kind"] == "WORKFLOW" else
+                 f"session {b.get('session') or 'not recorded'}")
+        L.append(f"- {b['id']} {b['name']}, {title_text(b)}, {b['kind'].lower()}, {where}: "
                  f"{b.get('job') or '(no job text)'}; {b['pct']}%, finish ~{eta}; {b.get('status_text') or b['status']}")
     if not on:
         L.append("- nobody")
@@ -5083,7 +5370,7 @@ def host_words(b):
 
 
 def host_text(b):
-    return f" (host {host_words(b)})" if b.get("kind") == "TEMP" else ""
+    return f" (host {host_words(b)})" if b.get("kind") in HOSTED else ""
 
 
 NO_HIRE_SESSION = "the office cannot show the hiring badge's session at the hire"
@@ -5112,7 +5399,7 @@ def cmd_host(a, d, now):
         rec = read_roster(d)["badges"].get(a.id or "")
         if not rec:
             raise Refused(f"no badge {a.id}" if a.id else "host needs a badge id, or --backfill --by <the manager's line>")
-        if rec["kind"] != "TEMP":
+        if rec["kind"] not in HOSTED:
             print(f"{rec['id']} is a session badge: no host; its own session is {rec.get('session') or 'not recorded'}")
             return 0
         fill = next((e for e in reversed(read_events(d)) if e.get("ev") == "host" and e.get("for") == rec["id"]), None)
@@ -5122,7 +5409,7 @@ def cmd_host(a, d, now):
                else "recorded at the hire: the hiring badge had no session, so no session was recorded"
                if "host_session" in rec else "hired before the office recorded hosts; host --backfill may fill it")
         print(f"{rec['id']} {rec['name']}: host {host_words(rec)}; {how}")
-        if not rec.get("host_session"):
+        if not rec.get("host_session") and rec["kind"] == "TEMP":
             print(f"  a build by {rec['id']} cannot be graded as independent: the office does not know its session")
         return 0
     if not a.by:
@@ -5133,7 +5420,9 @@ def cmd_host(a, d, now):
         if a.id and a.id not in roster["badges"]:
             raise Refused(f"no badge {a.id}")
         if a.id and roster["badges"][a.id]["kind"] != "TEMP":
-            raise Refused(f"{a.id} is not a temp: a session badge has its own session, never a host")
+            raise Refused(f"{a.id} is not a temp: a session badge has its own session, never a host" if
+                          roster["badges"][a.id]["kind"] == "SESSION" else
+                          f"{a.id} is a workflow: its host was recorded at the hire, and nothing is left to fill")
         todo = [roster["badges"][a.id]] if a.id else [b for b in roster["badges"].values() if b["kind"] == "TEMP"]
         filled, events = [], read_events(d)
         for rec in todo:
@@ -7114,7 +7403,7 @@ def _selftest(tmp):
            set(TITLE_CARDS) == {"builder", "fixer", "grader", "reviewer", "scout", "triager", "cleaner"}
            and cards["grader"]["kinds"] == ["session"] and cards["grader"]["independent"] and cards["reviewer"]["independent"]
            and cards["cleaner"]["role"] == "SCOUT" and cards["fixer"]["role"] == "BUILDER" and cards["auditor"]["like"] == "reviewer"
-           and "problem" in cards["broken"] and TITLE_CARDS["reviewer"]["kinds"] == ["session", "temp"]
+           and "problem" in cards["broken"] and TITLE_CARDS["reviewer"]["kinds"] == ["session", "temp", "workflow"]
            and title_of({"role": "SCOUT"}) == "scout" and title_text({"role": "SCOUT"}) == "scout"
            and model_of({"role": "SCOUT"}) == ("model-s", "[models] scout") and push_text().startswith("push only"), str(cards))
     os.environ.pop("FOUNDRY_PROFILE")
@@ -8346,6 +8635,9 @@ def main(argv):
         s.add_argument(k, required=True)
     s.add_argument("--eta", required=True, help="how long the job should take (90m, 2h, 1h30m); --eta alone still "
                                                 "reads a bare number as minutes (freeze --max refuses one)")
+    s.add_argument("--agents", type=int, help="--kind workflow: how many of its agents work at once")
+    s.add_argument("--total", type=int, help="--kind workflow: how many agents in the whole run (default: --agents)")
+    s.add_argument("--budget", help="--kind workflow: the tokens the run may spend (200k, 1.5M or a number)")
     s.add_argument("--role", help="builder, grader, reviewer or scout (or give --title, which sets the role)")
     s.add_argument("--title", help="the card the badge is hired on: builder, fixer, grader, reviewer, scout, triager, "
                                    "cleaner, or one the profile adds under [titles]")

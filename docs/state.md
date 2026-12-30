@@ -75,6 +75,7 @@ python scripts/foundry/board.py now --headline "M1 skeleton in work" --position 
  "when": "day slot",
  "crew_max": 4,
  "heavy_ok": false,
+ "workflow_ok": false,
  "milestone": "M1",
  "before_start": [],
  "blocks": [
@@ -94,6 +95,7 @@ python scripts/foundry/board.py now --headline "M1 skeleton in work" --position 
 | `when` | Free text. `shift set` appends a dated record of each change, with the user's words |
 | `crew_max` | The headcount the user set for this shift: employees holding badges at once, sessions and temps. The manager and the founder are not counted. `office.py hire` refuses past it, and refuses every hire while the shift has none |
 | `heavy_ok` | `true` pre-approves the project's heavy work for this shift. Default `false`: ask first |
+| `workflow_ok` | `true` lets `office.py hire --kind workflow` through on this shift. Default `false`. Set by `shift set --workflow-ok` (`--off` clears it) with the user's words; a queue entry may carry it, and `promote` brings it along |
 | `milestone` | The milestone the shift works toward. The check warns when it has no checkpoint |
 | `blocks[]` | `time`, `title`, `done_when`, `status`; `checkpoint` (a lane) on the block that runs the counted run; `note` |
 | `blocks[].status` | `done`, `partial`, `skipped`, `in-progress`, `pending`, `blocked` or `paused` |
@@ -290,8 +292,11 @@ python scripts/foundry/board.py rr --kind review --by "TMP-1 night-reviewer" --t
 
 The plan's weekly usage, in percent, as the manager read it. `stop` is the percent at which the user said to stop and ask. A later `--reset` starts a new line of points.
 
+A point with `badge` and `when` (`"before"` or `"after"`) is the reading around that badge's run. With both in the same week, `board.py brief` prints the difference under `usage.runs`: what the whole week moved by meanwhile, other work included.
+
 ```
 python scripts/foundry/board.py usage 12 --stop 80 --reset 2026-12-01T01:00-06:00
+python scripts/foundry/board.py usage 14 --badge WFL-01 --when after
 ```
 
 ### `decisions`
@@ -393,7 +398,7 @@ Everything here is in `paths.office` of the main checkout. Every worktree reache
 }
 ```
 
-`vmdir` is how the badge reaches the shared resource: `"rq"` for a badge hired with `--rq`, a seat's name for `--seat`, empty for neither. A badge hired with `--model` carries `model`; one hired with `--adr` carries `adr`. A replaced manager's or founder's badge carries `revoked` (a time) and `revoked_why`.
+`vmdir` is how the badge reaches the shared resource: `"rq"` for a badge hired with `--rq`, a seat's name for `--seat`, empty for neither. A badge hired with `--model` carries `model`; one hired with `--adr` carries `adr`. A workflow's badge (`kind` `WORKFLOW`, id `WFL-n`) carries `agents` (at once), `total` (in the run) and `budget` (tokens); it and a temp carry `host_badge` and `host_session`, the session they work in, and no `session` of their own. A replaced manager's or founder's badge carries `revoked` (a time) and `revoked_why`.
 
 ### `timeclock.jsonl`
 
