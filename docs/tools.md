@@ -7,7 +7,7 @@ Conventions on this page:
 - Commands are written `python scripts/foundry/<tool>.py ...`. Run the manager's and the founder's commands from the main checkout. An employee copies the absolute paths from its brief.
 - `LINE` is a whole badge line, in quotes. An id is the short form: `MGR-1`, `EMP-07`.
 - "Office" is `paths.office` in the main checkout (default `out/foundry`). File shapes are in [state.md](state.md).
-- Every tool with commands has a `selftest`, except `gym_init.py` (its checks are `tests/gym_init_test.py`). A selftest works in a temp folder; `flow.py selftest` and `plan_flow.py selftest` also read the project, and `flow.py selftest --logic` does not.
+- Every tool with commands has a `selftest`, except `gym_init.py` and `findings.py` (their checks are `tests/gym_init_test.py` and `tests/findings_test.py`). A selftest works in a temp folder; `flow.py selftest` and `plan_flow.py selftest` also read the project, and `flow.py selftest --logic` does not.
 - A profile that cannot be read stops every tool: it prints `foundry: the profile cannot be read: ...` on stderr and exits 2, and nothing is done. That covers a TOML error, a file that is not UTF-8, a key of the wrong kind, and a `FOUNDRY_PROFILE` that names no file. Only `foundry_profile.py` (`where`, `show`) and `founder.py doctor` go on, and each names the problem. See [troubleshooting.md](troubleshooting.md#the-profile-does-not-parse).
 
 | Tool | For | Run by |
@@ -25,6 +25,7 @@ Conventions on this page:
 | [`plan_flow.py`](#plan_flowpy) | Plan charts | Founder, general manager and manager make; everyone reads |
 | [`lanes_for.py`](#lanes_forpy) | Which gym lanes a change can move | Manager |
 | [`gym_init.py`](#gym_initpy) | Start a gym, add a lane, check the gym | Founder or the first grader |
+| [`findings.py`](#findingspy) | Join what several readers found into one list, and print it as a table | Manager; a reviewer checks its own file |
 | [`foundry_profile.py`](#foundry_profilepy) | Print the profile in force | Anyone |
 
 ---
@@ -81,7 +82,7 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 - `--files`: the files the badge owns, comma-separated prefixes or globs. A pattern whose folder does not exist is refused (exit 2) unless `--force-files`.
 - `--adr`: reserves the next decision-record number (`NNNN`) for the badge and prints it in the brief.
 - `--model`: the model the brief names, kept on the roster. Without it the brief prints `Model: <id>` when the profile's `[models]` names the title or the role (the title first). For a title with a `[flagged.<title>]` table, a `--model` other than the table's needs `--force-model`.
-- `--lane` on a grader adds the lane's own files (contract, prereg, lane file, its rows in the runner and `lane-inputs.toml`, collectors) to `--files`.
+- `--lane` on a grader adds the lane's own files (contract, prereg, lane file, its rows in the runner and `lane-inputs.toml`, collectors) to `--files`. `hire` prints `! no builder: ...` when no checkpoint of that lane names a current builder (a builder's badge on the roster, not revoked): the grader then cannot be shown independent of anyone ([gym.md](gym.md#who-graded-and-who-built)). A warning, not a refusal.
 - `--base-check`: the brief says which of these commits the main branch lacks and which branches hold them.
 - `--limit AREA=N`: the net lines this badge may add in an area of `.foundry/gm.toml`; `handin` makes more than 20 past it a PROBLEM.
 - The brief's push rule follows `git.push`: `false` (the default) prints "no push"; `true` prints "push only your own branch, never the main branch".
@@ -560,6 +561,44 @@ The gym's own runner, `<paths.gym>/run.py`, is the project's file once scaffolde
 
 ---
 
+## findings.py
+
+One record for a finding and one merge, so that what parallel readers hand back is joined the same way whatever order it is read in.
+
+| Command | What it does |
+|---|---|
+| `findings.py merge FILE... [--out F]` | Writes every finding of the files as one list, sorted by path and line. Without `--out` it prints the list |
+| `findings.py table FILE` | Prints the Markdown table the action plans use: mark and severity, the finding, where. The most severe first, the refuted last |
+| `findings.py check FILE...` | Reads the files and prints one `PROBLEM` line for each wrong field |
+
+A file holds a JSON list of findings, or one finding a line. An empty file holds none and changes nothing.
+
+```json
+{"where": "src/a.py:40-52", "what": "the last row is dropped", "severity": "high", "mark": "R",
+ "by": "EMP-07", "repro": "python tests/a.py --rows 3"}
+```
+
+| Field | What |
+|---|---|
+| `where` | `path:line` or `path:line-line`, the path from the checkout's top. `\` reads as `/` |
+| `what` | What is wrong, in words |
+| `severity` | `high`, `med` or `low` |
+| `mark` | `R` reproduced, `S` read only, `X` refuted |
+| `by` | The badge id of who found it, or a list of ids |
+| `repro` | The command that shows it. An `R` must have one |
+
+**The merge.** Two findings are one when the paths are the same and the lines overlap. This is carried on: when A overlaps B and B overlaps C, all three are one, whether or not A and C touch, and the lines run from the first to the last. The merged finding has the highest severity, every `by`, and the strongest mark (`R`, then `X`, then `S`). An `X` never takes an `R` away: an `X` beside an `R` or an `S` sets `"disputed": true`, for a person to settle. `what` and `repro` are those of the strongest report. `from` holds every report unchanged, and `table` prints each different text.
+
+Every other field is worked out from `from`, and a merged file that is merged again is taken apart into it first. So the same reports give the same bytes in any order, in one merge or in several, and a file given twice changes nothing. A merged finding edited by hand no longer matches its `from` and is a PROBLEM.
+
+Lines that overlap can hold two different defects. The merge joins them all the same; both texts are in `from` and in the table, and whoever reads the table splits them.
+
+**Exit codes.** 0 done. 1 a PROBLEM in a file: `merge` and `table` then write nothing, since a list without that file's findings would read as if there were fewer. 2 a command line that cannot be read, or an `--out` that cannot be written.
+
+**Reads** the files named. **Writes** `--out` only. For other tools: `load_findings(path)` returns `(rows, problems)` and does not raise for what the file holds; `merge(rows)` returns the merged rows.
+
+---
+
 ## foundry_profile.py
 
 Reads the project's profile for every other tool. See [profile.md](profile.md).
@@ -598,5 +637,7 @@ It runs, several at a time (`--jobs N`, by default one for each processor and at
 | `tests/lock_test.py` | Shared files under several processes at once: parallel `board.py` edits, locks left by a process that is gone or held by one that runs, one badge key, a queue waiter after the host slept |
 | `tests/sweep_gym_test.py` | The sweep and the starter gym together: two lanes through the real runner, a command that is not found, a killed one |
 | `tests/sweep_test.py` | The sweep beyond its selftest: a scratch shared resource, the freeze, a stop |
+| `tests/independence_test.py` | `run.py counted --grader --builder` and `regrade` against a real office, and the warning at a grader's hire |
+| `tests/findings_test.py` | `findings.py`: the merge in any order and any grouping, chains of overlaps, disputed findings, wrong fields, the table |
 | `tests/gym_init_test.py` | `gym_init.py` and the gym it starts: the selftest, a dev run and counted runs through its `run.py` |
 | `tests/test_flow_graph.py`, `tests/test_plan_flow.py` | The road graph asset and the plan charts, and the structure of the built pages |

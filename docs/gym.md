@@ -62,7 +62,7 @@ gym_init check: 2 lane(s) (G1, G2), 0 problem(s), 4 note(s)
 
 | File | What it is | Who writes it | When |
 |---|---|---|---|
-| `gym/run.py` | The runner: `list`, `selftest`, `dev <lane>`, `counted <lane>` | A grader | When the runner itself must change |
+| `gym/run.py` | The runner: `list`, `selftest`, `dev <lane>`, `counted <lane>`, `regrade <lane> <run id>` | A grader | When the runner itself must change |
 | `gym/gym_kit.py` | Shared grading code (the verdict words, the bootstrap) | A grader | Rarely |
 | `gym/.gitignore` | Keeps Python's `__pycache__` out of the tree a counted run samples | `gym_init.py init` | Rarely |
 | `gym/contracts/<lane>-artifacts.md` | The contract | The builder | Before any code |
@@ -71,6 +71,7 @@ gym_init check: 2 lane(s) (G1, G2), 0 problem(s), 4 note(s)
 | `gym/lane-inputs.toml` | Which paths can change each lane's result | The manager | When a lane's inputs change |
 | `gym/series/<lane>.json` | The record: one point per counted run | `run.py counted` only | Never by hand |
 | `gym/grades/<lane>-<run id>.md` | The grade of one counted run, in words | `run.py counted` only | |
+| `gym/grades/<lane>-<run id>-regrade-<stamp>.md` | What the grader says of the same run folder when it is read again | `run.py regrade` only | |
 | `gym/charts/<lane>.html` | The lane's chart | `run.py counted` only | |
 | `gym/README.md` | The gym's own page: the commands and the order of work | | |
 | `out/gym/<lane>/<run id>/` | A run's folder: the manifest, the artifacts, the grade. Git-ignored | A run | |
@@ -143,6 +144,8 @@ Exits 2 and 3 are the defaults of the profile's `measure.no_verdict_exits`: `swe
 A point the runner itself made VOID (nothing showed that the run sampled the commit it names) also carries `lane_verdict`: the word the lane said.
 
 What the board takes from it: the last point's `verdict`, `n`, `run_id` and `ts` (the lane's latest run), the point before it (the previous verdict), the count of each verdict, and `meta.grader`. A file with no point is a lane that has not run counted yet. A project whose gym has its own runner only needs to write this shape for the board to read it.
+
+`independence` in a point says what the two badge lines showed ([below](#who-graded-and-who-built)). A point written before the runner knew them has none.
 
 A series never changes grader version or prereg in place: a new instrument starts a new file, and the old one is moved aside, not deleted.
 
@@ -248,6 +251,44 @@ commit the records (series, grades, charts) before the next counted run
 Whoever ran it commits the records as the run's own commit, before any merge or map edit touches the main branch. Commit them as the runner wrote them.
 
 While the run waits or runs, nothing in the main checkout changes: [concepts.md](concepts.md#the-freeze-during-a-counted-run).
+
+### Who graded and who built
+
+A counted run's record can show that the one who graded did not build. Give the runner both signed badge lines, the ones `office.py hire` printed:
+
+```
+python gym/run.py counted G1 --grader "<the grader's line>" --builder "<the builder's line>"
+```
+
+The runner finds the crew office through the profile (`paths.tools`, `paths.office`) and has it check each line. What they show goes into the series point and the run's `grade.json` as `independence`, and into the last line of the grade file:
+
+```json
+"independence": {"status": "met", "why": "two badges, and the office's roster holds two different sessions for them",
+                 "grader": {"id": "EMP-02", "role": "GRADER", "title": "grader", "lane": "G1"},
+                 "builder": {"id": "EMP-01", "role": "BUILDER", "title": "builder", "lane": "G1"}}
+```
+
+| `status` | When |
+|---|---|
+| `met` | Both lines are given and genuine; one is a grader's badge and the other a builder's (a fixer's counts); they are two badges; and the office holds two different sessions for them. A temp's session is the one it was hired from |
+| `not met` | Both lines are genuine and one of those rules fails. `why` says which. A badge with no session on the roster is `not met` |
+| `not checked` | A line is missing, or there is no crew office. A gym with no office runs as before |
+
+A line the office refuses (changed, unknown, revoked) is a refusal: exit 2, before the run, nothing written. So are an empty `--grader` and a profile that cannot be read. The record names the badges and never holds a line. `independence` never changes the verdict word or the exit code.
+
+A sweep passes no lines, so its records say `not checked`. `regrade` with both lines writes a record that does say it.
+
+**What it rests on.** The roster. The manager records a badge's session (`office.py assign`), and the session proves nothing itself, so `met` means that the office's own record shows two sessions, not that nobody typed a wrong one. The block shows the lane each badge was hired for and does not compare it with the lane that ran.
+
+### Grading a run again
+
+```
+python gym/run.py regrade G1 20261124-153129-0068 --run-dir out/gym/G1/20261124-153129-0068
+```
+
+It runs the lane's `grade()` on the folder of a counted run and writes a new file, `gym/grades/<lane>-<run id>-regrade-<stamp>.md`, with the word it got, the word published with the run, the commit and version of the grader, and the independence line (it takes `--grader` and `--builder` too). It edits no old grade, adds no point to the series and writes nothing in the run folder. The published verdict stands: when the two words differ, a new verdict takes a new counted run. Its exit code is the new word's: 0 for PASS, 1 for another.
+
+It is refused (exit 2) when the run has no point in the lane's series, the folder's manifest is not that run's, the lane's prereg is not the one the series was measured under, or the tree holds a change that is no record. Do not run it in the main checkout while a counted run is on: the file it writes is a change in the tree that run samples.
 
 ## The sweep
 

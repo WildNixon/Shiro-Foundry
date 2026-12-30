@@ -36,6 +36,7 @@
                                                     It prints the size room under each `most` (gm.py size's count,
                                                     for a hire that can add code or tests), "assign first" for a
                                                     session, and a warning when a grader's new lane may not fit the gym
+                                                    or when no checkpoint of its lane names a current builder
     office.py assign ID --session local_... [--by MGR_LINE] [--dry-run]
                                                     record the session that start_session returned (a manager's or a
                                                     founder's too); --by, when given, is the manager's line
@@ -1765,6 +1766,24 @@ def gym_room_warning(lane, root=None):
             "the user before this hire")
 
 
+def lane_builder_warning(state, roster, lane):
+    """A warning when no checkpoint of a grader's new lane names a current builder (a BUILDER's badge on the roster,
+    not revoked; one that has clocked out still counts), or None: the counted run's record can say `independence: met`
+    only against that badge's line."""
+    cps = state.get("checkpoints")
+    named = [str(cp.get("builder") or "").strip() for cp in (cps if isinstance(cps, list) else [])
+             if isinstance(cp, dict) and cp.get("lane") == lane]
+    badges = [roster["badges"].get(b) for b in named if b]
+    if any(b and b.get("role") == "BUILDER" and not b.get("revoked") for b in badges):
+        return None
+    why = (f"has no checkpoint (board.py checkpoint add --lane {lane} ... --builder <badge id>)" if not named
+           else f"has a checkpoint that names no builder (board.py checkpoint set {lane} --builder <badge id>)" if not any(named)
+           else f"has a checkpoint whose builder, {', '.join(b for b in named if b)}, is no current builder's badge "
+                f"(board.py checkpoint set {lane} --builder <badge id>)")
+    return (f"lane {lane} {why}: until it names one, this grader cannot be shown independent of anyone, and the counted "
+            "run's record cannot say `independence: met`")
+
+
 def cmd_hire(a, d, now):
     key = load_key(d)
     state = read_state()
@@ -1898,6 +1917,9 @@ def cmd_hire(a, d, now):
     gw = gym_room_warning(a.lane) if role == "GRADER" and a.lane else None
     if gw:
         print(f"  ! gym room: {gw}")
+    bw = lane_builder_warning(state, roster, a.lane) if role == "GRADER" and a.lane else None
+    if bw:
+        print(f"  ! no builder: {bw}")
     if kind == "SESSION":  # the line just above the badge line
         print(f"  assign first: record the session (`{tool()} assign {rec['id']} --session local_...`) before you send "
               "this badge, and paste the badge line whole; a session that still holds a badge gets its next job only "
