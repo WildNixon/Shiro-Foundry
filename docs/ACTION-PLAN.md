@@ -4,7 +4,7 @@ A third review of the whole repository at `c75907b` (0.2.1), done 2026-11-25 on 
 
 **60 findings, none already in [HOLES.md](HOLES.md).** 47 were reproduced (marked **R**) and 13 are from reading only (9 marked **S**, plus the 4 upkeep items in plan 9). Each plan that is done says so under its heading.
 
-The plans are in the order to do them. Each is sized to be one branch. Plans 1 to 17 are done (0.4.0), 18 to 20 are built and not released. 21's trial was run and nothing of it ships. 22 is not started.
+The plans are in the order to do them. Each is sized to be one branch. Plans 1 to 17 are done (0.4.0), 18 to 20 are done (0.5.0). 21's trial was run and nothing of it ships. 22 is not started.
 
 | # | Plan | Kind | Findings | Size |
 |---|---|---|---|---|
@@ -442,7 +442,7 @@ Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against the
 
 ---
 
-Plans 18 to 22 came from [research on a calculator](CALCULATOR.md), read against these tools on 2026-12-30. That page gives the reasons. 18, 19 and 20 are built; 21 ended at its trial.
+Plans 18 to 22 came from [research on a calculator](CALCULATOR.md), read against these tools on 2026-12-30. That page gives the reasons. 18, 19 and 20 are done (0.5.0); 21 ended at its trial.
 
 **Order.** 18 at once: it is a fault, and stands alone. Then 19, 20, and 21 with its trial. Hold the release of 20 and 21 until the trial is read. 22 only if the trial or a project's lane shows a need.
 

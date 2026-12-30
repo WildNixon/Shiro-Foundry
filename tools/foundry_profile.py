@@ -44,7 +44,7 @@ import tomllib
 import traceback
 from pathlib import Path
 
-VERSION = "0.4.0"  # the one place the version is kept: every tool's --version and install.py read it
+VERSION = "0.5.0"  # the one place the version is kept: every tool's --version and install.py read it
 
 DEFAULTS = {
     "project": "",                 # the project's name as people say it; empty: the main checkout's folder name

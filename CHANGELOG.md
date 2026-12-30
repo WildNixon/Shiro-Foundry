@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 Plans 18 to 20 of [the action plans](docs/ACTION-PLAN.md), from [research on a calculator for the crew](docs/CALCULATOR.md).
 

@@ -147,7 +147,7 @@ runs each tool's selftest (`tests/<tool>_selftest.py`) and the test files. All o
 
 ## Status
 
-Version 0.4.0. It carries out the first seventeen [action plans](docs/ACTION-PLAN.md): nine from a third review that found 60 defects on no list, three from a project that ran the tools for weeks, and five from [research on workflows](docs/WORKFLOWS.md). One target was missed: the test suite takes about 3 minutes, not 90 seconds. CI runs the suite on Linux, macOS and Windows; the badge above is the current answer.
+Version 0.5.0 adds [an exact calculator](docs/tools.md#calcpy) and a hand-in that works a report's `calc:` lines out again, and fixes a gym verdict that rounding could decide on an exact tie. 0.4.0 carried out the first seventeen [action plans](docs/ACTION-PLAN.md): nine from a third review that found 60 defects on no list, three from a project that ran the tools for weeks, and five from [research on workflows](docs/WORKFLOWS.md). One target was missed: the test suite takes about 3 minutes, not 90 seconds. CI runs the suite on Linux, macOS and Windows; the badge above is the current answer.
 
 The tools are ports of ones in daily use, extended for general use; the general forms of the skills have not yet been run on a new project from a clean start by anyone but their authors. [Known holes](docs/HOLES.md) lists what is unverified, not enforced or missing, and [the changelog](CHANGELOG.md) what changed.
 

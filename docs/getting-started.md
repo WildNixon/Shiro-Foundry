@@ -100,9 +100,9 @@ python scripts/foundry/founder.py doctor
 ```
 ok      python 3.14.3 (...)
 ok      profile ~/myproject/.foundry/foundry.toml
-ok      tools: all 24 present in scripts/foundry
+ok      tools: all 25 present in scripts/foundry
 ok      tool gm.py present (optional)
-ok      installed: version 0.4.0, all 72 files as install.py wrote them
+ok      installed: version 0.5.0, all 73 files as install.py wrote them
 ok      skill foundry-founder (project)
 ok      skill foundry-manager (project)
 ok      skill foundry-employee (project)
