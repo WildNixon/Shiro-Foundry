@@ -149,7 +149,7 @@ The walls always stand against the profile's main branch as well as `--base`. `-
 |---|---|
 | A named commit does not exist | PROBLEM |
 | The tree is not clean (the untracked `--file` report does not count) | PROBLEM |
-| The branch changes the road graph's files (any badge but the manager's or founder's) | PROBLEM: `your branch changes the road graph ...` |
+| The branch changes the road graph's files (any badge but the manager's, the founder's or the G.M.'s) | PROBLEM: `your branch changes the road graph ...` |
 | The branch changes a path under `measure.grader_owned` (any role but grader) | PROBLEM: `your branch changes the measure's files ...` |
 | The branch changes a path under `measure.records` (any badge that is neither a grader nor the manager) | PROBLEM: `your branch changes a run's records ...` |
 | A grader's branch brings or changes points in its lane's series file, and the badge does not name that file itself (`--files`, `amend --add-files`) | PROBLEM: `your branch changes the points of ...` |
