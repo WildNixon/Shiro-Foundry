@@ -2,7 +2,7 @@
 
 A third review of the whole repository at `c75907b` (0.2.1), done 2026-11-25 on Linux with Python 3.13. The suite passed before the review (23 of 23, 5 min 21 s). Four reviewers read the code in parallel and reproduced what they could in scratch projects; nothing in the repository was changed.
 
-**60 findings, none already in [HOLES.md](HOLES.md).** 47 were reproduced (marked **R**) and 13 are from reading only (9 marked **S**, plus the 4 upkeep items in plan 9). Nothing below has been fixed yet.
+**60 findings, none already in [HOLES.md](HOLES.md).** 47 were reproduced (marked **R**) and 13 are from reading only (9 marked **S**, plus the 4 upkeep items in plan 9). Each plan that is done says so under its heading.
 
 The plans are in the order to do them. Each is sized to be one branch.
 
@@ -97,7 +97,7 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 
 **Status: done** (see the changelog's Unreleased section). Done another way than written: step 4, `hire` refuses only an entry that reads as several paths separated by spaces, and prints the other uncheckable entries instead of refusing a badge that has none checkable (a reviewer's badge is often free text). Step 5, the main checkout's profile is read from its file on disk, and its two wall lists are added to the worktree's; `[flagged]` and `measure.handin_check` are still the worktree's own. Step 6 applies to builders only; a report-only badge on main is told as before. Step 7 ends the process tree itself rather than going through `rq.py`, and the command still runs under the system's default shell, not `resource.shell`.
 
-**Why.** HOLES.md item 27 names this as the wall most worth fresh eyes. Each of these is an honest mistake, not a cheat, that ends in READY.
+**Why.** HOLES.md item 36 (item 27 at 0.2.1) named this as the wall most worth fresh eyes. Each of these is an honest mistake, not a cheat, that ends in READY.
 
 | | Finding | Where |
 |---|---|---|
@@ -270,9 +270,11 @@ Do this last and on its own branch: it moves a lot of lines and would make every
 
 ---
 
-Plans 10 to 12 came from the [Novel Foundry's lessons](LESSONS.md), not from the review. Its smaller lessons are already in (the changelog's Unreleased section). These three are things that project built or drafted on its own copy of the tools. **Port them from that project's files, not from this description:** what is below was read off session transcripts, and the code was not seen.
+Plans 10 to 12 came from the [Novel Foundry's lessons](LESSONS.md), not from the review. Its smaller lessons are already in (the changelog's Unreleased section). These three are things that project built or drafted on its own copy of the tools. What is below was read off session transcripts, and the code was not seen. Release 0.3.0 then brought that project's own versions of plan 10 and of part of plan 12; each plan says what is left.
 
 ## 10. The general manager, its inbox and size budgets
+
+**Status: shipped in 0.3.0** (steps 1, 2 and 4: `gm.py`, `office.py gm`, the `foundry-gm` skill, `.foundry/gm.toml`, `decide ask --from-inbox`). Of the faults below, the first is still open ([known hole](HOLES.md) 15); the others have not been checked against it one by one.
 
 **Why.** Most slots run with the user away. The manager stalled on questions, nobody ordered the queue across shifts, and nobody watched drift, size and usage in one place. The project's owner asked for a level between founder and manager; it ran for five days.
 
@@ -317,6 +319,8 @@ Plans 10 to 12 came from the [Novel Foundry's lessons](LESSONS.md), not from the
 
 ## 12. Rotation, worktree clean-up and review rounds
 
+**Status: in part shipped in 0.3.0** (steps 1, 2 and 4: `office.py rotate`, `retire` and the branch warning). Steps 3, 5 and 6 are left.
+
 **Why.** In six days the project made about forty sessions and 164 worktrees. Spent sessions were archived 33 at once, finished worktrees removed in two batches after they had slowed every check, and graded work waited hours for a session nobody had asked the user to open. Separately, a designer and a reviewer looped thirteen rounds toward a verdict that had no measure behind it.
 
 **Steps**
@@ -348,7 +352,7 @@ Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against the
 6. `board.py usage` before and after each run, with the run's badge on the entry, so cost per run can be read off the state.
 7. When plan 10 is ported, `gm.py act --kind workflow` logs against the same badge.
 
-**The trial, which is the done-when.** A review of the text of `skills/` (never reviewed: HOLES item 27) as a find-and-refute workflow on this repository, with the findings merged by plan 14's tool. Record: usage before and after, agents run, findings kept and refuted, and whether a second session reading the same text by hand finds something the run missed. Answer the four open questions of [WORKFLOWS.md](WORKFLOWS.md) from it and write the answers there.
+**The trial, which is the done-when.** A review of the text of `skills/` (never reviewed: HOLES item 36) as a find-and-refute workflow on this repository, with the findings merged by plan 14's tool. Record: usage before and after, agents run, findings kept and refuted, and whether a second session reading the same text by hand finds something the run missed. Answer the four open questions of [WORKFLOWS.md](WORKFLOWS.md) from it and write the answers there.
 
 **Tests to add.** A workflow hire with no `workflow_ok` is refused; one as grader is refused; one past the agent cap is refused; one badge counts once toward `crew_max`; `end-shift` treats a run still going as it treats a temp.
 
@@ -416,7 +420,7 @@ Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against the
 These are already listed there; the review found nothing that changes them, only reasons to do two of them sooner.
 
 - **Item 1, a fresh session on a new project.** Plan 1's first two findings are what such a run would have hit on its first counted sweep. Do the trial after plans 1 to 3, not before.
-- **Item 27, a third review.** This document is it for the tools. The skills' text (`skills/`) was not reviewed here beyond checking 26 commands they name against the tools (all exist).
+- **Item 36, a third review.** This document is it for the tools. The skills' text (`skills/`) was not reviewed here beyond checking 26 commands they name against the tools (all exist).
 - **Item 4, the Mermaid diagrams** are still not rendered; a CI step with the Mermaid CLI would settle it.
 
 ## What held up

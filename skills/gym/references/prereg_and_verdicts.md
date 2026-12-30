@@ -68,10 +68,11 @@ A second shape, shortened: a paraphrase A/B that one round cannot decide, so poo
 
 ### Amendments
 
-An amendment appends; it never edits a field in place. Each one carries `id`, `at`, `by`, `before_data` (a
+An amendment appends; it never edits a field in place. The one exception is the top-level `contract.sha256`, the
+only pin the runner reads: when an amended contract is pinned again, that line and no other is changed in place, the
+amendment keeps the old value, and the manager agrees first. Each one carries `id`, `at`, `by`, `before_data` (a
 sentence proving whether counted data existed yet), `reason` and `what`. If data already existed, the amendment may
-only fix reporting (for example, how a VOID is labelled). It may not move a bar, a minimum n or the decision rule
-toward the observed numbers. When a review finds that the design itself was wrong (wrong unit, wrong path graded),
+only fix reporting (for example, how a VOID is labelled). It may not move a bar, a minimum n or the decision rule, in either direction. When a review finds that the design itself was wrong (wrong unit, wrong path graded),
 write v2 of the prereg, mark v1 superseded, and treat earlier rows as a different instrument.
 
 ## The `verdict()` contract
@@ -84,14 +85,14 @@ def verdict(rows, *, pause_share=None) -> dict:
 ```
 
 - WORD comes from one fixed vocabulary, kept in one place in code (`gym_kit.WORDS`, or the project's own list):
-  PASS, FAIL, VOID, MEASURING, MARGINAL, SATURATED, STARVED, plus OFF-SHIFT where lanes run on a schedule. A
+  PASS, FAIL, VOID, MEASURING, MARGINAL, SATURATED, STARVED. A runner refuses a word outside its list. A
   lane-internal word like INVALID is returned as VOID with n = 0, so the round launcher never rewords it into
   STARVED or MEASURING.
 - Rows from cold-judge cycles, impure-composer cycles or corpus-drift cycles are excluded from the decision but stay
   in the series, stamped with why.
 - A verdict that fails on ANY violation can't tell a known defect from a regression. Partition violations into
   pre-declared findings and NEW ones, sum over all rows (not `rows[-1]`), and print every group, not `top[:4]`.
-- The selftest proves every word is reachable: plant rows that should produce PASS, FAIL, VOID, MEASURING and STARVED,
+- The selftest proves every word the lane can return is reachable: plant rows that should produce each of them,
   and assert each one. Add one plant per control (a cold judge, an impure composer, a broken grader) and assert
   each produces VOID.
 

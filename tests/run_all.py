@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Run every selftest and test file in the repository, one after another.
+"""Run every selftest and test file in the repository, several at a time.
 
-    python tests/run_all.py [--keep-going]
+    python tests/run_all.py [--keep-going] [--jobs N]      (N: default half the processors, at most 6; 1: in turn)
 
 Each tool's `selftest` and each file under tests/ and hooks/test_*.py runs in its own process with the same
 interpreter. Every one works in temp folders only. Exit 1 when any failed.
@@ -11,11 +11,12 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SELFTESTS = ["foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py", "journal.py", "plan_flow.py",
-             "lanes_for.py", "sweep.py"]
+             "lanes_for.py", "sweep.py", "gm.py"]
 
 
 def main(argv):
@@ -35,8 +36,10 @@ def main(argv):
     env = {k: v for k, v in os.environ.items() if not k.startswith("FOUNDRY_")}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
+    jobs = int(argv[argv.index("--jobs") + 1]) if "--jobs" in argv[:-1] else max(1, min(6, (os.cpu_count() or 2) // 2))
     failed = []
-    for name, args in runs:
+
+    def one(args):
         t0 = time.time()
         try:
             r = subprocess.run([sys.executable, *args], cwd=str(ROOT), env=env, capture_output=True, text=True,
@@ -46,8 +49,14 @@ def main(argv):
         except subprocess.TimeoutExpired:
             code, out = 124, "timed out after 30 minutes"
             summary = []
+        return code, out, summary, time.time() - t0
+
+    pool = ThreadPoolExecutor(max_workers=max(1, jobs))
+    waits = [(name, pool.submit(one, args)) for name, args in runs]
+    for name, w in waits:  # reported in order, each as soon as it and those before it have ended
+        code, out, summary, took = w.result()
         last = (summary or out.strip().splitlines() or ["(no output)"])[-1][:150]
-        print(f"{'ok  ' if code == 0 else 'FAIL'} {name:<34} {time.time() - t0:6.1f}s  {last}", flush=True)
+        print(f"{'ok  ' if code == 0 else 'FAIL'} {name:<34} {took:6.1f}s  {last}", flush=True)
         if code != 0:
             failed.append(name)
             print("\n".join("     " + line for line in out.strip().splitlines()[-25:]))
@@ -58,6 +67,7 @@ def main(argv):
                 print(f"::error title={name} (exit {code})::{text}", flush=True)
             if "--keep-going" not in argv:
                 break
+    pool.shutdown(cancel_futures=True)
     print(f"\n{len(runs) - len(failed)} of {len(runs)} passed" + (f"; failed: {', '.join(failed)}" if failed else ""))
     return 1 if failed else 0
 

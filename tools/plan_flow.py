@@ -25,8 +25,8 @@ its own registers itself in CHARTS and is then reached here by its name.
 It works on the checkout the shell stands in (the working directory's, so a worktree's own plans and pages; the
 script's own checkout when the shell is outside any). It writes only under that checkout's paths.flow_out
 (git-ignored), or --out, and `new` writes one file under paths.flow. A write that would land in the main checkout
-(`new` there, a `build` there, or an --out that points into it) takes the manager's badge or the founder's
-(--by "<badge line>"): anyone else works in a worktree, or builds with an --out outside the main checkout. During
+(`new` there, a `build` there, or an --out that points into it) takes the manager's badge, the founder's or the
+current G.M.'s (--by "<badge line>"): anyone else works in a worktree, or builds with an --out outside the main checkout. During
 a freeze even the manager's `new` is refused there, and a build may write only under the main checkout's
 git-ignored output folder. The main checkout is frozen by the same rule the office and the board use: a counted
 sweep or run holds or waits for the shared resource, known by its queue id (<badge>-sweep,
@@ -39,6 +39,7 @@ that cannot be read, an unknown plan, or a write into the main checkout without 
 into the main checkout refused during a freeze (or while the office cannot be read, so a freeze cannot be ruled
 out): the same code `flow.py graph` and gym_init.py give for the same freeze.
 """
+import collections
 import datetime as dt
 import json
 import os
@@ -152,7 +153,7 @@ def refused(opts, what, target):
     try:
         flow_graph.manager(by if isinstance(by, str) else "")
     except flow_graph.Refused as e:
-        return (f"{what} would write into the main checkout ({target}), which takes the manager's badge: --by \"<{P.badge_prefix} line>\" ({e}). "
+        return (f"{what} would write into the main checkout ({target}), which takes the manager's badge (or the founder's, or the current G.M.'s): --by \"<{P.badge_prefix} line>\" ({e}). "
                 "Anyone else: run it from your own worktree" + (", or pass --out <a folder outside the main checkout>" if what == "build" else "") + ".")
     if not ignored:
         state = frozen()
@@ -489,9 +490,7 @@ cli(n){return WORDS.cli?'<h4>From the command line</h4><code>'+esc(WORDS.cli)+' 
 
 
 def graph_data(root, nodes, edges, bad, meta, now):
-    c = {}
-    for n in nodes.values():
-        c[n["type"]] = c.get(n["type"], 0) + 1
+    c = collections.Counter(n["type"] for n in nodes.values())
     meta = dict(meta, problems=bad, built=dt.datetime.fromtimestamp(now).strftime("%a %Y-%m-%d %H:%M"),
                 head=flow.git(root, "rev-parse", "--short", "HEAD").strip() or "unknown commit",
                 counts=", ".join(f"{v} {k}{'' if v == 1 else 's'}" for k, v in sorted(c.items())) + f", {len(edges)} links")
@@ -541,9 +540,7 @@ def plan_names(root):
 
 
 def counts(nodes, edges):
-    c = {}
-    for n in nodes.values():
-        c[n["type"]] = c.get(n["type"], 0) + 1
+    c = collections.Counter(n["type"] for n in nodes.values())
     return ", ".join(f"{v} {k}" for k, v in sorted(c.items())) + f", {len(edges)} links"
 
 

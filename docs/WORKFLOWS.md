@@ -53,7 +53,7 @@ Two smaller ones. The cost of filling a prompt is given as growing with the squa
 Three Foundry rules have no counterpart in the notes, and each one limits what a workflow may do.
 
 - **The user's own words.** The harness starts a workflow only when the user asked for one in their own words, or a skill they invoked says to. A turn a timer began carries no such words. So a shift needs a recorded `workflow_ok`, as it has `heavy_ok`, and where the harness still refuses, a refusal means stop.
-- **The week's usage.** A workflow can spend in ten minutes what a slot spends in a night. The usage stop is read by a person in the app ([known hole](HOLES.md) 12). A run needs a budget stated before it starts and a reading recorded after.
+- **The week's usage.** A workflow can spend in ten minutes what a slot spends in a night. The usage stop is read by a person in the app ([known hole](HOLES.md) 16). A run needs a budget stated before it starts and a reading recorded after.
 - **The freeze.** While a counted run is queued, nothing writes in the main checkout. A workflow's agents read, or write in worktrees of their own.
 
 And one property of workflows cuts against a Foundry habit: **a workflow lives and dies with its session.** It can be resumed only from the session that started it. The next manager cannot pick one up from a hand-off. So a run is started early enough in a block to end inside the slot, and its result is a file before the slot changes.
@@ -137,5 +137,5 @@ For the Foundry:
 
 1. Does the harness accept a shift's recorded `workflow_ok` on a timer's turn, or only the user's words in that session? Plan 13's trial answers it. If it refuses, workflows are a day-slot tool, started while the user is there.
 2. What does one review workflow cost against the week's usage? Unknown until one is run with a reading before and after.
-3. Does a find-and-refute review find more than the four hand-merged reviewers did, per unit of usage? The skills' text has never been reviewed ([known hole](HOLES.md) 27). That is the trial's subject, and its result is the first row of evidence on this page.
+3. Does a find-and-refute review find more than the four hand-merged reviewers did, per unit of usage? The skills' text has never been reviewed ([known hole](HOLES.md) 36). That is the trial's subject, and its result is the first row of evidence on this page.
 4. The agent cap differs between what the notes say and what this session read. Which holds on the user's own machine is read there, not here.

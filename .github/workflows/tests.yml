@@ -24,4 +24,4 @@ jobs:
           python-version: ${{ matrix.python }}
           allow-prereleases: true
       - name: Every selftest and test file
-        run: python tests/run_all.py --keep-going
+        run: python tests/run_all.py --keep-going --jobs 1

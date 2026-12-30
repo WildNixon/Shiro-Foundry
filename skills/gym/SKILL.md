@@ -43,8 +43,8 @@ The method below is the same everywhere; a Foundry project adds who writes what,
 - An independent grader (never the builder, never the manager who directed the build) writes the prereg and the
   lane before any data exists, and pins the contract by sha256.
 - Only the grader edits the paths listed in the profile's `measure.grader_owned`.
-- A milestone is done only when its lane says PASS on a counted run. A run that did not pass is filed as a numbered
-  failure with a plan.
+- A milestone is done only when its lane says PASS on a counted run. A run that says MARGINAL, FAIL, VOID or
+  STARVED is filed as a numbered failure with a plan. MEASURING and SATURATED need no entry, and are not done either.
 - Run outcomes go to the contract owner's amendment, never into shared notes a grader reads before pinning.
 - The board (`board.py`) reads lane facts from `gym/series/*.json`, never from a typed claim.
 - `gym_init.py init` scaffolds a starter gym (`lane add <lane>` one more lane, `check` reads it as the tools will): a runner, one
@@ -151,12 +151,12 @@ The method below is the same everywhere; a Foundry project adds who writes what,
 | MARGINAL | inside the noise band, or the CI straddles the bar |
 | FAIL | the bar is missed with enough n, and the controls held (so the miss is real) |
 | MEASURING | too few units so far. A short run never gets PASS or FAIL |
-| STARVED | too few units, and the rows show why (paused, contention, cold model) |
+| STARVED | too few units, and the rows show why (paused, contention, the model under test not ready) |
 | VOID | the instrument broke: a control failed, the judge was cold, the model under test was the wrong one, or the grader self-check failed. Report n = 0 so nothing later rewords it as a starve |
 | SATURATED | pinned at the maximum. The test is too easy; the next step is a harder grader, not more hours |
 
-When the judge is absent, the calibration is empty or stale, or the model is cold, the gym abstains (VOID or
-MEASURING). Voting on a stale calibration is worse than not voting.
+When the judge is absent or not ready, or the calibration is empty or stale, the gym abstains with VOID. A model
+under test that is not ready, with too few units, is STARVED. Voting on a stale calibration is worse than not voting.
 
 ## The honest grade
 

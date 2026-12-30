@@ -18,6 +18,10 @@ You change the product or its tooling. Each rule below is here because breaking 
 ## Tests
 
 - A test for a fix is shown failing with the fix reverted. Run that control, and give both results in the hand-in.
+- When the code was already right and only untested, no test can fail on the base. Break the code on purpose in a scratch copy, show the new test catches it, and say so.
+- Commit your fix before any control run, then take the base's files from `git show <base>:<file>` or `git archive` into a scratch folder. Never restore a file with git, or check the base out, over uncommitted work: it throws the fix away.
+- A test that needs a file outside the test folder loads it inside the test and skips when it is absent. Loaded at import, it can pass the project's quick check and fail the full one.
+- Write check output under your own worktree's git-ignored output folder, with your badge id in its name, and quote counts from that output, not from memory or another session's file. The session scratchpad can be shared between sessions: another run's output there has been handed in as one's own.
 - A test that claims a state (a race window, a blocked signal, a held lock) asserts it reached that state. One that would pass without reaching it proves nothing.
 - A field a test or lane reads is measured at run time. Setting it by a build flag or a switch is not a measurement.
 - A test never runs `git config`. A linked worktree shares the main repo's config, so it rewrites every checkout's identity. Pass `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in the command's environment.
@@ -44,9 +48,7 @@ You change the product or its tooling. Each rule below is here because breaking 
 
 ## Before the hand-in
 
-- Write a check's output to your own worktree's output folder, in a file named with your badge id, and quote counts from that file. The session scratchpad can be shared between sessions: another run's output there has been handed in as one's own.
 - A check's result belongs to the commit it ran on. A code commit after it voids it; a docs-only commit does not. Say "passes at <sha>", never "passes".
-- To show a new test fails on the base: commit your fix first, then take the base's files from `git show <base>:<file>` or `git archive` into a scratch folder. Never check the base out over work that is not committed.
 - A helper script that rewrites files reads and writes bytes (or `newline=""`), splits lines on `\n` only, and ends with `git status` clean: text mode turns LF into CRLF on Windows, and `splitlines()` also splits on characters that are not line ends.
 - If your branch changes files the profile's hand-in check covers (`measure.handin_check_paths`, for example shipped code), `office.py handin` runs that check (`measure.handin_check`). Run it yourself first when your brief says so, and give its numbers in the hand-in. A change to a shared library grows or moves everything that links it.
 - A budget (size, time, memory) that the project keeps is raised only by that budget's own rule, and only after asking the manager. Check first whether the change can be made smaller.

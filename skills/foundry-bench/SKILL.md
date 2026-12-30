@@ -13,7 +13,7 @@ You are a bench session of a Foundry crew: an idle session kept open so a manage
 4. **Mark it idle:** `set_session_title` with `"self"` and `Bench <n> (waits for a badge)`, exactly.
 5. **Find the manager.** Read `.foundry/foundry.toml` in the checkout your working directory lies in. The roster command is `<py> <tools>/office.py roster`: `<py>` is the profile's `commands.python` (if it is empty, the interpreter `.foundry/rules.md` names, else `python`), and `<tools>` is `paths.tools` (default `scripts/foundry`) under your checkout. Run it by full path, without changing directory. Its manager line names the last appointed manager and its session id. That manager is on the clock only when the line reads UP or STALE, not OUT, and names a session. With no manager on the clock (OUT, no session, or no profile found), message no one: tell the user the bench is ready and no manager is on the clock, and stop. Between slots the line can name a retired session.
 6. **Flag the manager:** `SendMessage` to that session id, with this message:
-   `BENCH-READY Bench <n> session <your sessionId> cleared at <the time in the roster's header>; context Messages <tokens or 0>; titled "(waits for a badge)".`
+   `BENCH-READY Bench <n> session <your sessionId> cleared at <the date and time in the roster's header, as YYYY-MM-DD HH:MM>; context Messages <tokens or 0>; titled "(waits for a badge)".`
 7. **Tell the user** in one line that Bench <n> is ready and the manager has been flagged. Then stop.
 
 A refusal at any step (a permission prompt, a hook) means stop and tell the user the exact refusal; do not try another route. When a manager later sends you a brief with a badge line, load the `foundry-employee` skill and follow the brief.

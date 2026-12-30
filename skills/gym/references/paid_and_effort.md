@@ -12,7 +12,7 @@ Use this whenever an iteration costs real money (cloud LLM calls, image or video
   micro-dollars; in cents it would round to 0 and the cap would never trip. Derived totals are a cache rebuilt by
   replaying the ledger, never reset to zero.
 - **Classify provider errors by type and text,** not only by status code. "Credit balance too low" arrives as a 400
-  invalid_request; billing errors as 403; bad key 401; rate limit 429/529 with retry-after. Each needs a different
+  invalid_request; billing errors as 402; bad key 401; rate limit 429/529 with retry-after. Each needs a different
   reaction.
 - **On a refusal or crash, still write the results file.** Money spent with no record of what it bought is the worst
   outcome.

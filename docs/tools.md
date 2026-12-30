@@ -14,14 +14,15 @@ Conventions on this page:
 |---|---|---|
 | [`founder.py`](#founderpy) | Scaffold a project, check the install, audit the roadmap, start a push draft | Founder |
 | [`office.py`](#officepy) | Badges, the time clock, the roster, briefs, hand-ins, the freeze, the round | Everyone |
+| [`gm.py`](#gmpy) | The general manager's desk: the pulse, the inbox, corrective actions | General manager; a manager asks |
 | [`rq.py`](#rqpy) | The queue for the shared resource's seats | Everyone who has a resource job |
 | [`sweep.py`](#sweeppy) | A counted run of every lane, one at a time | Manager |
 | [`board.py`](#boardpy) | The progress map, the check, the brief, every state edit, the decision register | Manager (founder for decisions; employees read only) |
 | [`journal.py`](#journalpy) | The shift journal | Everyone logs; the manager plans |
-| [`flow.py`](#flowpy) | The workflow page and the road graph | Founder and manager edit; everyone reads |
-| [`flow_graph.py`](#flow_graphpy) | The road graph's edit commands, run as `flow.py graph ...` | Founder and manager |
+| [`flow.py`](#flowpy) | The workflow page and the road graph | Founder, general manager and manager edit; everyone reads |
+| [`flow_graph.py`](#flow_graphpy) | The road graph's edit commands, run as `flow.py graph ...` | Founder, general manager and manager |
 | [`flow_page.py`](#flow_pagepy) | The canvas the chart pages share (a library, no commands) | Nobody directly |
-| [`plan_flow.py`](#plan_flowpy) | Plan charts | Founder and manager make; everyone reads |
+| [`plan_flow.py`](#plan_flowpy) | Plan charts | Founder, general manager and manager make; everyone reads |
 | [`lanes_for.py`](#lanes_forpy) | Which gym lanes a change can move | Manager |
 | [`gym_init.py`](#gym_initpy) | Start a gym, add a lane, check the gym | Founder or the first grader |
 | [`foundry_profile.py`](#foundry_profilepy) | Print the profile in force | Anyone |
@@ -63,10 +64,11 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 | Command | Who | What it does |
 |---|---|---|
 | `office.py found --name NAME [--relieve] [--session local_...]` | Founder | Mints the one FOUNDER badge (`FDR-n`). Refused while another founder badge is on the clock, unless `--relieve`. The founder is outside the headcount and never hires |
+| `office.py gm --name NAME --words "..." [--relieve] [--session local_...]` | The session where the user typed the words, or the manager | Mints the one general manager badge (`GM-n`), only on the user's own words. Outside the headcount; it hires no one |
 | `office.py appoint --name NAME [--relieve] [--session local_...] [--this-slot \| --slot day\|swing\|night]` | Manager | Mints the one MANAGER badge (`MGR-n`). Refused while another manager is on the clock and UP, unless `--relieve`. A manager appointed within 20 minutes of the next slot's start is that slot's manager; `--this-slot` keeps the current slot. `--slot` names the slot now, or the next one in the last hour before it starts |
-| `office.py hire --by MGR_LINE --name N (--role R \| --title T) --kind session\|temp --job TEXT --eta 90m [--lane G1] [--rq \| --seat NAME] [--files TEXT] [--done-when TEXT] [--force-files] [--adr] [--model ID [--force-model]]` | Manager | Mints an employee badge (`EMP-n` for a session, `TMP-n` for a temp) and prints its line and a ready brief |
+| `office.py hire --by MGR_LINE --name N (--role R \| --title T) --kind session\|temp --job TEXT --eta 90m [--lane G1] [--rq \| --seat NAME] [--files TEXT] [--done-when TEXT] [--force-files] [--adr] [--model ID [--force-model]] [--base-check SHA,SHA...] [--limit AREA=N,...]` | Manager | Mints an employee badge (`EMP-n` for a session, `TMP-n` for a temp) and prints its line and a ready brief |
 | `office.py assign ID --session local_... [--by MGR_LINE] [--dry-run]` | Manager | Records the session the app returned for a badge (a manager's or a founder's too). `--dry-run` lists the badges and lanes the session has held, says whether `assign` would be refused, and writes nothing |
-| `office.py amend ID --by MGR_LINE [--job TEXT] [--add-files TEXT \| --set-files TEXT] [--done-when TEXT] [--eta 2h] [--rq \| --seat NAME] [--force-files]` | Manager | Widens, narrows or rewords a badge's job. Logged in the time clock |
+| `office.py amend ID --by MGR_LINE [--job TEXT] [--add-files TEXT \| --set-files TEXT] [--done-when TEXT] [--eta 2h] [--rq \| --seat NAME] [--force-files] [--limit AREA=N,...]` | Manager | Widens, narrows or rewords a badge's job. Logged in the time clock |
 | `office.py brief ID --by MGR_LINE` | Manager | Reprints a badge's line and its brief as the roster has it now |
 | `office.py verify LINE` | Anyone | Checks a line: `genuine: ...` or a refusal |
 | `office.py badge ID` | Anyone | Redraws a badge's plate and prints its line. The plate needs the optional `segno`; without it `badge` says so, and everything else works |
@@ -79,6 +81,9 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 - `--files`: the files the badge owns, comma-separated prefixes or globs. A pattern whose folder does not exist is refused (exit 2) unless `--force-files`.
 - `--adr`: reserves the next decision-record number (`NNNN`) for the badge and prints it in the brief.
 - `--model`: the model the brief names, kept on the roster. Without it the brief prints `Model: <id>` when the profile's `[models]` names the title or the role (the title first). For a title with a `[flagged.<title>]` table, a `--model` other than the table's needs `--force-model`.
+- `--lane` on a grader adds the lane's own files (contract, prereg, lane file, its rows in the runner and `lane-inputs.toml`, collectors) to `--files`.
+- `--base-check`: the brief says which of these commits the main branch lacks and which branches hold them.
+- `--limit AREA=N`: the net lines this badge may add in an area of `.foundry/gm.toml`; `handin` makes more than 20 past it a PROBLEM.
 - The brief's push rule follows `git.push`: `false` (the default) prints "no push"; `true` prints "push only your own branch, never the main branch".
 
 `hire` refuses (exit 3): an unknown title or role; a title whose profile card is broken; a kind the card does not allow; a grader as a temp; a grader with no `--lane`; a second grader for a lane on the shift; `--rq` or `--seat` with no shared resource; a `--seat` another badge holds; any hire while the shift has no `crew_max`, or is at it.
@@ -87,8 +92,8 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 
 | Command | Who | What it does |
 |---|---|---|
-| `office.py clock-in --badge LINE` | Everyone | Presents the badge. Refused for a changed line, a revoked badge, or one already on the clock |
-| `office.py progress --badge LINE --pct N [--eta 40m\|17:50] [--note TEXT] [--waiting-on EMP-07\|MGR-3-counted] [--run DIR]` | Everyone | Posts progress. `--eta` is the time left, a clock time, or a date and time for a job held until then (`2030-01-15T08:00`); one more than 14 days off is refused (a bare number is minutes) or a clock time. `--waiting-on`: not STALE or OVERDUE while that badge's (or queue id's) job holds a seat or waits. `--run`: a run folder, recorded by its absolute path |
+| `office.py clock-in --badge LINE` | Everyone | Presents the badge. Refused for a changed line, a revoked badge, one already on the clock, or one that clocked out as `done`, `handed-off` or `cancelled` (new work is a new hire) |
+| `office.py progress --badge LINE --pct N [--eta 40m\|17:50] [--note TEXT] [--waiting-on EMP-07\|MGR-3-counted] [--run DIR]` | Everyone | Posts progress. `--eta` is the time left (a bare number is minutes), a clock time, or a date and time for a job held until then (`2030-01-15T08:00`); one more than 14 days off is refused. `--waiting-on`: not STALE or OVERDUE while that badge's (or queue id's) job holds a seat or waits. `--run`: a run folder, recorded by its absolute path |
 | `office.py me --badge LINE` | Everyone | Your own record: the brief again, what the manager amended, the manager on the clock, a freeze, your place in the queue and an estimate of its start. Writes nothing |
 | `office.py status [--badge LINE] [--json]` | Everyone | `me` with a badge; the roster without one |
 | `office.py roster [--json]` | Everyone | Who is on the clock, their job, percent and approximate finish; the shared resource's seats, who holds each and who waits; a freeze or a counted run. In the JSON a badge's `plate` is its plate file, or null when none was drawn |
@@ -101,10 +106,10 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 
 | Command | Who | What it does |
 |---|---|---|
-| `office.py handin --badge LINE [--base main] [--commits a,b] [--file REPORT.md \| --text "the report"]` | Employee | Run in your own worktree before clock-out. Checks the branch against the badge and writes `<office>/handins/<ID>.md` with the report file's text |
+| `office.py handin --badge LINE [--base main] [--commits a,b] [--file REPORT.md \| --text "..."]` | Employee | Run in your own worktree before clock-out. Checks the branch against the badge and writes `<office>/handins/<ID>.md` with the report file's text |
 | `office.py handin --badge LINE --repo DIR --by MGR_LINE` | Manager | The same check, run for an employee. Logged under the manager, so it does not count as the employee being heard |
 
-`handin` takes the report once: `--file` for a file, or `--text` for a hire that cannot write one (a temp in an isolated worktree). A text report is held to every check a file is. `--file` given twice is refused. A warning says when `FOUNDRY_PROFILE`, `FOUNDRY_MAIN_BRANCH` or a `FOUNDRY_MEASURE_*` variable was set for the check: each stands in for the profile and can move the walls, so the manager runs it again without them.
+`handin` takes the report once: `--file` for a file, or `--text` for a hire that cannot write one (a temp in an isolated worktree). A text report is held to every check a file is. `--file` given twice is refused. A warning says when `FOUNDRY_PROFILE`, `FOUNDRY_MAIN_BRANCH`, or a `FOUNDRY_MEASURE_*` or `FOUNDRY_PATHS_FLOW*` variable was set for the check: each stands in for the profile and can move the walls, so the manager runs it again without them.
 
 `--base` is the branch you were cut from (default: the profile's `main_branch`). Without `--commits`, the commits checked are those on the branch past the base. A re-run without `--file` keeps the report an earlier run filed. An earlier READY hand-in with a different report is kept as `<ID>.<n>.md`. The hand-in file's heading names the badge, its title and READY or NOT READY.
 
@@ -121,7 +126,7 @@ The walls always stand against the profile's main branch as well as `--base`. `-
 | The branch changes the road graph's files (any badge but the manager's or founder's) | PROBLEM: `your branch changes the road graph ...` |
 | The branch changes a path under `measure.grader_owned` (any role but grader) | PROBLEM: `your branch changes the measure's files ...` |
 | The branch changes a path under `measure.records` (any badge that is neither a grader nor the manager) | PROBLEM: `your branch changes a run's records ...` |
-| Changed files outside the files the badge owns | PROBLEM (a warning when the badge also lists a pattern that cannot be checked) |
+| Changed files outside the files the badge owns | PROBLEM (it names any entry of the badge's list that cannot be checked) |
 | The repository's own git config sets `user.name` or `user.email` | PROBLEM |
 | A flagged title's commit lacks the profile's trailer line | PROBLEM |
 | The profile's `measure.handin_check` command exits non-zero | PROBLEM |
@@ -131,17 +136,21 @@ The walls always stand against the profile's main branch as well as `--base`. `-
 | The branch changes or removes a contract or prereg that the main branch's prereg pins | warning |
 | `measure.handin_check` is set and did not run (no changed file matches `measure.handin_check_paths`, a timeout, it could not start) | warning |
 | A counted run is in the queue, or a freeze is on | warning |
+| The badge has a `--limit` and the branch's net lines in that area are more than 20 past it | PROBLEM |
+| The worktree holds one of the profile's `git.build_dirs` | its size is printed |
 | The badge names no checkable file list | warning |
 | `--base` is not the profile's main branch (the walls were checked against both) | warning |
 | The main branch is not in this repository, so the walls cannot be checked against it | PROBLEM (a warning for the manager's badge) |
 | `git diff` of the branch against the base did not run, so the walls saw only the commits | warning |
 
-### The round and the hand-off
+### The round, the rotation and the hand-off
 
 | Command | Who | What it does |
 |---|---|---|
 | `office.py round [--by MGR_LINE] [--json]` | Manager | The manager's wake-up: what needs the manager, most pressing first (usage, what waits on the user, a counted run or freeze, reports not filed, new hand-ins, STALE or OVERDUE crew, the journal's plan), then the crew, the seats and a `first: ...` line. Only a live `<ID>.md` counts as a hand-in; an earlier one kept as `<ID>.<n>.md` is not listed. With `--by` it also posts the manager's heartbeat and marks the listed hand-ins seen. Without it, it writes nothing |
-| `office.py end-shift --by MGR_LINE [--lose-temps] [--out crew.json]` | Manager | The slot's crew summary. A temp that never came in or went silent is clocked out as lost; one still working stays on the clock (`--lose-temps` clocks every temp out as lost). `--out` writes the log entry's crew list as JSON, for `board.py log add --crew-file` |
+| `office.py end-shift --by MGR_LINE [--lose-temps] [--out crew.json]` | Manager | The slot's crew summary. A temp that never came in or went silent is clocked out as lost; one still working stays on the clock (`--lose-temps` clocks every temp out as lost). `--out` writes the log entry's crew list as JSON, for `board.py log add --crew-file`. It also runs the chart tools' selftests and the profile's `commands.end_shift`, and prints a NOTE for each with a problem |
+| `office.py rotate --by MGR_LINE [--json]` | Manager | One line for each session the roster knows: SPENT (its work is handed in, clean and merged or named), HOLD and why, or NEVER; then the idle benches and the seats the next block needs. Writes nothing |
+| `office.py retire ID --by MGR_LINE --archived --words "..."` | Manager | Records that a SPENT session was archived, on the user's word; `assign` then refuses that session |
 | `office.py handoff --by MGR_LINE [--out FILE]` | Manager | Writes the next manager's hand-off brief as Markdown (default `<office>/briefs/handoff-<slot>-<YYYYMMDD>.md`) and prints its path. Three sections are left for the manager to fill by hand. Never overwrites: a second call writes `<name>-2` |
 | `office.py timers init --by MGR_LINE` | Manager | Writes `<office>/manager-timers.json` when it is missing: the round (every `slots.round_every`), and each slot's hand-off (40 minutes before its end) and start |
 | `office.py timers show` | Manager | Prints the list and checks its shape. Exit 1: a bad entry, or no file |
@@ -161,6 +170,29 @@ The tool creates no timer. The manager creates them in its session; the file is 
 A `freeze.json` that cannot be read, or whose time or length is not a sane one, reads as a freeze that is on, by "unknown", with the reason in `why`: a tool that cannot tell holds still. `freeze off` removes it.
 
 `--eta` (of `hire`, `amend` and `progress`) is the one place a bare number is still read, as minutes.
+
+---
+
+## gm.py
+
+The general manager's desk. Its badge is minted by `office.py gm`, and `--by` is that signed line while it is on the clock.
+
+**Exit codes.** 0 done. 1 the pulse has something to correct, or an area is outside its expected size. 3 or a message starting `refused:`: nothing was written.
+
+**Reads.** `.foundry/gm.toml` (every key optional; [profile.md](profile.md#foundrygmtoml)), the state, `<paths.handoff>/shifts/*.json`, the office, git. **Writes.** Only `<office>/gm/`: `inbox.jsonl`, `actions.jsonl`, `pulse.jsonl`.
+
+| Command | Who | What it does |
+|---|---|---|
+| `gm.py pulse [--json] [--no-goal]` | General manager | The goal's lines met, lines no block works toward, blocks that name no line, the crew, the last commit, usage, each area's size, and a numbered list of what to correct. `--no-goal` skips the goal command |
+| `gm.py size [--root DIR]` | Anyone | Only the size table. `--root` measures another checkout, such as a branch about to merge |
+| `gm.py inbox ask --from MGR-3 --question "..." [--options "a \| b"] [--recommend "a"] [--blocks "Q8"]` | Manager | Files a question. With nobody at the desk it prints the `board.py decide ask` line to use at once |
+| `gm.py inbox list [--open]`, `inbox show Q3` | Anyone | The questions and where each stands |
+| `gm.py inbox rule Q3 --by LINE --ruling "..." --source "..." [--settled]` | General manager | Rules from a source. Refused with no source, for a question already filed as a decision, and for one that touches what is the user's unless `--settled` |
+| `gm.py inbox escalate Q3 --by LINE [--recommend "a"] [--why "..."]` | General manager | Takes it to the user; prints the `decide ask` line |
+| `gm.py inbox close Q3 --by LINE --decision D31` | General manager | The user answered and the manager has been told |
+| `gm.py act --by LINE --kind K --what "..." --why "..." [--serves "APP-1"] [--words "..."]` | General manager | Logs a corrective action: `reorder`, `resize`, `stop`, `fix-round`, `review`, `workflow`, `unblock`, `escalate`; or a `research` use. Refused without `--words` when it touches what is the user's |
+| `gm.py actions [--last 10]`, `gm.py never` | Anyone | The log; what the general manager may and may never do |
+| `gm.py stand-down --by LINE` | General manager | Says how to leave the desk (`office.py clock-out`). Writes nothing |
 
 ---
 
@@ -346,7 +378,7 @@ Each edit sets `updated`, writes the state and rebuilds the map. Each command ta
 
 | Command | Who | What it does |
 |---|---|---|
-| `board.py decide ask --by FDR-1 --question "text" [--options "a \| b"] [--recommend "a"] [--needed-before M12] [--brief docs/decisions/D7-x.md]` | Founder, manager | Files the next `D<n>` in `state.decisions`: a question only the user answers. The id is the one after the highest of the register and of the roadmap's decisions table together, so one id never means two questions. Ids follow the profile's `roadmap.decision_id`; where that pattern is not a prefix and a number, `ask` cannot pick the next one and takes `--id <id>`. `--by` is the badge id |
+| `board.py decide ask --by FDR-1 --question "text" [--options "a \| b"] [--recommend "a"] [--needed-before M12] [--brief docs/decisions/D7-x.md] [--from-inbox Q3] [--exception hook\|key\|usage]` | Founder, general manager, manager | Files the next `D<n>` in `state.decisions`: a question only the user answers. The id is the one after the highest of the register and of the roadmap's decisions table together, so one id never means two questions. Ids follow the profile's `roadmap.decision_id`; where that pattern is not a prefix and a number, `ask` cannot pick the next one and takes `--id <id>`. `--by` is the badge id. A manager's question names its inbox entry with `--from-inbox` (refused without it, exit 3: the general manager sees it first; with nobody at the desk an open one is enough). `--exception` is for a refusal, a key or the usage stop |
 | `board.py decide answer D7 --words "the user's own words"` | Founder, manager | Records the answer. Empty words are refused |
 | `board.py decide withdraw D7 --note "text"` | Founder, manager | The question no longer needs an answer. It also takes an answered entry that was adopted from a roadmap that no longer names it |
 | `board.py decide adopt D2 [--by MGR-1] [--needed-before M3]` | Founder, manager | A register entry for a decision the roadmap's table already names, under the same id. The question is the roadmap's row. It is answered where the roadmap says Decided, else open. Refused (exit 2) when the register has the id or the roadmap does not |
@@ -383,11 +415,11 @@ The manager on the clock only (`--by` is the manager's badge line):
 |---|---|
 | `journal.py add --by LINE --kind K --what TEXT [--fix TEXT] [--where TEXT] [--from EMP-07]` | `--from`: logged for a crew member |
 | `journal.py show --by LINE [J12,...] [--all] [--json]` | The live entries. `--all`: closed ones too |
-| `journal.py plan --by LINE J12,J14-J16 --fix TEXT [--files TEXT] [--how TEXT] [--owner TEXT] [--carry CREW]` | The action for one entry or several. Planning an approved entry again clears its approval |
+| `journal.py plan --by LINE J12,J14-J16 --fix TEXT [--files TEXT] [--how TEXT] [--owner TEXT] [--carry CREW] [--reopen]` | The action for one entry or several. Planning an approved entry again is refused without `--reopen`, which clears its approval |
 | `journal.py set --by LINE J12 --status fixed\|covered\|dropped\|left\|open [--note TEXT] [--commit SHA] [--of J3]` | `fixed`: `--commit` or `--note`. `covered`: `--of` or `--note`. `dropped`, `left`: `--note` |
 | `journal.py due [--by LINE --end 16:00]` | When the plan is due (an hour before the slot's end) and where it stands: OPEN, READY or APPROVED. `--end`: the user's end for this manager, when the rota does not carry it |
 | `journal.py ready --by LINE` | Refuses while an entry has no plan; writes the plan file for the user and marks the plan ready |
-| `journal.py approve --by LINE --words "the user's own words" [--only J1,J2 \| --except J4]` | Records the user's approval of the ready plan |
+| `journal.py approve --by LINE --words "the user's own words" [--only J1,J2 \| --except J4] [--file PLAN]` | Records the user's approval of a ready plan, whichever slot wrote it. `--file` names the plan file the user was shown; it is needed when two have entries waiting |
 | `journal.py carry --by LINE J12,J14 --to CREW\|none [--note TEXT]` | The lesson also holds for another crew (`none`: it does not) |
 | `journal.py take --by LINE [--max 10] [--list] [--from FILE [--crew NAME]]` | Takes the lessons other crews carried here into this journal as open entries, each once |
 | `journal.py selftest` | Its own checks |
@@ -425,7 +457,7 @@ Options: `--out=DIR` puts the built files elsewhere (a branch's build); `--root=
 
 The road graph as an authored asset. It is run as `flow.py graph ...`. Both files lie in `paths.flow`: `road.graph.json` (the nodes and links) and `road.edits.jsonl` (every edit, signed with the office's key and chained to the one before).
 
-Edits take the badge line of the manager on the clock, or of the founder. A crew badge is refused.
+Edits take the badge line of the manager on the clock, of the general manager on the clock, or of the founder. A crew badge is refused.
 
 | Command | What it does |
 |---|---|
@@ -447,7 +479,7 @@ Anyone may read, with no badge:
 | `flow.py graph trace ID [--up\|--down]` | Everything ID waits on, or everything that waits on ID (both by default) |
 | `flow.py graph verify` | Exit 1 when the asset was changed by hand or the log's chain is broken |
 
-**During a freeze.** An edit writes tracked files. So in the main checkout every edit command (`seed`, `link`, `unlink`, `confirm`, `node`, `undo`) is refused, exit 3 with one line naming the freeze, while the manager's freeze is on or a counted run or sweep holds or waits for the shared resource. The badge is checked first. `show`, `trace` and `verify` only read and are never refused. A worktree is never frozen.
+**During a freeze.** An edit writes tracked files. So in the main checkout every edit command (`seed`, `link`, `unlink`, `confirm`, `node`, `undo`, `repair`) is refused, exit 3 with one line naming the freeze, while the manager's freeze is on or a counted run or sweep holds or waits for the shared resource. The badge is checked first. `show`, `trace` and `verify` only read and are never refused. A worktree is never frozen.
 
 **Exit codes.** 0 done; 1 `verify` found tampering; 3 refused (a crew badge, or a freeze).
 
@@ -552,7 +584,7 @@ For someone changing the tools, in the Foundry repository:
 python tests/run_all.py --keep-going
 ```
 
-It runs every tool's `selftest`, the two hooks' selftests, and every file under `tests/` and `hooks/test_*.py`, each in its own process, in temp folders only. Exit 1 when any failed; without `--keep-going` it stops at the first failure. CI runs the same line.
+It runs, several at a time (`--jobs N`; `--jobs 1` for one after another), every tool's `selftest`, the two hooks' selftests, and every file under `tests/` and `hooks/test_*.py`, each in its own process, in temp folders only. Exit 1 when any failed; without `--keep-going` it stops at the first failure. CI runs the same line.
 
 | File | What it checks |
 |---|---|

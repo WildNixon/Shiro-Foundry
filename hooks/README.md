@@ -5,7 +5,9 @@ refuses the call, exit 0 lets it run. Both are standard library Python and neith
 
 ## no_python_stdin.py
 
-Refuses a shell command that feeds python its script on stdin (`python -`, `python3 - <<EOF`, `... | py -`).
+Refuses a shell command that feeds python its script on stdin (`python -`, `python3 - <<EOF`, `... | py -`), a
+python with no script at all (`python <<EOF`, `python < file`, `... | python`), and either with the interpreter
+given by a quoted full path or a shell variable (`"$PY" -`). `docs/hooks.md` lists what it cannot see.
 In some harness shells such a python never sees the end of its input and the call hangs until it times out.
 The refusal tells the agent to write the script to a file and run that. Heredoc data is not a command: a
 `python -` line inside the body of `cat > f <<EOF` passes.

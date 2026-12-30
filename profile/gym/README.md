@@ -39,7 +39,7 @@ absolute path elsewhere, or one whose `..` leaves it).
 | `prereg/<lane>.json` | an independent grader | after reading the contract, before any counted data |
 | `lanes/<lane>_*.py` | the same grader | with the prereg |
 | `run.py`, `gym_kit.py` | a grader | when the runner itself must change |
-| `lane-inputs.toml` | the manager | when a lane's inputs change |
+| `lane-inputs.toml` | the lane's grader, its own row; the manager for the rest | with the lane, and when its inputs change |
 | `series/`, `grades/`, `charts/` | `run.py counted` only | never by hand |
 
 The grader is never the builder, and never the manager who directed the build. The grader does not open the

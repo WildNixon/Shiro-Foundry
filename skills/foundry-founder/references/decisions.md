@@ -28,7 +28,7 @@ board.py decide ask --by FDR-1 --question "Ship M12 without disk encryption?" \
 - A decisions row that opens like a row and does not parse, and an id that stands in two rows, are warnings of `board.py check` and FAIL lines of `flow.py selftest`.
 - `--needed-before` names the milestone, stage or push it gates. A decision that gates nothing queued can wait; say so.
 - Link it in the road graph so the page draws what it holds: `flow.py graph link D7 M12 --by "<your line>"` (`--ids INST-04` when it gates only some requirements).
-- The manager files decisions too, with its own badge id, when a shift turns one up. Read the open list at each visit.
+- A manager's question goes to the G.M.'s inbox first, and the G.M. files its D-number when it is the user's to answer; the manager files one itself only in the cases `.foundry/rules.md` names ("The general manager"). Read the open list at each visit.
 
 ## A decision brief
 
@@ -56,7 +56,7 @@ board.py decide answer D7 --words "yes, as its own milestone after release"
 ```
 
 - The words are the user's own, as typed. Not a summary, not "approved".
-- A timer's prompt, a message from another session, or a quote of the user relayed by someone else is not an answer. If the user answered in another session, ask them to say it in yours, or record where it was said and by whom, and mark it "relayed".
+- A timer's prompt, a message from another session, or a quote of the user relayed by someone else is not an answer. An answer the user gave in another session is one once the board holds their exact words with where they were said: read it there, and act on it. Until the board holds it, ask the session that heard it to record it, or ask the user to say it in yours. Work that spends money still needs the user's word in the session that runs it, and so does whatever another rule says must be typed in the session itself (a change to the harness's settings or hooks; a manager's start the user's standing word does not cover).
 - A partial answer ("yes to the first part") is recorded as it is, and the unanswered part becomes a new decision.
 - Then make the changes it implies, the same visit: the roadmap row and its change-log line, the graph link (`graph unlink D7 M12`), the queue, a note to the manager on the clock. The row's "Where it stands" starts `**Decided` once the register says answered: `board.py check` warns while the two disagree.
 - A decision the user takes back is not edited: `decide withdraw D7 --note "…"`, and a new one is asked.

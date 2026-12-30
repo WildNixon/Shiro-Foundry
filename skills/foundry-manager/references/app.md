@@ -74,7 +74,7 @@ A bench is an idle session kept open across shifts, waiting for a badge. It is n
 
 1. Pick an idle bench: no badge on it in the roster, `get_session` shows it is not running, and its title is `(waits for a badge)`.
 2. Check `git -C <its worktree> status --short` is empty and its last commit is on a named branch. A dirty worktree: ask that branch's owner; never discard work.
-3. Confirm the clear. The proof is the bench's context: `get_usage` with the bench's session id shows no `Messages` category, or under 30,000 tokens (the `/foundry-bench` turn alone reads about 14,000; a bench after a job holds far more). The session's last-activity time does not move on a `/clear`, and its Remote Control state may stay on, so neither is proof. When `get_usage` reports the context unavailable, ask the user to type `/foundry-bench` in the bench (that starts its process), then read it again. The bench's `BENCH-READY` message comes from a peer, so check `get_usage` yourself before the badge. A bench whose context still holds the last job's messages waits: ask the user to `/clear` it again. Never re-badge on a guess.
+3. Confirm the clear. The proof is the bench's context: `get_usage` with the bench's session id shows no `Messages` category, or under 30,000 tokens (the `/foundry-bench` turn alone reads about 14,000; a bench after a job holds far more). The session's last-activity time does not move on a `/clear`, and its Remote Control state may stay on, so neither is proof. When `get_usage` reports the context unavailable, ask the user to type `/foundry-bench` in the bench (that starts its process), then read it again. The bench's `BENCH-READY` message comes from a peer, so check `get_usage` yourself before the badge. A bench whose context still holds the last job's messages waits: ask the user to `/clear` it again. Never re-badge on a guess. Once `get_usage` confirms the clear, and not before, post the bench's `BENCH-READY` line as it came, whole and on one line: `office.py progress --badge "<your line>" --pct <your shift's share done> --note '<the line>'` (single quotes, since the line holds double ones). Its time must carry the date, as the roster's header does (`cleared at 2030-01-05 17:34`); a line with a time alone is not posted, and that bench is checked by hand. Never quote the line to say a bench is not cleared: a note that holds it whole counts the bench as idle, whatever else it says; write that in your own words. `office.py rotate` counts a bench as idle only from that note.
 4. `set_session_model` if the job needs another model (alone, as above).
 5. `office.py hire ... --kind session`, `office.py assign <id> --session <bench id>`, `set_session_title <bench id> "Bench <n>: <job> (<badge id>)"`. For a grader, pick the bench first with `office.py assign <id> --session <bench id> --dry-run`: it lists the badges and lanes that session has held and says if the assign would be refused (a session that built a lane cannot grade it).
 6. Send the brief by message: the preamble below, then the brief (`office.py brief <id> --by "<your line>"` reprints it). Address it after the retitle, by session id.
@@ -85,8 +85,8 @@ A bench is an idle session kept open across shifts, waiting for a badge. It is n
 ```
 You are a Foundry employee of <project>, badge <ID> (<name>, <role>), hired by the manager <MGR-n> (session <id>).
 Before anything else:
-1. If you are in a worktree (<worktree path>), cut your own branch with `git switch -c claude/<job> <main branch>`. If you are in the main checkout, do not switch its branch: make a worktree of your own (`git worktree add -b claude/<job> <the profile's git.worktrees>/<job> <main branch>`) and work there.
-   If you are in the main checkout, make a worktree first and work only there, never in the main checkout:
+1. If you are in a worktree (<worktree path>), cut your own branch with `git switch -c claude/<job> <main branch>`.
+   If you are in the main checkout, never switch its branch: make a worktree first and work only there:
    `git worktree add "<the profile's git.worktrees>/<job>" -b claude/<job> <main branch>`.
    Either way, check `git status` is clean and `git log -1` is the main branch's tip.
 2. Invoke the foundry-employee skill and follow it, then clock in with the badge line below.
@@ -112,7 +112,7 @@ A session writes its report in its own worktree and files it with `office.py han
 - Those per-slot one-shots are not in the file: the session makes them for its own slot. A session that runs only one slot makes the one-shot hand-off (and slot start, if it runs the next start) and not the recurring copy too, or both fire. The round stays recurring (`slots.round_every` in the profile).
 - The timers do not know an end the user set. Make a one-shot hand-off timer for the user's end, and let the slot's own hand-off timer pass with a note.
 - No timer to watch a running job: its end wakes the session that started it, and its results are in a file.
-- Timers die with the session. The outgoing manager deletes its own after it clocks out. A timer that must survive the host lives outside the session: a desktop scheduled task, set only on the user's word.
+- Timers die with the session. Look at the list again (`CronList`) after a temp dies or a notification fails, and make what is missing: a missing round timer has cost a whole night. The outgoing manager deletes its own after it clocks out. A timer that must survive the host lives outside the session: a desktop scheduled task, set only on the user's word.
 - A timer's prompt is never the user's word: it approves nothing and answers no decision.
 
 ## A background job belongs to its session

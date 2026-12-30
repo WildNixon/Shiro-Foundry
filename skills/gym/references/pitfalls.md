@@ -179,7 +179,7 @@ hygiene · 6 Search, tuners and ladders · 7 Judges and LLM lanes · 8 Long-runn
   achievable range with the pass mark (oracle k cleared the null by +1.0-1.8 vs a margin of 2.0, so nothing could
   ever promote).
 - **Ladder seeding.** Tiers seeded from their index re-roll when reordered (one rung read 2.375 at index 1 and 13.281
-  at index 2). `verify()` is one deterministic draw; repeating it is not confirmation. Use `robust()` over 25 seed
+  at index 2). One seeded check is one deterministic draw; repeating it is not confirmation. Check over 25 seed
   bases, and read which rungs fail, not only the fraction. A rung failing a third of bases cannot order anything.
 - **Data-fed rungs expire.** Tier ordering measured on a live corpus broke as the corpus grew. Re-verify per round.
 - **State outlives tiers.** Dropping a rung left `tier=3` with 3 rungs defined. Clamp, say why, and reset progress.

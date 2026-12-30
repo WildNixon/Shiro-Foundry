@@ -1,6 +1,6 @@
 # The state file: the crew's keys
 
-The state file (`paths.state`, default `docs/progress/state.json`) is edited by the manager only. `board.py init` writes a starter one when a project is founded. It is written with `indent=1`, UTF-8, `\n` line ends. Keep that format: `json.dumps(s, indent=1, ensure_ascii=False) + "\n"` round-trips the file byte for byte.
+The state file (`paths.state`, default `docs/progress/state.json`) is edited only through `board.py`, by the level that owns the key ("Whose keys", below: the manager, the G.M. and the founder each their own parts), never by the crew. `board.py init` writes a starter one when a project is founded. It is written with `indent=1`, UTF-8, `\n` line ends. Keep that format: `json.dumps(s, indent=1, ensure_ascii=False) + "\n"` round-trips the file byte for byte.
 
 **Editing it.** Use the `board.py` command for the key:
 
@@ -32,9 +32,9 @@ The state's `_applied` is the id of the last held edit replayed, so a replay cut
 
 A larger edit (a key no command writes: `phases`, `tooling_known`, a block's `time` or `done_when` once work began) still goes through `board.write_state`: write a script that loads the state and saves it with `board.write_state(s)` (put `<tools>` on `sys.path`, then `import board`; it retries a failed open once). A plain `open(p, "w")` can write other line ends. `board.write_state` refuses (ValueError, nothing written) a `notes` item without `at`, `by`, `text`, a `log` item without `date`, `title`, or a `decisions` item without `id`, `question`, `status`. Such a script sets `updated` itself (the time with its offset, from `board.py stamp`), or the check reads the state as stale.
 
-`board.py` reads everything below; `office.py` reads `shift.id`, `shift.crew_max`, `rota.slots`, `tooling_known` and, for `round` and `handoff`, `now`, `shift.blocks`, `usage`, `failures`, `decisions` and `blockers`. In a linked worktree every writing form of `board.py` is refused (exit 3): the state and the map are written in the main checkout only.
+`board.py` reads everything below; `office.py` reads `shift.id`, `shift.crew_max`, `rota.slots`, `queue`, `tooling_known` and, for `round` and `handoff`, `now`, `shift.blocks`, `usage`, `failures`, `decisions` and `blockers`. In a linked worktree every writing form of `board.py` is refused (exit 3): the state and the map are written in the main checkout only.
 
-**Whose keys.** The manager writes `shift`'s blocks and their statuses, `now`, `updated`, `rota`, `checkpoints`, `failures`, `research_review`, `usage`, `notes`, `log`, `tooling_known`. The founder writes the entries of `queue` (the later shifts) and the milestone list: with `board.py queue add --file` itself when no manager is on the clock; while one is, the founder hands over its files and the manager runs `queue add` on each, exactly as drafted. The manager moves `queue[0]` into `shift` only with `board.py promote`. Decisions are written only by `board.py decide` (the manager and the founder both ask, each under its own badge id). No command checks whose badge runs it: these are rules the levels keep.
+**Whose keys.** The manager writes `shift`'s blocks and their statuses, `now`, `updated`, `rota`, `checkpoints`, `failures`, `research_review`, `usage`, `notes`, `log`, `tooling_known`. The founder writes the entries of `queue` (the later shifts) and the milestone list: with `board.py queue add --file` itself when no manager is on the clock; while one is, the founder hands over its files and the manager runs `queue add` on each, exactly as drafted. The manager moves `queue[0]` into `shift` only with `board.py promote`. Decisions are written only by `board.py decide` (the founder and the G.M. ask under their own badge ids; a manager's question goes to the G.M. first, and `decide ask` refuses it, exit 3, without `--from-inbox Q<n>`: `crew-work.md`, "Decisions"). That gate reads the id typed in `--by`, not a signed badge line: no command checks whose badge runs it, and these are rules the levels keep.
 
 ## On `shift` and every `queue` entry
 
@@ -97,7 +97,7 @@ Newest first, numbered in order, never reused; `board.py rr ...` adds the next o
 ## `milestones`
 
 ```json
-{"id": "M1", "title": "Skeleton", "status": "in-progress", "lane": "G1", "note": "",
+{"id": "M1", "title": "Skeleton", "status": "done", "lane": "G1", "note": "",
  "forced": {"at": "2026-03-02T15:40-06:00", "words": "<the user's own words>", "lane": "G1", "verdict": "VOID"}}
 ```
 
@@ -114,7 +114,7 @@ Newest first, numbered in order, never reused; `board.py rr ...` adds the next o
 ```
 
 - `id` is `F` and three digits, numbered in order, never reused. `board.py fail ...` appends the next one (held, like a note, during a counted run).
-- `status`: `open` (no plan yet), `planned` (a plan and an owner), `fixed` (say where, in `plan`), or `dropped` (decided not to pursue; say who decided). An intermittent failure is not dropped after one clean run: it stays `planned` until three clean runs in a row or a fix with a test that makes it happen (SKILL.md, Directing).
+- `status`: `open` (no plan yet), `planned` (a plan and an owner), `fixed` (say where, in `plan`), or `dropped` (decided not to pursue; say who decided). An intermittent failure is not dropped after one clean run: it stays `planned` until three clean runs in a row or a fix with a test that makes it happen (`crew-work.md`, "Directing").
 - `from`: the crew's report it files (`R<seq>` from `office.py fail`), or a list of them when several reports describe one failure (`["R192", "R193"]`).
 - The check warns about reports with no entry, and about a lane whose latest run is FAIL, VOID, MARGINAL or STARVED with no entry naming it (by `lane` and `run_id`, or `lane` alone with `run_id` null).
 
@@ -168,6 +168,7 @@ A list of one-line strings: tooling bugs the crew keeps hitting, each with its w
 - `freeze.json`: the freeze `office.py freeze on` or a sweep set (`{"by", "why", "lane", "at", "max_s"}`, and `sweep`, its folder, on a sweep's own; no file means no freeze). A file that cannot be read, or holds a time or length that is not sane, reads as a freeze that is on, by "unknown". `board.py brief` carries it as the key `freeze` (`on`, `by`, `why`, `lane`, `at`, `max_s`, `stale`), only while one is on.
 - `handins-seen.json`: the hand-ins `office.py round --by` has listed (`{"seen": {file name: its time stamp}, "at", "by"}`), so a round names only the new ones.
 - `briefs/handoff-<slot>-<YYYYMMDD>.md`: the hand-off brief `office.py handoff` writes (a second one that day is `-2`).
+- `gm/`: the G.M.'s desk; `gm.py` writes `inbox.jsonl` (the managers' questions), `actions.jsonl` and `pulse.jsonl`.
 
 Never edit these by hand; the tools write them under a lock. The one way to lift a freeze is `office.py freeze off` (`--force` for a freeze a sweep set, and only once that sweep is dead).
 

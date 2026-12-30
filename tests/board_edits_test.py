@@ -190,7 +190,9 @@ def main():
     r = st()["rota"]
     expect("rota slots --rr-min writes the windows and sets rr_since",
            rc == 0 and [s["rr"] for s in r["slots"]][0].endswith(":45") and r.get("rr_since"), o)
-    b("decide", "ask", "--by", "MGR-1", "--question", "Which key?")
+    rc, o = b("decide", "ask", "--by", "MGR-1", "--question", "Which key?")
+    expect("a manager's decide ask with no inbox question is refused (exit 3) and files nothing", rc == 3 and not st().get("decisions"), o)
+    b("decide", "ask", "--by", "FDR-1", "--question", "Which key?")
     rc, o = b("blocker", "add", "--what", "No signing key", "--owner", "the user", "--needs", "D1")
     rc2, o2 = b("check", "--no-build")
     expect("blocker add: the blocker waits on the user under Needs attention",
@@ -472,29 +474,27 @@ def main():
                and mine["R2"] == [i for i, (p, _) in reqs.items() if p == tier and i != "REL-01"] + ["DOC-01"]
                and mine[flow.GOAL] == [i for i, (p, _) in reqs.items() if p == tier], mine)
 
-        # the freeze marker: board.py's own reader and office.py's give the same answer
+        # the freeze marker: office.freeze_facts is the one reader, and board.py prints what it says
         fdir = tmp / "freeze-compare"
         fdir.mkdir()
         now = time.time()
         cases = [("no file", None), ("on", {"by": "MGR-2", "why": "w", "lane": "G2", "at": now - 10, "max_s": 600}),
                  ("past its limit", {"by": "MGR-2", "why": "w", "lane": None, "at": now - 900, "max_s": 600}),
                  ("no limit", {"by": "MGR-2", "why": "", "at": now - 9e6}), ("no `at`", {"by": "MGR-2"}), ("not JSON", "{")]
-        # numbers no clock can show: each reads as a freeze in force by "unknown", and neither reader raises
+        # numbers no clock can show: each reads as a freeze in force by "unknown", and the reader never raises
         odd = [("`at` in milliseconds", json.dumps({"by": "MGR-2", "why": "w", "lane": "G2", "at": now * 1000, "max_s": 600})),
                ("`at` 1e999", '{"by": "MGR-2", "why": "w", "at": 1e999, "max_s": 600}'),
                ("`max_s` 1e999", '{"by": "MGR-2", "why": "w", "at": %d, "max_s": 1e999}' % int(now))]
-        have = getattr(office_mod, "freeze_facts", None)
-        facts = ("on", "by", "lane", "at", "max_s", "stale")
         for name, body in cases + odd:
             (fdir / "freeze.json").unlink(missing_ok=True)
             if body is not None:
                 (fdir / "freeze.json").write_text(body if isinstance(body, str) else json.dumps(body), encoding="utf-8")
             try:
-                mine_f = board.read_freeze(fdir, now)
+                mine_f = office_mod.freeze_facts(fdir, now)
             except Exception as e:  # noqa: BLE001 - the point of the check
                 mine_f = {"raised": f"{type(e).__name__}: {e}"}
             expect(f"freeze, {name}: the reader gives the seven keys",
-                   set(mine_f) == set(board.FREEZE_KEYS) and mine_f["on"] is (body is not None), mine_f)
+                   set(mine_f) == set(board.FREEZE_OFF) and mine_f["on"] is (body is not None), mine_f)
             if (name, body) in odd:
                 try:
                     line = board.freeze_text(mine_f)
@@ -504,16 +504,6 @@ def main():
                        mine_f.get("on") is True and mine_f.get("by") == "unknown" and bool(mine_f.get("why"))
                        and mine_f.get("at") is None and mine_f.get("max_s") is None and mine_f.get("stale") is False
                        and line.startswith("unknown froze the main checkout: "), (mine_f, line))
-            if have:
-                try:
-                    theirs_f = have(fdir, now)
-                except Exception as e:  # noqa: BLE001
-                    theirs_f = {"raised": f"{type(e).__name__}: {e}"}
-                # the two `why` texts need not be the same words: each reader's own reason is taken
-                expect(f"freeze, {name}: board.py's reader and office.freeze_facts agree",
-                       "raised" not in theirs_f and "raised" not in mine_f
-                       and {k: theirs_f.get(k) for k in facts} == {k: mine_f.get(k) for k in facts}
-                       and bool(theirs_f.get("why")) == bool(mine_f.get("why")), (mine_f, theirs_f))
         # every time in a freeze's line is formatted under a guard, whatever a reader handed over
         for name, fz in (("an `at` in milliseconds", {"on": True, "by": "MGR-2", "at": now * 1000, "max_s": 600, "stale": True}),
                          ("an infinite `at` and `max_s`", {"on": True, "by": "MGR-2", "at": float("inf"),
@@ -524,11 +514,10 @@ def main():
             except Exception as e:  # noqa: BLE001
                 line = f"raised {type(e).__name__}: {e}"
             expect(f"freeze_text with {name} prints its line", line.startswith("MGR-2 froze the main checkout") and "DEAD?" in line, line)
-        # the office's answer is checked the same way: one that says on with a time no clock can show is "unknown"
+        # an office whose reader fails is a freeze in force, never "off"
         office_fn = getattr(office_mod, "freeze_facts", None)
         try:
-            office_mod.freeze_facts = lambda d=None, now=None: {"on": True, "by": "MGR-7", "why": "w", "lane": None,
-                                                               "at": time.time() * 1000, "max_s": 60, "stale": False}
+            office_mod.freeze_facts = lambda d=None, now=None: 1 // 0
             got = board.freeze_facts(now)
         except Exception as e:  # noqa: BLE001
             got = {"raised": f"{type(e).__name__}: {e}"}
@@ -537,7 +526,7 @@ def main():
                 del office_mod.freeze_facts
             else:
                 office_mod.freeze_facts = office_fn
-        expect("freeze_facts reads an office answer with `at` in milliseconds as a freeze by unknown",
+        expect("board.freeze_facts reads an office reader that fails as a freeze by unknown",
                got.get("on") is True and got.get("by") == "unknown" and got.get("at") is None and bool(got.get("why")), got)
         expect("rr_slots writes a window from each slot's start, and refuses one longer than a slot",
                [s["rr"] for s in board.rr_slots([{"id": "day", "start": "06:00"}, {"id": "night", "start": "22:30"}], 120)]

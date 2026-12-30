@@ -65,4 +65,4 @@ When a manager is on the clock it runs these from your files, exactly as drafted
 
 ## The close
 
-The manager runs it (`sweep.py run`, then the close note); you read it (`sweep.py status --out <the sweep's folder>` for the lanes run and left). The close note under `paths.handoff` holds: every lane's verdict from the sweep, each lane that did not pass as a numbered failure with a plan, the milestones that moved, usage spent against the budget, and what carries. After it: `/foundry-founder audit`, and re-size the next push from what this one took.
+The manager runs it (`sweep.py run`, then the close note); you read it (`sweep.py status --out <the sweep's folder>` for the lanes run and left). The close note under `paths.handoff` holds: every lane's verdict from the sweep, each lane that says MARGINAL, FAIL, VOID or STARVED as a numbered failure with a plan, the milestones that moved, usage spent against the budget, and what carries. After it: `/foundry-founder audit`, and re-size the next push from what this one took.

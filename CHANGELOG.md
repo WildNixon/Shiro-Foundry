@@ -2,21 +2,25 @@
 
 ## Unreleased
 
+### License
+
+- The license is now Apache 2.0 (it was MIT), with a `NOTICE` file. Copies taken under MIT keep MIT.
+
+### Lessons
+
 Lessons from a third project, the Novel Foundry, that ran these tools for six days ([what it taught and what was done](docs/LESSONS.md)).
 
 - `board.py fail set F012 [--status ...] [--note ...] [--commit SHA] [--plan ...] [--owner ...]`: a filed failure is planned, closed and reopened by a command. There was none, and each manager used a script of its own.
 - `board.py fail` does not file a `--what` under 10 characters.
 - Every `board.py` command answers `--help` with its usage and runs nothing. Before, most refused it and `brief --help` ran the brief.
-- `office.py handin --text "the report"` for a hire that cannot write a report file; `--file` given twice is refused.
-- `office.py clock-in` refuses a badge that clocked out done, handed-off or cancelled; `cancelled` is a new clock-out result, for a badge hired by mistake.
-- `office.py hire` prints the `assign` line for a session badge (assign, then send) and where the main branch stands, with when `handin --base` is needed.
-- The refusal rule, in both skills and in every brief: a refusal stops that command, not the job, and the one form its own message names may be used. Before, the rule forbade what the worktree guard's message asks for.
+- `office.py handin --file` given twice is refused.
+- `cancelled` is a new clock-out result, for a badge hired by mistake. It closes the badge.
+- `office.py hire` prints where the main branch stands, with when `handin --base` is needed, and names `assign --dry-run`.
 - `--eta` takes a date and time, and an estimate more than 14 days off is refused before it is written (one such value stopped every roster from printing).
-- `journal.py approve` records the user's approval of a plan made ready just before a slot change.
-- `office.py handin` warns when `FOUNDRY_PROFILE`, `FOUNDRY_MAIN_BRANCH` or a `FOUNDRY_MEASURE_*` variable was set for the check.
-- `founder.py doctor` says when the main checkout is on another branch than `main_branch`, when that branch does not exist, and when `core.fileMode` is true on Windows.
-- Skills: assign before sending a badge, a closed badge stays closed, trace a fix hire's files, name the base, an answer counts where it is recorded, no blocking question across a slot change, patch first for the founder, a pass says what it did not measure, a check result belongs to its commit. New `references/rotation.md` for the manager.
-- New test, `tests/lessons_test.py`. Three plans (10 to 12) in the action plans for what that project built and this repository has not got: a general manager with an inbox and size budgets, independence in the grade record, rotation tools.
+- `office.py handin` warns when `FOUNDRY_PROFILE`, `FOUNDRY_MAIN_BRANCH`, or a `FOUNDRY_MEASURE_*` or `FOUNDRY_PATHS_FLOW*` variable was set for the check.
+- `founder.py doctor` says when the main checkout is on another branch than `main_branch`, and when `core.fileMode` is true on Windows.
+- Skills: name the base, no blocking question across a slot change, a pass says what it did not measure, a check result belongs to its commit, checks that bind a port run one at a time, a list of finished worktrees at a slot boundary, `cancelled` and `board.py fail set` in the manager's procedures.
+- New test, `tests/lessons_test.py`. Eight plans (10 to 17) in the action plans: 10 to 12 for what that project built, of which 0.3.0 ships plan 10 and part of plan 12, and 13 to 17 from [research on workflows](docs/WORKFLOWS.md).
 
 Plan 1 of [the review's action plans](docs/ACTION-PLAN.md): the gym and the sweep on a real project.
 
@@ -28,27 +32,7 @@ Plan 1 of [the review's action plans](docs/ACTION-PLAN.md): the gym and the swee
 - Lane names are parsed from `run.py`, not matched as text: a lane commented out of `LANES` is no lane, either kind of quote names one. `gym_init.py check` uses the same reader.
 - `gym_init.py check` adds a note where the starter runner's counted run is stricter than the check: a prereg found under another name, or a pin that is not `contract.sha256`.
 - `sweep.py` makes its start checks holding `sweep.claim` in the office, so two sweeps started in the same moment cannot both start.
-Plan 4: crash safety of the graph and of held edits.
-
-- `flow.py graph`: an edit is logged first and the asset written second. A run cut short in between leaves an asset one edit behind its log, which `graph verify` calls sound and the next edit finishes. Before, the asset was written first, and a failed log append left it TAMPERED for good, with no command to mend it.
-- New `flow.py graph repair --by LINE`: the asset written again from its signed edit log. It mends an asset left behind, missing or changed by hand, and a log that ends in half a line.
-- An append to the edit log that fails part way is taken back out, so the log never ends in half a line.
-- `board.py`: held edits are no longer marked failed when `state.json` cannot be read or written at the moment of the replay. They stay held and apply once the state is mended. Before, one merge marker in the state lost every held edit. `board.py pending` says which held edits did not apply and are not tried again.
-- `flow.py`: a push block's link to the block after it is no longer read as a milestone. Before, `graph link Q1 Q2` was accepted and then failed the selftest.
-- `flow.py selftest --logic` builds its "empty project" with every input under its temp folder. Before, an absolute `paths.office` pointed it at the real office and it failed for good.
-- Chart pages: every `<` in the embedded data is written as `\u003c`. Before, a title holding `<!--` and then `<script` left the data element open and the page drew nothing.
-- The map escapes a run's `n` in the two places that did not.
-
-Plan 3: the hand-in check's walls. Each of these ended in READY before.
-
-- `handin --commits` naming some of a branch's commits: a file another commit changed outside the badge is now a PROBLEM. The manager merges the branch, not a list of commits.
-- A git command the check needs that fails or gives no answer in time is a PROBLEM naming what was not checked. Before, a failed `git status` read as a clean tree.
-- `measure.grader_owned` and `measure.records` take a file, a folder or a glob, as the profile's other path lists do. Before, `gym/prereg/**` matched nothing and the wall was off in silence.
-- A badge that lists free text beside its paths has an outside file sent back as a PROBLEM, not a warning. `hire` and `amend` print the entries that cannot be checked, and refuse an entry that reads as several paths with spaces between them.
-- The walls' lists are read from the main checkout's profile as well as the worktree's, and both count.
-- A builder's `handin` in the main checkout on the main branch with no commits named is NOT READY, so it no longer writes a READY over the worktree's own hand-in.
-- The project's hand-in check command is ended with everything it started at its time limit.
-- `tests/office_wall_test.py` has a case for each.
+- New test, `tests/sweep_gym_test.py`: the real starter runner under `sweep.py` for two lanes, without `PYTHONDONTWRITEBYTECODE`. Ten of its checks fail on 0.2.1.
 
 Plan 2: one lock for every shared file.
 
@@ -63,7 +47,64 @@ Plan 2: one lock for every shared file.
 - `state.json`, the map, the roster, the freeze, the queue and the journal are written through `atomic_write`: a replace that is tried again while a reader has the file open (Windows), and a new file with an ordinary mode (a new `state.json` was `0600`).
 - New test, `tests/lock_test.py`.
 
-- New test, `tests/sweep_gym_test.py`: the real starter runner under `sweep.py` for two lanes, without `PYTHONDONTWRITEBYTECODE`. Ten of its checks fail on 0.2.1.
+Plan 3: the hand-in check's walls. Each of these ended in READY before.
+
+- `handin --commits` naming some of a branch's commits: a file another commit changed outside the badge is now a PROBLEM. The manager merges the branch, not a list of commits.
+- A git command the check needs that fails or gives no answer in time is a PROBLEM naming what was not checked. Before, a failed `git status` read as a clean tree.
+- `measure.grader_owned` and `measure.records` take a file, a folder or a glob, as the profile's other path lists do, and a glob's `*` crosses folders. In 0.2.1 `gym/prereg/**` matched nothing and the wall was off in silence; in 0.3.0 a glob matched within one folder only.
+- A badge that lists free text beside its paths has an outside file sent back as a PROBLEM, not a warning. `hire` and `amend` print the entries that cannot be checked, and refuse an entry that reads as several paths with spaces between them.
+- The walls' lists are read from the main checkout's profile as well as the worktree's, and both count.
+- A builder's `handin` in the main checkout on the main branch with no commits named is NOT READY, so it no longer writes a READY over the worktree's own hand-in.
+- The project's hand-in check command is ended with everything it started at its time limit.
+- `tests/office_wall_test.py` has a case for each.
+
+Plan 4: crash safety of the graph and of held edits.
+
+- `flow.py graph`: an edit is logged first and the asset written second. A run cut short in between leaves an asset one edit behind its log, which `graph verify` calls sound and the next edit finishes. Before, the asset was written first, and a failed log append left it TAMPERED for good, with no command to mend it.
+- New `flow.py graph repair --by LINE`: the asset written again from its signed edit log. It mends an asset left behind, missing or changed by hand, and a log that ends in half a line.
+- An append to the edit log that fails part way is taken back out, so the log never ends in half a line.
+- `board.py`: held edits are no longer marked failed when `state.json` cannot be read or written at the moment of the replay. They stay held and apply once the state is mended. Before, one merge marker in the state lost every held edit. `board.py pending` says which held edits did not apply and are not tried again.
+- `flow.py`: a push block's link to the block after it is no longer read as a milestone. Before, `graph link Q1 Q2` was accepted and then failed the selftest.
+- `flow.py selftest --logic` builds its "empty project" with every input under its temp folder. Before, an absolute `paths.office` pointed it at the real office and it failed for good.
+- Chart pages: every `<` in the embedded data is written as `\u003c`. Before, a title holding `<!--` and then `<script` left the data element open and the page drew nothing.
+- The map escapes a run's `n` in the two places that did not.
+
+## 0.3.0 (2026-12-23)
+
+What one crew learned in seventeen days on 0.2.1. Everything here came out of its journal, with that project's own facts taken out or turned into profile keys.
+
+### A level between founder and manager
+
+- `gm.py` and the `foundry-gm` skill: an optional general manager. The pulse (goal lines met, work that serves no line, size against what was expected, where work waits), an inbox that takes the manager's questions before you see them, and a log of corrective actions. It rules only from a source you already gave.
+- `office.py gm` mints its badge on your own words. `board.py decide ask` holds a manager to the inbox, with three exceptions (a refusal, a key, the usage stop). The map draws the last pulse.
+- `foundry-shift`: a read-only watch on the rota that reports an empty slot, a silent manager or usage at the line.
+- `.foundry/gm.toml` with a starter from `founder.py init`.
+
+### Tools
+
+- `office.py rotate` and `retire`: which sessions are spent, which hold something, which seats the next block needs. The manager's `rotation.md` has the procedure.
+- `hire --lane` gives a grader its lane's files; `--base-check` names commits the main branch lacks; `--limit` gives a badge its share of an area's lines and `handin` checks it; each badge gets a scratch folder of its own.
+- A badge clocked out as `done` or `handed-off` stays closed: new work is a new hire.
+- `handin --text` takes a report without a file; it also warns of leftovers and prints the size of build output.
+- `end-shift` keeps a temp that is still working, and runs the chart selftests and your own checks.
+- The tools warn when the main checkout is not on the branch the shift works on.
+- `journal.py`: `approve --file`, and clearer refusals. `board.py` writes the map in one step, so a reader never sees half a page. A blank `FOUNDRY_*` override no longer empties a path or the measure's walls. A failing selftest prints its FAIL lines last.
+- New profile keys: `commands.check_running`, `commands.end_shift`, `git.build_dirs`.
+
+### Hooks
+
+- `no_python_stdin.py` also refuses a python with no script (`python <<EOF`, `python < file`, `... | python`) and an interpreter given by a quoted path or a shell variable, anywhere in a command of several lines. The refusal says to delete a stray probe. This was the crew's most repeated slip.
+
+### Skills, rules and templates
+
+- `foundry-manager` is split: the procedures are in `commands.md`, `crew-work.md` and `rotation.md`, and SKILL.md says when to open each.
+- The rules file starts with rules, not only questions: briefs, the merge gate, saying a thing is done, working with nobody watching, refusals. The skills point at those sections by name.
+- The one form a refusal's own message names may be used; anything else is still another route.
+- The gym: no bar moves after counted data, in either direction; the pin of an amended contract is the one field changed in place; MEASURING and SATURATED need no failure entry.
+
+### Upgrading from 0.2.1
+
+`install.py --force` replaces the files that differ and keeps each old one as `.bak-<date>`. Then copy the starred sections of `templates/rules.example.md` that your rules file lacks, and `templates/gm.example.toml` to `.foundry/gm.toml` if you want a general manager. Do it at a slot boundary. A manager's `decide ask` now needs `--from-inbox`, with or without a general manager.
 
 ## 0.2.1 (2026-11-24)
 

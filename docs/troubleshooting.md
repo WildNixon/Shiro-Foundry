@@ -95,7 +95,7 @@ The badge was hired as a session and nobody recorded which session holds it. It 
 refused: cannot read the duration 'soon'; write 90m, 2h or 1h30m
 ```
 
-`--eta` takes `90m`, `2h`, `1h30m`, a bare number of minutes, or (for `progress`) a clock time such as `17:50`.
+`--eta` takes `90m`, `2h`, `1h30m`, a bare number of minutes, or (for `progress`) a clock time such as `17:50` or a date and time such as `2030-01-15T08:00`. An estimate more than 14 days off is refused.
 
 ```
 refused: cannot read the duration '120': write a unit: 30m, 3h
@@ -576,7 +576,7 @@ Blocked: docs/flow/road.graph.json and docs/flow/road.edits.jsonl are written on
 `graph_readonly.py` stopped a direct write of the road graph: a write that names one of its two files, or a shell command that removes, moves or replaces them through their folder (`rm -rf docs/flow`, a copy into it, `git checkout .`, `git restore .`, `git clean`, `git stash push` with a pathspec that covers it). A command handed to a shell by name (`bash -c "..."`) is read too. It refuses everyone, the manager too. The manager and the founder change the graph with `flow.py graph ...`; anyone else asks the manager. If the command only read the file and was refused anyway, stop and tell the manager: the manager decides whether it was a false positive.
 
 ```
-Blocked: `python -` reads the script from stdin, which can hang the call in this shell. Write the script to a file (a scratch folder is fine) and run it by path: `<python> <file>`.
+Blocked: `python -` reads the script from stdin, which can hang the call in this shell. Write the script to a file (a scratch folder is fine) and run it by path: `<python> <file>`. If it was a stray probe, delete it and run the rest of the command. (The same holds for a python with no script: `python <<EOF`, `python < file`, `... | python`.)
 ```
 
 `no_python_stdin.py` stopped a python fed on stdin. Write the script to a file and run the file. If a note or a report was refused, it quoted a blocked command literally: describe the command in words.
