@@ -4298,7 +4298,9 @@ def gm_on(d, now=None):
 
 
 def desk_of(c):
-    return any(b["id"] == c.get("gm") and b.get("role") == "GM" and b.get("on") for b in c["badges"])
+    """True while a G.M. is at the desk to answer; one gone quiet past its limit (STALE) is not there."""
+    return any(b["id"] == c.get("gm") and b.get("role") == "GM" and b.get("on") and b.get("status") != "STALE"
+               for b in c["badges"])
 
 
 def ask_refusal(by, qid, exception, qs, at_desk, named=None):

@@ -263,6 +263,8 @@ def main(argv):
     for s in (sys.stdout, sys.stderr):
         if hasattr(s, "reconfigure"):
             s.reconfigure(encoding="utf-8", errors="replace")
+    if fp.handle_version("findings.py", argv[1:]):
+        return 0
     ap = argparse.ArgumentParser(prog="findings.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("merge", help="every finding of the files as one list")

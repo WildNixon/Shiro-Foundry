@@ -139,6 +139,7 @@ DEFAULTS = {
         "block_id": r"[QP]\d+[a-z]?",  # how a push block's title opens on the map
     },
     "board": {
+        "page_entries": 50,  # the newest log entries, notes and closed failures the map shows; older ones on a side page
         "phases_title": "Phases",  # the heading over state.phases
         "absolute_commands": False,  # true: the map prints tool commands with absolute paths
     },
