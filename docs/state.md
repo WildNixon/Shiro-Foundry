@@ -60,7 +60,7 @@ An edit command run with no state file exits 1: `no state yet (...): run board.p
 }
 ```
 
-Every edit sets `updated`; the check reads an old one as a stale state. `now.tree` is the last code commit. `board.py now --tree auto` finds it: the last commit on the branch that is not only records (the map's files, reports, notes, run records). The check warns when HEAD has moved past it.
+Every edit sets `updated`; the check reads an old one as a stale state. `now.tree` is the last code commit. `board.py now --tree auto` finds it: the last commit on the branch that is not only records (the map's files, the road graph's two files, reports, notes, run records). The check warns when HEAD has moved past it.
 
 ```
 python scripts/foundry/board.py now --headline "M1 skeleton in work" --position "block 1 of 3: the contract is next" --tree auto
@@ -467,11 +467,13 @@ One held edit a line:
 |---|---|
 | `id` | The edit's own id: the time it was held and eight random hex digits. The state's `_applied` names the last one replayed, so a replay cut short never applies one twice |
 | `at` | When the edit was made. It is applied with this time |
-| `argv` | The command line as it was given (a `--file` is kept as its JSON, `--tree auto` as the commit it meant) |
-| `ref` | Only on an edit that names an item by a number: `kind` (`blocker`, `checklist`, `block`, `queue`, `queue-at`), `arg` (which argument holds the number) and `key` (the item's identity: the blocker's or line's text, the block's title, the queued shift's id). At the replay the item is found again by `key` |
+| `argv` | The command line as it was given (a `--file` is kept as its JSON, `--tree auto` as the commit it meant, a `decide ask` with the `--id` it printed) |
+| `ref` | Only on an edit that names an item by a number, or a decision by its id: `kind` (`blocker`, `checklist`, `block`, `queue`, `queue-at`, `decision`), `arg` (which argument holds the number) and `key` (the item's identity: the blocker's or line's text, the block's title, the queued shift's id, the decision's question). At the replay the item is found again by `key` |
 | `failed` | Only on an edit that did not apply at the replay: the reason. The line stays in the file until the manager settles it by hand and deletes the file |
 
 A line of the file that cannot be read as a held edit is kept as it is and skipped; `board.py pending` shows it as `UNREADABLE line, kept and skipped`.
+
+Before 0.4.0 an ask was held without its id and an answer without its question. At the first writing command (or the next held edit) `board.py` works the ids out again from the register and the roadmap as they were when the ask was held, and writes them in. When decisions added since make that uncertain, the asks are filed and the answer is marked `failed`, to be given by hand. That is also so when only some of the held questions have a new row: the row may have stood there, not committed, before the ask, and the numbers printed were others then.
 
 ### `handins-seen.json`
 

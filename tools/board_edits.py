@@ -38,9 +38,10 @@ UNREADABLE = "not a held edit: the line cannot be read; it is kept as it is and 
 def read_pending():
     """The held edits, one per line of the pending file. A line that is not a held edit (not JSON, not an object,
     no argv list) never stops the others: it comes back as {"_raw": the line, "failed": why}, so every reader
-    skips it as a failed one, and write_pending writes the line back as it was."""
+    skips it as a failed one, and write_pending writes the line back as it was. A line ends at "\\n" and nowhere else:
+    a held text may hold U+2028, U+2029 or U+0085, which splitlines() takes for a line's end too."""
     try:
-        lines = pending_file().read_text(encoding="utf-8").splitlines()
+        lines = pending_file().read_text(encoding="utf-8").split("\n")
     except (OSError, ValueError):
         return []
     out = []
@@ -72,7 +73,7 @@ def held_id(now=None):
 
 
 REF_WORDS = {"blocker": "blocker", "checklist": "checklist line", "block": "block of the shift",
-             "queue": "queued shift", "queue-at": "queued shift"}
+             "queue": "queued shift", "queue-at": "queued shift", "decision": "decision"}
 
 
 Argv = namedtuple("Argv", "opts pos flags opt_at pos_at wrong")
@@ -112,13 +113,17 @@ def read_argv(argv, usage=""):
 
 def ref_slot(argv):
     """(kind, index into argv) of the argument of an edit that names an item by its number in a list (`blocker rm
-    2`, `checklist done|rm 2`, `block 3 done`, `checkpoint add --block 3`, `queue move ID 2`, `queue add --at 2`), or
-    None for an edit that has none."""
+    2`, `checklist done|rm 2`, `block 3 done`, `checkpoint add --block 3`, `queue move ID 2`, `queue add --at 2`) or a
+    question by its decision id (`decide answer|withdraw D4`, `blocker add --needs D4`), or None for one that has none."""
     if not argv:
         return None
     got = read_argv(argv)
     pos, opts = got.pos_at, got.opt_at
     cmd, verb = argv[0], (str(argv[pos[0]]) if pos else "")
+    if cmd == "decide" and verb in ("answer", "withdraw") and len(pos) == 2:
+        return "decision", pos[1]
+    if cmd == "blocker" and verb == "add" and "needs" in opts:
+        return "decision", opts["needs"]
     if cmd == "blocker" and verb == "rm" and len(pos) == 2:
         return "blocker", pos[1]
     if cmd == "checklist" and verb in ("done", "rm") and len(pos) == 2:
@@ -154,13 +159,17 @@ def held_ref(argv, disk, sim):
     is read against the state as it is written (`disk`: the list board.py check prints during the freeze) and kept
     as the item's identity: {"kind", "arg": the argument's index in argv, "key": the text, title or id}. A
     blocker named by the start of its text is found in the state as it will be (`sim`) and kept by its whole
-    text. `queue add --at` past the last place keeps key None: the end, wherever that is at replay. (None, None)
-    for an edit with no such argument, and for one edit_state itself will refuse."""
+    text. `queue add --at` past the last place keeps key None: the end, wherever that is at replay. A decision's id
+    is read in the state as it will be too, and kept with its question. (None, None) for an edit with no such
+    argument, and for one edit_state itself will refuse."""
     slot = ref_slot(argv)
     if slot is None:
         return None, None
     kind, i = slot
     arg = str(argv[i])
+    if kind == "decision":
+        d = decision_at(sim, arg.strip())
+        return ({"kind": kind, "arg": i, "key": str(d.get("question") or "")}, None) if d else (None, None)
     if not re.fullmatch(r"[0-9]+", arg):
         if kind != "blocker":
             return None, None
@@ -189,6 +198,8 @@ def replay_argv(argv, ref, state):
     kind, i, key = ref.get("kind"), ref.get("arg"), ref.get("key")
     if kind not in REF_WORDS or not isinstance(i, int) or isinstance(i, bool) or not 0 < i < len(out):
         return None, "its ref does not fit its command line"
+    if kind == "decision":
+        return replay_decision(out, i, str(key or ""), state)
     names, word = ref_names(kind, state), REF_WORDS[kind]
     if kind == "queue-at" and key is None:
         out[i] = str(len(names) + 1)
@@ -200,6 +211,188 @@ def replay_argv(argv, ref, state):
         return None, f"{len(hits)} {word}s read {str(key)[:80]!r}: which one it names cannot be told"
     out[i] = str(hits[0] + 1)
     return out, None
+
+
+def decision_at(state, did):
+    """The register's entry with this id, or None."""
+    decs = state.get("decisions")
+    return next((d for d in decs if isinstance(d, dict) and d.get("id") == did), None) if isinstance(decs, list) else None
+
+
+def replay_decision(out, i, question, state):
+    """replay_argv for an edit held for a decision: the id it was given for when that is still the same question, else
+    the one open decision that asks it (its held `decide ask` was filed under another number), never the same number
+    with another question: the user's words answer what the user was asked."""
+    did = str(out[i]).strip()
+    there = decision_at(state, did)
+    if there is not None and same_words(there.get("question"), question):
+        return out, None
+    decs = state.get("decisions") if isinstance(state.get("decisions"), list) else []
+    hits = [d.get("id") for d in decs if question.strip() and isinstance(d, dict) and d.get("status", "open") == "open"
+            and isinstance(d.get("id"), str) and same_words(d.get("question"), question)]
+    if len(hits) == 1:
+        out[i] = hits[0]
+        return out, None
+    return None, (f"it was held for the decision {did}, {question[:80]!r}, and "
+                  + (f"{did} is another question now: {str(there.get('question') or '')[:80]!r}" if there is not None else
+                     "the register has no such question"))
+
+
+def held_asks():
+    """The decision ids the held `decide ask` edits keep: no other question is given one of them."""
+    return [i for i in (ask_id(h.get("argv")) for h in read_pending()) if i]
+
+
+def ask_id(argv):
+    """The id a held `decide ask` files its question under, "" for one with no --id, None for any other edit."""
+    if not isinstance(argv, list) or argv[:1] != ["decide"] or not all(isinstance(a, str) for a in argv):
+        return None
+    got = read_argv(argv)
+    return got.opts.get("id", "").strip() if got.pos[:1] == ["ask"] else None
+
+
+def held_settled(state):
+    """{decision id: "answered" or "withdrawn"} of the held edits that settle one of `state` and have not failed: the user
+    has spoken, and the register says so once the edit is applied. An edit held for another question under the same number
+    settles nothing here; nor does one of an earlier version, which kept no question, while an ask it held waits too."""
+    out, held = {}, read_pending()
+    unsure = any(ask_id(h.get("argv")) == "" for h in held)
+    for h in held:
+        if h.get("failed") or h["argv"][:1] != ["decide"] or not all(isinstance(a, str) for a in h["argv"]):
+            continue
+        pos, ref = read_argv(h["argv"]).pos, h.get("ref")
+        if len(pos) == 2 and pos[0] in ("answer", "withdraw"):
+            there = decision_at(state, pos[1].strip())
+            if there and (same_words(there.get("question"), ref.get("key")) if isinstance(ref, dict) else not unsure):
+                out[there["id"]] = "answered" if pos[0] == "answer" else "withdrawn"
+    return out
+
+
+# {decision id: why} of the numbers that may mean another question than the one they were printed for, as this run's
+# replay or its look at an earlier version's asks found them
+TWO_WAYS = {}
+
+
+def two_ways(argv, state, held=()):
+    """Why an edit that names a decision by its id is refused once, or None: the number was printed for a held question
+    and is another one in the register, so the words of the user in it could land on a question the user was not asked."""
+    slot = ref_slot(argv)
+    if slot is None or slot[0] != "decision":
+        return None
+    did = str(argv[slot[1]]).strip()
+    for h in held:
+        if not h.get("failed") and ask_id(h.get("argv")) == did:
+            note_two_ways(h["argv"], state)
+    return f"refused: {TWO_WAYS[did]}" if did in TWO_WAYS else None
+
+
+def note_two_ways(argv, state):
+    """Keeps the number of a held `decide ask` in TWO_WAYS when `state`, the replay behind it, has another question there."""
+    did, question = ask_id(argv), read_argv(argv).opts.get("question", "")
+    there = decision_at(state, did)
+    if there is not None and not same_words(there.get("question"), question):
+        now = next((d.get("id") for d in state["decisions"] if isinstance(d, dict) and d.get("status", "open") == "open"
+                    and same_words(d.get("question"), question)), None)
+        TWO_WAYS[did] = (f"{did} was printed for a question held during the freeze, {question[:80]!r}, and is another one in the "
+                         f"register: {str(there.get('question') or '')[:80]!r}. "
+                         + (f"The held one is {now}: give {now} for it" if now else "The held one did not apply (board.py pending)")
+                         + f". When {did} is meant, run this again, after the freeze if there is one")
+
+
+OLD_HELD = ("an earlier version held it with no word of its question, and the roadmap or the register got new decisions "
+            "since: which question {} was cannot be told. Look at board.py decide list, then make this edit by hand")
+
+
+OLD_NUMBER = ("an earlier version held questions without their numbers, so what {0} was printed for cannot be told. Look at board.py "
+              "decide list for the number of the question that is meant, and run this again, after the freeze if there is one")
+
+
+def road_before(when):
+    """The ids of the decisions the roadmap's last commit before `when` names; empty with no such commit."""
+    sha = git("log", "-n1", f"--before={when.isoformat(timespec='seconds')}", "--format=%H", "--", ROADMAP_REL)
+    text = git("show", f"{sha}:./{ROADMAP_REL}") if sha else ""
+    return list(road_plan(text)[1]) if text else []
+
+
+def name_old_asks(held, state):
+    """Gives the edits held by an earlier version, in place, what this one keeps with them: a `decide ask` the id it
+    printed when it was held (that version let the replay count again, so a row added to the roadmap since moved it), and
+    an edit that names a decision the question it was given for. The ids are counted again as they were then: from the
+    register's entries and the roadmap's rows that were there before the first held ask. An edit that names one of them is
+    marked failed when the newer ones do not agree with that count, or when a newer row may have stood there already,
+    not committed, and the numbers then were others: an answer is given by hand sooner than to a question the user may
+    not have been asked. The asks get the counted ids unless a newer row gives one to other words: then they are filed as
+    they come. True when anything changed."""
+    todo, asks = [], []
+    for h in held:
+        argv = h.get("argv")
+        if h.get("failed") or (h.get("id") and h.get("id") == state.get("_applied")) or not isinstance(argv, list) \
+                or argv[:1] not in (["decide"], ["blocker"]) or not all(isinstance(a, str) for a in argv):
+            continue
+        slot = ref_slot(argv)
+        if ask_id(argv) is not None:
+            asks.append(h)
+        elif not (slot and slot[0] == "decision" and not h.get("ref")):
+            continue
+        todo.append((h, slot))
+    if not any(slot or not ask_id(h["argv"]) for h, slot in todo):
+        return False
+    times = [t for t in (parse_or_none(h.get("at")) for h in asks) if t]
+    since = min(times) if times else None
+    names, late = {}, []
+    for d in state.get("decisions") if isinstance(state.get("decisions"), list) else []:
+        if isinstance(d, dict) and isinstance(d.get("id"), str):
+            asked = parse_or_none(d.get("asked"))  # kept to the minute, so one asked in the same minute counts as newer
+            new = since and asked and asked >= (since if d.get("from") == "roadmap" else since.replace(second=0, microsecond=0))
+            late += [(d["id"], d.get("question"))] if new else []
+            names.update({} if new else {d["id"]: str(d.get("question") or "")})
+    then, road = road_before(since) if since else [], road_plan()[1]
+    for h in held:  # a row adopted in the same freeze
+        argv = h.get("argv")
+        if not h.get("failed") and isinstance(argv, list) and argv[:2] == ["decide", "adopt"] and argv[2:3] and argv[2] in road:
+            names.setdefault(argv[2], road[argv[2]]["what"])
+    rows = [(k, r["what"]) for k, r in road.items() if since and k not in names and k not in then]
+
+    def count(there):
+        """{id: question} of the held asks, counted on from the ids that were there."""
+        got = {}
+        for h in asks:
+            did = ask_id(h["argv"]) or next_decision_id([*names, *then, *there, *got])
+            if did:
+                got[did] = read_argv(h["argv"]).opts.get("question", "")
+        return got
+    given = count([])
+    named = {h["argv"][slot[1]].strip() for h, slot in todo if slot} - {*names}
+    counted = len(given) == len(asks) and all(same_words(words, given.get(k)) for k, words in rows)
+    sure = counted and all(same_words(words, given.get(k)) for k, words in late) and named <= {*given}
+    for n in range(1, len(rows) + 1):  # the first n of the newer rows stood there, not committed; the others came after
+        other = count([k for k, _ in rows[:n]])
+        if named <= {*other} and all(same_words(words, other.get(k)) for k, words in rows[n:]) \
+                and any(not same_words(other[k], given.get(k)) for k in named):
+            sure = False
+    if not sure:
+        for did in {*given, *(k for k, _ in rows), *(k for k, _ in late)} - {*names}:
+            TWO_WAYS[did] = OLD_NUMBER.format(did)
+    ids = iter(given)
+    for h, slot in todo:
+        if slot is None:
+            if counted:
+                did = next(ids)
+                h["argv"] = h["argv"] if ask_id(h["argv"]) else ask_with_id(h["argv"], did)
+            continue
+        did = h["argv"][slot[1]].strip()
+        if did in names or sure:
+            h["ref"] = {"kind": "decision", "arg": slot[1], "key": names.get(did, given.get(did, ""))}
+        else:
+            h["failed"] = OLD_HELD.format(did)
+            print(f"  ! a held edit did not apply ({h['failed']}) and stays in {pending_file().name}: {h}")
+    return True
+
+
+def ask_with_id(argv, did):
+    """A `decide ask` command line with the id its question got."""
+    at = 2 if argv[1] == "ask" else 1  # ahead of any bare --, which ends the options
+    return [*argv[:at], "--id", did, *argv[at:]]
 
 
 def held_state(state, held):
@@ -235,8 +428,13 @@ def hold_edit(argv, now):
     with office.locked(pending_file().parent):
         held = read_pending()
         disk, _ = read_state(required=True, fill=False)
+        with contextlib.suppress(BadInput):  # a roadmap that cannot be read just now: the replay looks again
+            name_old_asks(held, disk)
         sim = held_state(disk, held)
         kept = held_argv(argv)
+        why = two_ways(kept, sim, held)
+        if why:
+            return refuse(why)
         ref, why = held_ref(kept, disk, sim)
         if why:
             return refuse(why)
@@ -244,9 +442,12 @@ def hold_edit(argv, now):
         if why:
             return refuse(f"refused: {why}, once the {sum(1 for h in held if not h.get('failed'))} edit(s) already "
                           "held are applied (board.py pending lists them)")
-        rc = edit_state(run, at=now, write=False, state=copy.deepcopy(sim))
+        after = copy.deepcopy(sim)
+        rc = edit_state(run, at=now, write=False, state=after)
         if rc:
             return rc
+        if ask_id(kept) == "":  # the id it printed is the question's: an answer held next names it, and so does the roadmap
+            kept = ask_with_id(kept, after["decisions"][0]["id"])
         write_pending(held + [{"id": held_id(now), "at": now.isoformat(timespec="seconds"), "argv": kept,
                                **({"ref": ref} if ref else {})}])
     return 0
@@ -280,7 +481,13 @@ def apply_pending():
                         h["id"] = held_id()
                 write_pending(held)
             try:
-                applied = read_state(required=True, fill=False)[0].get("_applied")
+                state = read_state(required=True, fill=False)[0]
+                applied = state.get("_applied")
+                if name_old_asks(held, state):
+                    write_pending(held)
+            except BadInput as e:
+                print(f"  ! the held edits were not applied this time: {e}. They stay held, as they were")
+                return 0
             except SystemExit as e:
                 # The state cannot be read just now (a merge marker in it, a half-saved file). That says nothing
                 # about the held edits: they stay as they are, unmarked, and the next writing command tries again.
@@ -321,8 +528,15 @@ def apply_pending():
                     return done
                 except (Exception, SystemExit) as e:  # one bad line must not lose the others
                     rc = f"{type(e).__name__}: {e}"
+                if ask_id(h["argv"]):
+                    note_two_ways(h["argv"], state)
+                elif ask_id(h["argv"]) == "" and rc == 0:  # an earlier version's, filed under a number nobody was told
+                    TWO_WAYS[state["decisions"][0]["id"]] = OLD_NUMBER.format(state["decisions"][0]["id"])
                 if rc == 0:
                     done += 1
+                    ref = h.get("ref") or {}
+                    if ref.get("kind") == "decision" and argv[ref["arg"]] != h["argv"][ref["arg"]]:
+                        print(f"  (it was held for {h['argv'][ref['arg']]}; that question is {argv[ref['arg']]} now)")
                 else:
                     left.append({**h, "failed": str(rc)})
                     print(f"  ! a held edit did not apply ({rc}) and stays in {pending_file().name}: {h}")
@@ -401,7 +615,9 @@ def promote():
                       "when": nxt.get("when", "not started; it starts on the user's call"),
                       "plan_file": f"{STATE_REL} (these blocks)",
                       **{k: nxt[k] for k in ("milestone", "crew_max", "heavy_ok", "workflow_ok") if k in nxt},
-                      "before_start": nxt.get("before_start", []), "blocks": nxt["blocks"]}
+                      "before_start": nxt.get("before_start", []),
+                      # a queued block may have no status: it is written here, so every reader has the same word
+                      "blocks": [{**b, "status": b.get("status") or "pending"} if isinstance(b, dict) else b for b in nxt["blocks"]]}
     # the finished shift's own blockers go with it; the standing ones (untagged) stay
     state["blockers"] = new_blockers + [b for b in state.get("blockers", []) if not old_id or b.get("shift") != old_id]
     state["queue"] = queue
@@ -1252,16 +1468,27 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
             # the next id after the highest in the register or in the roadmap's decisions table: the road graph
             # and a blocker's --needs name a decision by this id, so one id never means two questions
             road = road_plan()[1]
+            replayed, moved = applied is not None or not gate, ""
             if "id" in opts:
                 did = str(opts["id"]).strip()
                 if not dec_id_ok(did):
                     return refuse(f"--id {did}: not a decision id by the profile's roadmap.decision_id ({DEC_PAT})")
-                if did in known or did in road:
+                there = decision_at(state, did)
+                if replayed and there is None and did in road and same_words(road[did]["what"], opts["question"]):
+                    pass  # its row was added while the ask was held, as the ask's own output said to
+                elif (replayed and there is not None and there.get("from") != "roadmap"
+                      and not same_words(there.get("question"), opts["question"])):
+                    # another question took the number while this one was held: it gets the next one, and an edit held
+                    # for it finds it by its words (replay_decision)
+                    moved, did = did, next_decision_id(known + list(road) + held_asks())
+                    if did is None:
+                        return refuse(f"{moved} is another question in the register now, and the next id cannot be picked")
+                elif did in known or did in road:
                     return refuse(f"refused: {did} is already "
                                   + ("in the register (board.py decide list)" if did in known
                                      else f"a decision of {ROADMAP_REL}: board.py decide adopt {did}"))
             else:
-                did = next_decision_id(known + list(road))
+                did = next_decision_id(known + list(road) + (held_asks() if replayed else []))
                 if did is None:
                     return refuse(f"refused: decide ask cannot pick the next id: the profile's roadmap.decision_id "
                                   f"({DEC_PAT}) is not a prefix and a number. Name it: --id <id>")
@@ -1275,7 +1502,8 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
                             "asked_by": (str(opts.get("asked-by") or "").strip() or str(qs.get(qid, {}).get("from") or "").strip()
                                          or opts["by"].strip()),
                             **({"inbox": qid} if qid else {}), **({"exception": exc.strip()} if exc else {})})
-            said = f"{did} filed (open; it waits on the user)" + (f"; no inbox entry needed: {free}" if free else "")
+            said = (f"{did} filed (open; it waits on the user)" + (f"; no inbox entry needed: {free}" if free else "")
+                    + (f"; it was held as {moved}, which is another question now" if moved else ""))
             # as the check asks for it: a refusal, a key or the usage stop that is needed before nothing needs no row
             if (did not in road and roadmap_text() is not None and not road_is_starter()
                     and not (exc and not str(opts.get("needed-before") or "").strip())):
@@ -1348,11 +1576,12 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
         except ValueError:
             return refuse(usage_line)
         run = {k: opts[k].strip() for k in ("badge", "when") if k in opts}
-        ids = badge_ids() if run and gate and at is None else ()
+        look = run and gate and applied is None  # when it is made or held; a replay was looked at when it was held
+        ids = badge_ids() if look else ()
         if ids is None:
             return refuse(f"--badge {run['badge']!r} cannot be checked: the crew office's roster cannot be read ({OFFICE} roster "
                           "says why); nothing was recorded")
-        if run and gate and at is None and run["badge"] not in ids:
+        if look and run["badge"] not in ids:
             return refuse(f"--badge {run['badge']!r} is on no roster line ({OFFICE} roster): a run's reading names its badge")
         found = damage_at(state, "usage", "usage.reset", "usage.points")
         if found:

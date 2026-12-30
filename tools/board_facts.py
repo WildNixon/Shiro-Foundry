@@ -148,16 +148,18 @@ def road_plan(text=None):
                          "state": {"decided": "answered", "part": "part"}.get(d["state"], "open")} for k, d in decs.items()})
         except Exception:
             pass
-    ms = {i: {"title": row[1], "lane": ""} for i, row in table_rows(text, MS_PAT, 4)[0]}
-    decs = {i: {"what": row[1], "stands": row[2].replace("**", ""), "need": row[4], "state": decision_state(row[2])}
-            for i, row in table_rows(text, DEC_PAT, 5)[0]}
+    ms, decs = {}, {}
+    for i, row in table_rows(text, MS_PAT, 4)[0]:
+        ms.setdefault(i, {"title": row[1], "lane": ""})  # of two rows with one id the first is read, as flow.py does
+    for i, row in table_rows(text, DEC_PAT, 5)[0]:
+        decs.setdefault(i, {"what": row[1], "stands": row[2].replace("**", ""), "need": row[4], "state": decision_state(row[2])})
     return ms, decs
 
 
 def road_shape_warnings(text=None):
     """What is wrong with the roadmap's own milestone and decision rows, as the check's sentences: a line that opens
     like a decisions row and was not read (too few cells, or a pipe inside a cell that the reader took for a cell's
-    end), and an id that two rows carry (the last one wins)."""
+    end), and an id that two rows carry (the first one is read)."""
     text = roadmap_text() if text is None else text
     if text is None:
         return []
@@ -173,8 +175,8 @@ def road_shape_warnings(text=None):
         ids = [i for i, _ in rows]
         twice = [i for i in dict.fromkeys(ids) if ids.count(i) > 1]
         if twice:
-            out.append(f"{ROADMAP_REL} has more than one {what} row for {', '.join(twice)}: the last one is read; give "
-                       "each its own id.")
+            out.append(f"{ROADMAP_REL} has more than one {what} row for {', '.join(twice)}: the first one is read; "
+                       "give each its own id.")
     return out
 
 
@@ -675,9 +677,15 @@ def attention(state, lanes, crew, res, now):
     fz = freeze_facts(now.timestamp())
     if fz["on"]:
         out.append(("s-bad" if fz["stale"] else "s-warn", "freeze", freeze_text(fz) + ": change nothing in the main "
-                    "checkout until it ends" + (f" (if no counted run is going, end it: {OFFICE} freeze off)"
+                    "checkout until it ends" + (f" (if no counted run is going, end it: {OFFICE} freeze off --by \"<your line>\")"
                                                 if fz["stale"] else ""), "keeping"))
+    from board_edits import held_settled  # here only: board_edits is built on this file
+    held = held_settled(state)
     for d in open_decisions(state):
+        if d.get("id") in held:  # the user has spoken: open still, for whatever it gates, but not to be asked again
+            out.append(("s-plan", "held", f"{d.get('id')} {held[d.get('id')]}, held until the freeze ends (board.py pending): "
+                        f"{d.get('question', '')}", "decisions"))
+            continue
         before = f" (needed before {d['needed_before']})" if d.get("needed_before") else ""
         out.append(("s-next", "the user", f"{d.get('id', '?')} waits on the user{before}: {d.get('question', '')}",
                     "decisions"))

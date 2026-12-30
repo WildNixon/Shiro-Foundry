@@ -752,7 +752,8 @@ def new(root, name, opts):
                            day=dt.date.today().isoformat())
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
-    print(f"wrote {path}\nnext: write its stages, steps and decisions, then `plan_flow.py selftest {name}` and `plan_flow.py build {name}`")
+    print(f"wrote {path}\nnext: write its stages, steps and decisions, then `plan_flow.py selftest {name}` and `plan_flow.py build {name}"
+          + (' --by "<your line>"`' if opts.get("--by") else "`"))
     return 0
 
 

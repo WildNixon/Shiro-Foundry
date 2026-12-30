@@ -70,6 +70,9 @@ STALE_AFTER_H = 36  # a state older than this at shift start gets a warning
 # and a commit that touches only them may sit on top of the hash Now names.
 OLDER_SUFFIX = "-older.html"  # progress-map.html -> progress-map-older.html, the page of what the map leaves out
 MAP_FILES = {STATE_REL, MAP_REL, re.sub(r"\.[^./]*$", "", MAP_REL) + OLDER_SUFFIX}
+# the road graph's two files are committed with the map (flow.py graph says so). One that is not committed still
+# reads as dirty, and a plan file beside them is a real change
+ROAD_GRAPH = {P.rel("flow").replace("\\", "/").rstrip("/") + "/" + n for n in ("road.graph.json", "road.edits.jsonl")}
 # paths whose commits do not move Now's tree: reports and notes, and a counted run's records
 RECORD_PREFIXES = tuple(str(p).replace("\\", "/").rstrip("/") + "/"
                         for p in [P.rel("reviews"), P.rel("research"), P.rel("handoff"),
@@ -80,8 +83,9 @@ RECORD_NOTES = re.compile(rf"^{re.escape(GYM_REL)}/contracts/[^/]+-notes\.md$")
 
 
 def is_record(path):
-    """True for a file whose commit does not move Now's tree: the map's own files, reports, notes, run records."""
-    return path in MAP_FILES or path.startswith(RECORD_PREFIXES) or bool(RECORD_NOTES.match(path))
+    """True for a file whose commit does not move Now's tree: the map's own files, the road graph's two,
+    reports, notes, run records."""
+    return path in MAP_FILES or path in ROAD_GRAPH or path.startswith(RECORD_PREFIXES) or bool(RECORD_NOTES.match(path))
 
 # status word -> (css class, glyph, label); status colours never carry meaning alone
 STATUS = {
@@ -499,7 +503,7 @@ def hold_why(holds):
         why += (f"; it looks DEAD (did the host restart?): check {RQ} status, and if no sweep is running, the manager "
                 f"frees its seats with {RQ} force-release")
     if dead and frz:
-        why += f"; the freeze looks DEAD: if no counted run is going, the manager ends it with {OFFICE} freeze off"
+        why += f"; the freeze looks DEAD: if no counted run is going, the manager ends it with {OFFICE} freeze off --by \"<their line>\""
     return why, dead
 
 
@@ -714,6 +718,23 @@ def state_damage(state, view=False):
 
 
 SLOT_WORDS = set()  # the ids of the rota's slots, for the day entries read_shape is looking at
+
+
+def readable_state(raw, name, *keys):
+    """(the state for a tool that only reads it, a line for each damaged place), for founder.py and gm.py: read as the map
+    reads it, so a damaged decision or failure is still one, under whatever id and text it has; a usage point that
+    cannot be read is the one thing left out. `name` is the file as the lines name it. With `keys`, only the damage
+    under these parts of the state is named (the parts the caller reads)."""
+    if not isinstance(raw, dict):
+        return {}, [f"{name} is {said_value(raw)}, not an object: nothing of it was read; fix it by hand"]
+    state, found = state_damage(raw, view=True)
+    usage = state.get("usage")
+    if isinstance(usage, dict) and isinstance(usage.get("points"), list):
+        # a point whose time alone cannot be read still says how much is used: it stays, or a stop would go unseen
+        bad = [i for i, p in enumerate(usage["points"]) if not isinstance(p, dict) or number(p.get("weekly")) is None]
+        found += [(f"usage.points[{i}]", f"cannot be read as a usage point and is left out: {plain(usage['points'][i])[:80]}") for i in bad]
+        state["usage"] = {**usage, "points": [p for i, p in enumerate(usage["points"]) if i not in bad]}
+    return state, [f"{name}: {p} {why}; fix it by hand" for p, why in found if not keys or re.split(r"[.\[]", p)[0] in keys]
 
 
 def damage_text(found, most=3):

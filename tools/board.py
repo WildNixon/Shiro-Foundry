@@ -151,13 +151,14 @@ writing command run in the main checkout after the run (exit 0: held). A held ed
 was given, the commit `--tree auto` meant, and the item a number named (`blocker rm 2`, `checklist done 2`, `block 3
 done`, `checkpoint add --block 3`, `queue move ID 2`, `queue add --at 2`: the number is read against the state as it
 is written, the one the check prints, and kept as the blocker's or line's text, the block's title, the queued
-shift's id). It is checked against the state as it will be after the edits already held, and at the replay it finds
+shift's id). A held `decide ask` keeps the id it printed, and an edit that names a decision (`decide answer`,
+`decide withdraw`, `blocker add --needs`) the question it was made for. It is checked against the state as it will be after the edits already held, and at the replay it finds
 its item again; one whose item is gone, or cannot be told from another, stays in the file with the reason while the
 later ones are applied. Every held edit has an id, and the state keeps the id of the last one replayed (`_applied`),
 so a replay cut short between the two writes never applies an edit twice. A run in a worktree neither holds nor applies: the held edits are
 the main checkout's. A counted run whose hold is past its own limit, or a freeze past its own, is probably dead
 (the host restarted): edits are still held, but they exit 4 and say DEAD?, until the manager frees the lock with
-rq.py force-release or ends the freeze with office.py freeze off. A project with no shared resource
+rq.py force-release or ends the freeze with office.py freeze off --by "<the manager's line>". A project with no shared resource
 (resource.name empty) has no queue; only the freeze marker holds its edits.
 
 The hand-edited part is the state (Now, the shift plan, the queue of later shifts, blockers, the block log,
@@ -203,7 +204,8 @@ from board_facts import (  # noqa: E402
     attention, check_item, failure_for, loop_line, loop_open, loop_series, loop_values, loop_verdict, loops_of,
     open_decisions, pass_lanes, read_resource, read_roadmap, recent_runs, rr_window, untriaged, usage_stop)
 from board_edits import (  # noqa: E402
-    apply_pending, edit_state, gm_desk, hold_edit, init_state, promote, read_inbox, read_pending, REF_WORDS)
+    apply_pending, edit_state, gm_desk, held_settled, hold_edit, init_state, promote, read_inbox, read_pending, ref_slot,
+    REF_WORDS, two_ways)
 from board_render import build, drawn_name, MapNotDrawn  # noqa: E402
 
 PARTS = (board_state, board_facts, board_edits, board_render)
@@ -234,7 +236,7 @@ sys.modules[__name__].__class__ = Board
 def check(state, lanes, facts, warns, now, crew, rebuilt=True):
     S = state
     blocks = S.get("shift", {}).get("blocks", [])
-    up = next((b for b in blocks if b.get("status") in ("pending", "in-progress", "partial")), None)
+    up = next((b for b in blocks if (b.get("status") or "pending") in ("pending", "in-progress", "partial")), None)
     age_h = (now - (parse_or_none(S.get("updated")) or now)).total_seconds() / 3600
     print(f"{PROJECT} progress map, shift-start check at {now:%Y-%m-%d %H:%M}")
     print(f"  state updated {S['updated']} ({age_h:.0f} h ago)")
@@ -399,7 +401,7 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
         return s if full or len(s) <= n else s[:n] + "…"
     shift = S.get("shift", {})
     blocks = shift.get("blocks", [])
-    up = next((b for b in blocks if b.get("status") in ("pending", "in-progress", "partial")), None)
+    up = next((b for b in blocks if (b.get("status") or "pending") in ("pending", "in-progress", "partial")), None)
     slot, s0, s1 = crew["slot"]
     day = f"{local_dt(s0):%Y-%m-%d}"
     entry = next((e for e in (S.get("rota") or {}).get("days", [])
@@ -420,7 +422,7 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
         "now": S["now"],
         "slot": {"id": slot, "start": t(s0), "end": t(s1), "rota": entry},
         "shift": {k: shift.get(k) for k in ("id", "title", "milestone", "crew_max", "heavy_ok", "workflow_ok", "when")},
-        "blocks": [{"time": b.get("time"), "status": b.get("status"), "checkpoint": b.get("checkpoint"),
+        "blocks": [{"time": b.get("time"), "status": b.get("status") or "pending", "checkpoint": b.get("checkpoint"),
                     "title": b.get("title", "")[:160]} for b in blocks],
         "next_block": up and {k: up.get(k) for k in ("time", "title", "done_when", "checkpoint")},
         "queue": [{"id": q.get("id"), "title": q.get("title", "")[:120], "crew_max": q.get("crew_max")} for q in S.get("queue", [])],
@@ -522,12 +524,15 @@ def decide_list(args):
     decs = [d for d in state.get("decisions") or [] if isinstance(d, dict)]
     shown = open_decisions(state) if "--open" in args else decs
     print(f"{len(shown)} decision(s)" + (" open" if "--open" in args else f", {len(open_decisions(state))} open"))
+    held = held_settled(state)
     for d in shown:
         tail = (f" -> {d.get('answer')}" if d.get("status") == "answered" else
                 f" (taken back by the user: \"{d['taken_back']}\"; the answer was: {d.get('answer')})" if d.get("taken_back") else
                 f" (withdrawn: {d.get('note', '')})" if d.get("status") == "withdrawn" else
                 (f" [recommended: {d['recommend']}]" if d.get("recommend") else "")
-                + (f" [needed before {d['needed_before']}]" if d.get("needed_before") else ""))
+                + (f" [needed before {d['needed_before']}]" if d.get("needed_before") else "")
+                + (f" [{held[d.get('id')]}, held until the freeze ends (board.py pending): do not ask again]"
+                   if d.get("id") in held else ""))
         if d.get("status") == "answered" and d.get("relayed_from"):
             tail += f" [typed in {d['relayed_from']}]"
         whose = f" for {d['asked_by']}" if d.get("asked_by") and d["asked_by"] != d.get("by") else ""
@@ -678,6 +683,10 @@ def write_command(cmd, argv):
             sweeps = counted_holds()  # again, now that no freeze can begin: one set since main() looked wins
             if not sweeps:
                 apply_pending()
+                names_decision = cmd in EDITS and (ref_slot(argv[1:]) or ("",))[0] == "decision"
+                why = names_decision and two_ways(argv[1:], read_state(required=True, fill=False)[0], read_pending())
+                if why:  # the number this edit names became another question in the replay just made
+                    return refuse(why)
                 rc = (init_state() if cmd == "init" else promote() if cmd == "promote" else
                       edit_state(argv[1:]) if cmd in EDITS else 0)
                 if rc and cmd in EDITS + ("init",):

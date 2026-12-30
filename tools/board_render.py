@@ -702,7 +702,7 @@ def render(state, lanes, facts, warns, now, crew):
     nxt = next((m for m in milestones if m.get("status") in ("in-progress", "next")), None)
     shift = S.get("shift", {})
     blocks = shift.get("blocks", [])
-    up = next((i for i, b in enumerate(blocks) if b.get("status") in ("pending", "in-progress", "partial")), None)
+    up = next((i for i, b in enumerate(blocks) if (b.get("status") or "pending") in ("pending", "in-progress", "partial")), None)
     reqs, stages = read_roadmap()
     by_p = {p: Counter(s for q, s in reqs.values() if q == p) for p in TIERS}
     p0_met = sum(by_p[TOP][s] for s in REQ_MET)
