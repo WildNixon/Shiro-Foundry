@@ -567,8 +567,9 @@ def gate_reader(P, text, state):
     late = [str(x) for x in [*(P.get("roadmap.late_stages") or []), P.get("roadmap.goal") or "1.0"]]
     stage_id = "|".join([str(P.get("roadmap.stage_id") or r"R\d"), *map(re.escape, late)])
     ms_id = P.get("roadmap.milestone_id") or r"M\d+"
-    name = re.compile(rf"(?<![\w.-])(?:(?P<ms>{ms_id})|(?P<stage>{stage_id}))(?!\w)(?!\.\d)"
-                      r"(?:'s exit)?\s*(?:\((?P<ids>[^)]*)\))?")
+    # the parentheses are looked at, not taken: in "R1 (M2)" the milestone is named too. A range names both its ends
+    name = re.compile(rf"(?<![\w.])(?<![^\W\d]-)(?:(?P<ms>{ms_id})|(?P<stage>{stage_id}))(?!\w)(?!\.\d)"
+                      r"(?:'s exit)?\s*(?:(?=\((?P<ids>[^)]*)\)))?")
     planned = {m.group("ms") or m.group("stage") for text_ in carried for m in name.finditer(text_)}
     done = {m.get("id") for m in state.get("milestones") or [] if isinstance(m, dict) and m.get("status") == "done"}
     try:

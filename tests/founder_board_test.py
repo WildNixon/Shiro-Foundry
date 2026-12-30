@@ -236,13 +236,41 @@ def one_fact(p):
     p.profile.write_text(re.sub(r"(?m)^(usage_stop|day|swing|night)\s*=.*\n", "", text), encoding="utf-8", newline="\n")
     out = p.board("check", "--no-build")[1]
     check("a default the user never wrote is not held against the state", "in force" not in out, out)
+    # own names beside the defaults: a default slot the rota no longer has does not come back, one it has keeps its hour
+    rota = p.state()["rota"]
+    p.write_state(rota={**rota, "slots": [{"id": "early", "start": "05:00", "rr": "05:00-06:00"}, {"id": "night", "start": "21:00", "rr": "21:00-21:30"}]})
+    own = lambda early: p.profile.write_text(re.sub(r"(?m)^(day|swing|night)\s*=.*\n", "", text).replace("[slots]", f'[slots]\nearly = "{early}"', 1),
+                                             encoding="utf-8", newline="\n")
+    own("05:00")
+    out = p.board("check", "--no-build")[1]
+    check("... nor one the rota left out, when the user's own slots agree with it", "in force is" not in out and "slot hours in force" not in out, out)
+    own("04:00")
+    code, out = p.board("rota", "slots", "--from-profile")
+    check("... and --from-profile moves the user's own slot only, each window as long as it was", code == 0
+          and [(s["id"], s["start"], s["rr"]) for s in p.state()["rota"]["slots"]]
+          == [("early", "04:00", "04:00-05:00"), ("night", "21:00", "21:00-21:30")], p.state()["rota"]["slots"])
+    check("the timers command it prints is whole", 'timers init --by "<the manager\'s line>"' in out, out)
+    p.write_state(rota=rota)
+    # a start mistyped is no slot that went: taking the profile over would drop it
+    was = p.state_file.read_bytes()
+    for typed in ("8:00", "25:99"):
+        p.profile.write_text(re.sub(r"(?m)^day\s*=.*$", f'day = "{typed}"', text), encoding="utf-8", newline="\n")
+        out = p.board("check", "--no-build")[1]
+        code, said = p.board("rota", "slots", "--from-profile")
+        check(f"a start written {typed!r} is named by the check, and rota slots --from-profile is refused, not the slot dropped",
+              f'day = "{typed}"' in out and "--from-profile" not in out and code == 2 and f'day = "{typed}"' in said
+              and p.state_file.read_bytes() == was, out + said)
+    p.profile.write_text(re.sub(r"(?m)^day\s*=.*$", 'day = ""', text), encoding="utf-8", newline="\n")
+    code, out = p.board("rota", "slots", "--from-profile")
+    check("an empty start leaves the slot out", code == 0 and sorted(starts(p.state())) == ["night", "swing"], out)
+    p.write_state(rota=rota)
     p.profile.write_text(text, encoding="utf-8", newline="\n")
 
 
 def audit(p):
     p.road.write_text(ROADMAP, encoding="utf-8", newline="\n")
     asks = {"D2": "M2 (DATA-01)", "D3": "M9, M2's close", "D4": "R0", "D5": "M20", "D6": "R1", "D7": "R1 (DATA-02)", "D8": "1.0", "D9": "",
-            "D10": "R0's exit (APP-01)"}
+            "D10": "R0's exit (APP-01)", "D12": "R1 (M2)", "D13": "M9-M2"}
     decs = [{"id": k, "question": "q?", "status": "open", "needed_before": v} for k, v in asks.items()]
     decs.append({"id": "D11", "question": "q?", "status": "answered", "answer": "a", "needed_before": "M2"})
     p.write_state(decisions=decs, shift={**p.state()["shift"], "milestone": "M1"},
@@ -254,8 +282,8 @@ def audit(p):
         return code, sorted(x.split(":")[0] for x in got["findings"]["decisions_gating_the_queue"]), got["problems"]
     code, ids, problems = gating()
     check("the audit reads milestones out of a cell with ids or two of them, and a stage the shifts reach; not M20, not a "
-          "stage whose other milestones are not planned", ids == ["D10", "D2", "D3", "D4"], ids)
-    check("... and counts them as a PROBLEM", code == 1 and "4 gating decisions" in problems, problems)
+          "stage whose other milestones are not planned", ids == ["D10", "D12", "D13", "D2", "D3", "D4"], ids)
+    check("... and counts them as a PROBLEM", code == 1 and "6 gating decisions" in problems, problems)
     p.write_state(queue=[{"id": "s2", "title": "t", "crew_max": 1, "milestone": "M3", "blocks": [{"title": "b", "checkpoint": "G2"}]}])
     check("a stage narrowed to some ids goes by the milestone that closes those", gating()[1] == ["D10", "D7"], gating()[1])
     p.write_state(decisions=[], queue=[], shift={k: v for k, v in p.state()["shift"].items() if k != "milestone"})
@@ -292,7 +320,8 @@ def register(p):
           "D2 (decision) has no row in ROADMAP.md's decisions table, and the register has it open: the founder adds the row" in out
           and "node rm D2" not in out, out)
     p.road.write_text(with_row, encoding="utf-8", newline="\n")
-    p.board("decide", "ask", "--by", "FDR-1", "--question", "May the hook be changed?", "--exception", "hook")
+    code, out = p.board("decide", "ask", "--by", "FDR-1", "--question", "May the hook be changed?", "--exception", "hook")
+    check("... nor told to get one when it is asked", code == 0 and "filed" in out and "gets its row" not in out, out)
     check("a refusal, a key or the usage stop needed before nothing is asked for no row", "no row" not in p.board("check", "--no-build")[1])
 
     code, out = p.tool("flow", "graph", "link", "Q3a", "Q3b", "--by", by)

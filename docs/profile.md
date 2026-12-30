@@ -90,7 +90,7 @@ The name of the skill each level loads. Change one only when a project keeps its
 | `round_every` | `"2h"` | `office.py timers init` | How often the round timer in `manager-timers.json` fires |
 | `review_window_min` | `90` | `board.py init`, `board.py rota slots` | The length of each slot's research-and-review window |
 
-Any key under `[slots]` whose value is a five-character `HH:MM` text is a slot. To change the slots of a project that already has a state, see [troubleshooting.md](troubleshooting.md#faq).
+Any key under `[slots]` whose value is a five-character `HH:MM` text is a slot; `""` leaves out one of the three default names. The check and `founder.py doctor` name a start written otherwise (`"8:00"`), and `rota slots --from-profile` is refused on it. To change the slots of a project that already has a state, see [troubleshooting.md](troubleshooting.md#faq).
 
 ## `[limits]`
 

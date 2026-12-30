@@ -496,24 +496,29 @@ def next_numbered(items, prefix):
 
 def slots_from_profile(state, rota, slots, raw, named, now, no, keep):
     """`rota slots --from-profile`: the profile's slot ids and start times written into rota.slots, for edit_more. A
-    window keeps the length it had (`raw` minutes when --rr-min names it, or when the slots had no one length), any
-    other key of a slot stays, and rota.rr_since is left alone."""
-    new = P.slots()
+    window keeps the length it had (`raw` minutes when --rr-min names it; a slot with none takes the others' length when
+    they share one, else `raw`), any other key of a slot stays, and rota.rr_since is left alone."""
+    bad = P.slots_misread()
+    if bad:
+        return no(f"refused: the profile's [slots] have a start that is no HH:MM ({', '.join(bad)}); write it as five "
+                  'characters, "08:00", or "" to leave the slot out. Nothing changed')
+    new = P.slots_over({str(s.get("id")): s.get("start") for s in slots if isinstance(s, dict)})
     if not new:
         return no("refused: the profile's [slots] name no slot with a start HH:MM; nothing changed")
     keep("rota.slots*")
     had = {str(s.get("id")): s for s in slots if isinstance(s, dict)}
+    lengths = {}
     if not named:
-        lengths = set()
-        for s in had.values():
+        for k, s in had.items():
             m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})\s*", str(s.get("rr") or ""))
             if m:
-                lengths.add((int(m[3]) * 60 + int(m[4]) - int(m[1]) * 60 - int(m[2])) % 1440)
-        raw = str(lengths.pop()) if len(lengths) == 1 else raw
+                lengths[k] = ((int(m[3]) * 60 + int(m[4]) - int(m[1]) * 60 - int(m[2])) % 1440)
+        raw = str(next(iter(lengths.values()))) if len(set(lengths.values())) == 1 else raw
     if not re.fullmatch(r"[0-9]+", raw):
         return no(f"--rr-min takes whole minutes; not {raw!r}")
     try:
-        rota["slots"] = rr_slots([{**had.get(s["id"], {}), **s} for s in new], int(raw))
+        rows = [{**had.get(s["id"], {}), **s} for s in new]
+        rota["slots"] = [rr_slots(rows, lengths.get(s["id"], int(raw)))[i] for i, s in enumerate(rows)]
     except (ValueError, KeyError, TypeError) as e:
         return no(f"refused: {e}; --rr-min <minutes> names a window that fits")
     was = {k: s.get("start") for k, s in had.items()}
@@ -523,10 +528,11 @@ def slots_from_profile(state, rota, slots, raw, named, now, no, keep):
     if was == {s["id"]: s["start"] for s in rota["slots"]}:
         return 0, said
     days = rota.get("days") if isinstance(rota.get("days"), list) else []
-    lost = sorted({f"{e['date']} {k}" for e in days if isinstance(e, dict) and str(e.get("date")) >= f"{now:%Y-%m-%d}"
+    lost = sorted({f"{e.get('date')} {k}" for e in days if isinstance(e, dict) and str(e.get("date")) >= f"{now:%Y-%m-%d}"
                    for k in had if k in e and k not in {s["id"] for s in new}})
     return 0, (said + ". The manager's timers still have the old times: remove manager-timers.json from the office and run "
-               f"{OFFICE} timers init" + (f". The rota still names a slot that is gone: {', '.join(lost)}" if lost else ""))
+               f"{OFFICE} timers init --by \"<the manager's line>\""
+               + (f". The rota still names a slot that is gone: {', '.join(lost)}" if lost else ""))
 
 
 def edit_more(cmd, opts, flags, pos, state, now):
@@ -1270,7 +1276,9 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
                                          or opts["by"].strip()),
                             **({"inbox": qid} if qid else {}), **({"exception": exc.strip()} if exc else {})})
             said = f"{did} filed (open; it waits on the user)" + (f"; no inbox entry needed: {free}" if free else "")
-            if did not in road and roadmap_text() is not None and not road_is_starter():
+            # as the check asks for it: a refusal, a key or the usage stop that is needed before nothing needs no row
+            if (did not in road and roadmap_text() is not None and not road_is_starter()
+                    and not (exc and not str(opts.get("needed-before") or "").strip())):
                 said += (f". Next: {did} gets its row in {ROADMAP_REL}'s decisions table (the founder's edit; a manager names {did} "
                          f"in its proposal), then flow.py graph node add {did} and graph link {did} <what it gates>. Until then the "
                          "flow shows what it gates as ready")

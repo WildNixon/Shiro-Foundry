@@ -658,6 +658,21 @@ class Profile:
         table = self.given.get(section)
         return (isinstance(table, dict) and key in table) or f"FOUNDRY_{section}_{key}".upper() in os.environ
 
+    def slots_misread(self):
+        """The keys of [slots] that are a slot's start mistyped ("8:00", "25:00", "8am"), as `key = "value"`: slots() reads
+        no such slot, or one no clock has, so taking it at its word would drop a slot. An empty text is a slot left out."""
+        time = re.compile(r"\s*\d{1,2}\s*(?:[:.h]\s*\d{0,2})?\s*(?:[ap]\.?m\.?)?\s*", re.I)
+        return [f'{k} = "{v}"' for k, v in (self.get("slots") or {}).items()
+                if isinstance(v, str) and v.strip() and k != "round_every" and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v)
+                and (k in DEFAULTS["slots"] or time.fullmatch(v) or (len(v) == 5 and v[2] == ":"))]
+
+    def slots_over(self, now):
+        """The slots the user's [slots] make of a rota whose hours are `now` ({id: start}): the ones the user wrote as they
+        are written, and a default the user never wrote only where the rota has it, at the rota's own hour."""
+        out = [s if not now or self.sets("slots", s["id"]) else {**s, "start": now[s["id"]]}
+               for s in self.slots() if not now or self.sets("slots", s["id"]) or s["id"] in now]
+        return sorted(out, key=lambda s: str(s["start"]))
+
     def state_differs(self, state, board="board.py"):
         """The usage stop and the slot hours the state is run by where the profile says something else, one sentence
         each with the command that settles it. The state's copy is the one in force; a key the user never wrote in the
@@ -676,8 +691,12 @@ class Profile:
                 if m and s.get("id") is not None:
                     got[str(s["id"])] = f"{int(m[1]):02d}:{m[2] or '00'}"
             return got
-        mine, theirs = hours(self.slots()), hours(rota.get("slots"))
-        if theirs and mine != theirs and any(self.sets("slots", k) for k in mine):
+        theirs, bad = hours(rota.get("slots")), self.slots_misread()
+        mine = hours(self.slots_over(theirs))
+        if bad:  # until it is mended, taking the profile's hours over would lose a slot
+            out.append(f"The profile's [slots] have a start that is no HH:MM ({', '.join(bad)}), so that slot is not read: write "
+                       'it as five characters, "08:00", or "" to leave the slot out.')
+        elif theirs and mine != theirs and any(self.sets("slots", k) for k in mine):
             say = lambda h: ", ".join(f"{k} {v}" for k, v in sorted(h.items(), key=lambda kv: kv[1]))
             out.append(f"The profile's [slots] say {say(mine)} and the slot hours in force are the state's, {say(theirs)}: run "
                        f"{board} rota slots --from-profile, or write the state's into the profile when those are the user's.")
