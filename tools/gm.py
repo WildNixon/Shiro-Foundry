@@ -426,6 +426,12 @@ def pulse(d: Desk, with_goal=True) -> dict:
     lim = d.cfg.get("flow", {}).get("failures_planned_max", 0)
     if lim and fl["failures_planned"] > lim:
         todo.append(f"{fl['failures_planned']} failures are planned and not fixed (more than {lim}): order a fix round or drop the ones nobody will fix")
+    if st.get("rounds"):
+        import board  # here only: the rules of a loop are board.py's, and it loads this file in turn
+        for x in board.loops_of(st):
+            if not x.get("closed") and board.loop_verdict(x)[0] == "STOP":
+                todo.append(f"the rounds {x.get('id')} on {x.get('lane')} stand at STOP ({board.loop_verdict(x)[1]}): the manager "
+                            "closes the loop, or the user raises its cap")
     if len(fl["decisions_open"]) > 0:
         todo.append(f"{len(fl['decisions_open'])} decision(s) wait on the user: " + ", ".join(fl["decisions_open"]))
     return {"at": stamp(), "goal": {k: v for k, v in g.items() if k != "lines"}, "goal_lines": g.get("lines", []),

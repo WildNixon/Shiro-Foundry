@@ -10,7 +10,7 @@
                              "shift" and its blockers into "blockers", write state.json, rebuild
     python board.py brief    one compact JSON for the manager skill (Now, the rota slot, the shift,
                              the next block, the crew, what needs attention, the last day's runs, the shared
-                             resource's seats, usage, open checkpoints, failures and decisions, warnings);
+                             resource's seats, usage, open checkpoints, rounds, flow.py's width lines, failures and decisions, warnings);
                              writes nothing. Long texts are cut; `brief --full` prints everything whole;
                              `brief --keys crew,resource` only those keys. Warnings come first; exit 1 =
                              warnings present
@@ -77,6 +77,20 @@
                              the later shifts. A queued shift has id, title, crew_max and blocks (each with a
                              title); ids are unique across the shift and the queue; place 1 is promoted next.
                              list writes nothing
+    python board.py rounds open --id R1 --lane <lane or check> --cap 5 --by MGR-1 [--until-dry 2]
+                             a loop of fix or review rounds, stated before round one. Each round's value is a number
+                             that should fall (failures left, findings open); with --until-dry N it is how many new
+                             things the round found. One open loop for a lane: a late open is refused (exit 3)
+    python board.py rounds add R1 --value 3 --commit <sha> [--by EMP-3]
+                             the round that ran on that commit, then GO ON, DONE or STOP with the reason. A value of 0
+                             is DONE. STOP: at the cap; after two rounds in a row with no strict fall (two rises among
+                             them); with --until-dry N only at the cap or after N rounds in a row that found nothing
+                             new. A STOP files one failure with the series, and add is refused (exit 3) from then on
+    python board.py rounds cap R1 --cap 8 --words "the user's own words" [--by MGR-1]
+                             raise the cap on the user's words. It lifts a STOP, and the rows of rounds are counted
+                             afresh from there
+    python board.py rounds close R1 --note "why" [--by MGR-1]      the loop has ended; its lane may have a new one
+    python board.py rounds status R1 | list [--open]               where it stands, every round; writes nothing
     python board.py milestone set M1 --status done|partial|in-progress|planned [--note "text"]
                              [--force --words "the user's own words"] [--title "text" --lane G1]
                              a milestone's status. done is refused unless its lane (its own, its
@@ -120,7 +134,7 @@ office, how a project with no shared resource marks a counted run), nothing in t
 counted run samples the tree, and a change under it, tracked or not, voids the run. So in the main checkout,
 during either: build and check print but do not rewrite the map, init and promote are refused, and every edit
 command (note, usage, block, fail, rr, decide, log, now, rota, checkpoint, blocker, checklist, shift, queue,
-milestone) is checked, then held in the office's pending-state.jsonl and applied with its own time by the next
+rounds, milestone) is checked, then held in the office's pending-state.jsonl and applied with its own time by the next
 writing command run in the main checkout after the run (exit 0: held). A held edit keeps the JSON of a --file it
 was given, the commit `--tree auto` meant, and the item a number named (`blocker rm 2`, `checklist done 2`, `block 3
 done`, `checkpoint add --block 3`, `queue move ID 2`, `queue add --at 2`: the number is read against the state as it
@@ -312,6 +326,14 @@ EDIT_FORMS = {
     ("queue", "add"): (("file", "at"), "queue add --file shift.json [--at <n>]"),
     ("queue", "rm"): (("note", "by"), 'queue rm <shift id> --note "text" [--by <badge id>]'),
     ("queue", "move"): ((), "queue move <shift id> <n>"),
+    ("rounds", "open"): (("id", "lane", "cap", "by", "until-dry"),
+                         "rounds open --id R1 --lane <lane or check> --cap <n> --by <badge id> [--until-dry <n>]"),
+    ("rounds", "add"): (("value", "commit", "by"),
+                        "rounds add R1 --value <n> --commit <sha> [--by <badge id>] (a number that should fall: failures "
+                        "left, findings open; 0 is done. With --until-dry: how many new things this round found)"),
+    ("rounds", "cap"): (("cap", "words", "by"),
+                        'rounds cap R1 --cap <n> --words "the user\'s own words" [--by <badge id>]'),
+    ("rounds", "close"): (("note", "by"), 'rounds close R1 --note "why" [--by <badge id>]'),
     ("milestone", "set"): (("status", "note", "words", "title", "lane", "force"),
                            "milestone set M --status " + "|".join(MILESTONE_STATUSES) + ' [--note "text"] '
                            '[--force --words "the user\'s own words"] [--title "text" --lane L for a new milestone]'),
@@ -332,7 +354,8 @@ def refuse(why, rc=2):
 def usage_of(cmd):
     """The usage text of one of the newer edit commands: every form it has, one per line."""
     return "usage: " + "\n       ".join("board.py " + line for (c, _), (_, line) in EDIT_FORMS.items() if c == cmd) + (
-        "\n       board.py queue list" if cmd == "queue" else "")
+        "\n       board.py queue list" if cmd == "queue" else
+        "\n       board.py rounds status R1\n       board.py rounds list [--open]" if cmd == "rounds" else "")
 FAIL_STATUSES = ("open", "planned", "fixed", "dropped")
 DECISION_STATUSES = ("open", "answered", "withdrawn")
 # rq.py's rules, copied (the map reads its files, never imports it): a waiter silent this long has left the
@@ -962,6 +985,12 @@ STATE_SCHEMA = {
     "failures": Items(("id", "what"), "what", {
         **dict.fromkeys(("id", "at", "what", "plan", "owner", "status", "note", "closed", "commit"), "text"),
         **dict.fromkeys(("lane", "run_id", "verdict", "shift"), "id?"), "from": "from"}),
+    "rounds": Items(("id", "lane", "cap"), "lane", {
+        **dict.fromkeys(("id", "lane", "by", "opened", "after", "failure"), "text"), "cap": "whole", "until_dry": "whole",
+        "series": Items(("value",), "commit", {"value": "number", "commit": "text", "at": "text", "by": "text"}),
+        "caps": Items((), "words", {**dict.fromkeys(("at", "by", "words", "failure"), "text"),
+                                    **dict.fromkeys(("was", "cap", "from_round"), "whole")}),
+        "closed": {"at": "text", "by": "text", "note": "text"}}),
     "notes": Items(("at", "by", "text"), "text", {"at": "text", "by": "text", "text": "text"}),
     "research_review": Items((), "topic", {
         **dict.fromkeys(("id", "date", "slot", "kind", "by", "topic", "report", "commit"), "text"),
@@ -3216,7 +3245,8 @@ def render(state, lanes, facts, warns, now, crew):
     nav = " ".join(f'<a href="#{a}">{t}</a>' for a, t in (
         *((("pulse", "G.M.'s pulse"),) if pulse_sec else ()), ("status", "Status"), ("runs", "Runs"), ("crew", "Crew"), ("notes", "Notes"), ("decisions", "Decisions"),
         ("research", "Research and review"),
-        ("checkpoints", "Checkpoints"), ("failures", "Failures"), ("shift", "This shift"), ("queue", "Next shifts"),
+        ("checkpoints", "Checkpoints"), *((("rounds", "Rounds"),) if any(map(loop_open, loops_of(S))) else ()),
+        ("failures", "Failures"), ("shift", "This shift"), ("queue", "Next shifts"),
         ("blockers", "Blockers"), ("release", esc(f"Road to {GOAL}")), ("milestones", "Milestones"), ("lanes", "Lanes"),
         ("log", "Log")))
     on_clock = [b for b in crew["badges"] if b["on"] and b["role"] not in TOP_ROLES]
@@ -3331,7 +3361,7 @@ def render(state, lanes, facts, warns, now, crew):
 <tbody>{cp_rows or '<tr><td colspan="8">No checkpoint set.</td></tr>'}</tbody>
 </table></div>
 
-<h2 id="failures">Failures and action plans</h2>
+{rounds_html(S)}<h2 id="failures">Failures and action plans</h2>
 <p class="sub">Open and planned first. The crew reports with <code>office.py fail</code>; the manager files each report here with a plan and an owner.</p>
 <div class="tablewrap"><table>
 {FAIL_HEAD}
@@ -3599,6 +3629,11 @@ def check(state, lanes, facts, warns, now, crew, rebuilt=True):
         l = lanes.get(cp.get("lane", ""))
         print(f"    {cp.get('lane')} for {cp.get('milestone')}: latest {(l or {}).get('verdict') or 'no run'}; "
               f"prereg {'yes' if l and l['prereg'] else 'no'}; builder {cp.get('builder', '?')}; grader {cp.get('grader') or 'none'}")
+    loops = [x for x in loops_of(S) if loop_open(x)]
+    if loops:
+        print(f"  rounds open: {len(loops)}")
+        for x in loops:
+            print(f"    {loop_line(x)}")
     fails = [f for f in S.get("failures", []) if f.get("status", "open") in ("open", "planned")]
     print(f"  failures open or planned: {len(fails)}; reported, not triaged: {len(untriaged(S, crew))}")
     for f in fails:
@@ -3761,6 +3796,130 @@ def milestone_lane(state, item):
     return next((name for name, text in lanes.items() if word.search(str(text))), "")
 
 
+def next_numbered(items, prefix):
+    """The id after the highest <prefix><number> in a list: F001 for an empty one."""
+    nums = [int(m.group(1)) for x in items if isinstance(x, dict) for m in [re.fullmatch(prefix + r"(\d+)", str(x.get("id", "")))] if m]
+    return f"{prefix}{(max(nums) if nums else 0) + 1:03d}"
+
+
+def loops_of(state):
+    """state.rounds as a list of objects, whatever someone typed there."""
+    return [x for x in state.get("rounds") or [] if isinstance(x, dict)] if isinstance(state.get("rounds"), list) else []
+
+
+def loop_series(loop):
+    """The rounds of a loop, first to last, as objects; one that is no object reads as one with no value."""
+    got = loop.get("series")
+    return [x if isinstance(x, dict) else {} for x in got] if isinstance(got, list) else []
+
+
+def loop_verdict(loop):
+    """Where a loop of rounds stands, from its series alone: (GO ON | DONE | STOP | UNREADABLE, the reason). A falling
+    measure is DONE at 0; else the first rule that applies: the cap, then two rounds in a row with no strict fall
+    against the round before (round one has none before it, so it never counts). With until_dry N: the cap, then N rounds
+    in a row that found nothing new. Raising the cap at a STOP starts both rows afresh: only rounds after it count."""
+    vals = [number(x.get("value")) for x in loop_series(loop)]
+    cap, dry, n = number(loop.get("cap")), loop.get("until_dry"), len(vals)
+    if cap is None or None in vals or (dry is not None and not number(dry)):
+        what = "its cap" if cap is None else f"round {vals.index(None) + 1}" if None in vals else "its until_dry"
+        return "UNREADABLE", f"{what} is not a number; fix state.rounds by hand"
+    caps = loop.get("caps") if isinstance(loop.get("caps"), list) else []
+    since = max([int(number(c.get("from_round")) or 0) for c in caps if isinstance(c, dict)] or [0])
+    if dry is None and n and vals[-1] == 0:
+        return "DONE", f"round {n} reached 0"
+    if n >= cap:
+        return "STOP", f"at the cap of {cap} round{'' if cap == 1 else 's'}"
+    idle = 0  # the rounds at the end of the series that gained nothing
+    while n - idle > since and (vals[n - 1 - idle] == 0 if dry is not None else
+                                n - idle > 1 and vals[n - 1 - idle] >= vals[n - 2 - idle]):
+        idle += 1
+    if dry is not None:
+        if idle >= dry:
+            return "STOP", f"dry: {idle} round{'' if idle == 1 else 's in a row'} found nothing new"
+        return "GO ON", f"{idle} of {dry} dry rounds in a row"
+    if idle >= 2:
+        rose = " (it rose twice in a row)" if vals[-1] > vals[-2] > vals[-3] else ""
+        return "STOP", f"two rounds in a row with no strict fall, {n - 1} and {n}{rose}"
+    if n and n == since:
+        return "GO ON", "the user raised the cap at a STOP; no round since"
+    return "GO ON", "no round yet" if not n else "the last round did not fall; one more like it stops the loop" if idle else (
+        "it fell in the last round" if n > 1 else "round 1 has no round before it")
+
+
+def loop_open(loop):
+    """Whether a loop still runs or stands at a STOP: not closed, and not DONE."""
+    return not loop.get("closed") and loop_verdict(loop)[0] != "DONE"
+
+
+def loop_values(loop, last=0):
+    """The series as one text: "5, 3, 3" (with `last`, no more than that many, the newest)."""
+    vals = [str(x.get("value")) for x in loop_series(loop)]
+    return ("…, " if last and len(vals) > last else "") + ", ".join(vals[-last:] if last else vals) or "none yet"
+
+
+def loop_line(loop):
+    """One loop as a line: its id and lane, where it stands and why, its rounds."""
+    word, why = loop_verdict(loop)
+    closed = loop.get("closed") if isinstance(loop.get("closed"), dict) else None
+    return (f"{loop.get('id')} on {loop.get('lane')}: " + (f"closed ({closed.get('note') or 'no note'}), was " if closed else "")
+            + f"{word}, {why}; round {len(loop_series(loop))} of at most {loop.get('cap')}: {loop_values(loop, 12)}"
+            + (f"; filed as {loop['failure']}" if loop.get("failure") else ""))
+
+
+def rounds_read(args):
+    """`rounds status R1` and `rounds list [--open]`; reads only."""
+    if not (args[0] == "status" and len(args) == 2 or args[0] == "list" and args[1:] in ([], ["--open"])):
+        return refuse(usage_of("rounds"))
+    loops = loops_of(read_state()[0])
+    if any(h.get("argv", [])[:1] == ["rounds"] for h in read_pending()):
+        print("  ! an edit of the rounds is held and not counted here (board.py pending)")
+    if args[0] == "list":
+        shown = [x for x in loops if loop_open(x)] if args[1:] else loops
+        print(f"{len(shown)} loop(s) of rounds" + (" open" if args[1:] else f", {sum(map(loop_open, loops))} open"))
+        for x in shown:
+            print("  " + loop_line(x))
+        return 0
+    loop = next((x for x in loops if x.get("id") == args[1]), None)
+    if loop is None:
+        return refuse(f"no loop {args[1]} in state.rounds (board.py rounds list)")
+    print(f"{loop_verdict(loop)[0]}  {loop_line(loop)}")
+    for i, x in enumerate(loop_series(loop), 1):
+        print(f"  round {i}: {x.get('value')} on {x.get('commit') or '?'}, {str(x.get('at') or '')[:16].replace('T', ' ')} {x.get('by') or ''}".rstrip())
+    for c in loop.get("caps") or []:
+        print(f"  cap {c.get('was')} raised to {c.get('cap')} {str(c.get('at') or '')[:16].replace('T', ' ')}, on the user's words: \"{c.get('words')}\"")
+    return 0
+
+
+def rounds_html(state):
+    """The open loops of rounds as a small section of the map, "" when there is none."""
+    rows = "".join(
+        f"<tr><td>{esc(x.get('id'))}</td><td>{esc(x.get('lane'))}</td>"
+        f"<td><span class=\"chip {'s-now' if word == 'GO ON' else 's-bad'}\">{esc(word)}</span></td><td>{esc(why)}</td>"
+        f"<td>{len(loop_series(x))} of {esc(x.get('cap'))}</td><td>{esc(loop_values(x, 12))}</td><td>{esc(x.get('failure') or '—')}</td></tr>"
+        for x in loops_of(state) if loop_open(x) for word, why in [loop_verdict(x)])
+    return (f"""<h2 id="rounds">Rounds</h2>
+<p class="sub">Loops of fix or review rounds still open. The cap is stated before round one; a loop at STOP goes on only on the user's words (<code>board.py rounds cap</code>).</p>
+<div class="tablewrap"><table>
+<thead><tr><th>Id</th><th>Lane or check</th><th>Stands at</th><th>Why</th><th>Rounds</th><th>Values</th><th>Failure</th></tr></thead>
+<tbody>{rows}</tbody>
+</table></div>
+
+""" if rows else "")
+
+
+def flow_width():
+    """The two lines flow.py's last build wrote about how many can start at once (brief.json's "width"), and when it
+    built them: {"lines": [...], "built": ...}. No lines when it never ran here or the file cannot be read."""
+    try:
+        got = json.loads((P.local("flow_out") / "brief.json").read_text(encoding="utf-8"))
+        lines = got["width"]["lines"]
+        if isinstance(lines, list) and all(isinstance(x, str) for x in lines):
+            return {"lines": lines, "built": got.get("built") if isinstance(got.get("built"), str) else None}
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        pass
+    return {"lines": [], "built": None}
+
+
 def queue_list(args):
     """`queue list`: the queued shifts in order, 1 the next to be promoted; reads only."""
     if args:
@@ -3776,10 +3935,10 @@ def queue_list(args):
 
 def edit_more(cmd, opts, flags, pos, state, now):
     """The edits a manager makes every block (log, now, rota, checkpoint, blocker, checklist, shift, queue,
-    milestone), on a loaded state: (0, what was done), or (exit code, None) with the reason printed and the state
+    rounds, milestone), on a loaded state: (0, what was done), or (exit code, None) with the reason printed and the state
     not to be written. Exit 2 is a command that cannot be read or names something unknown; exit 3 is a rule's
     refusal (a milestone done whose lane has not passed, a grader who is the builder, blocks replaced after work
-    began)."""
+    began, a round after a STOP)."""
     usage = usage_of(cmd)
     verb = None if cmd == "now" else (pos[0] if pos else "")
     form = EDIT_FORMS.get((cmd, verb))
@@ -3815,7 +3974,8 @@ def edit_more(cmd, opts, flags, pos, state, now):
     rota = state.get("rota") if isinstance(state.get("rota"), dict) else None
     slots = (rota or {}).get("slots") or default_slots()
     shift = state.get("shift") if isinstance(state.get("shift"), dict) else None
-    worked_on = {"checkpoint": "checkpoints", "blocker": "blockers", "checklist": "checklist", "queue": "queue"}.get(cmd)
+    worked_on = {"checkpoint": "checkpoints", "blocker": "blockers", "checklist": "checklist", "queue": "queue",
+                 "rounds": "rounds"}.get(cmd)
     if worked_on and listed(worked_on) is None:
         return no(f"state.{worked_on} is not a list; fix it by hand first")
 
@@ -3981,6 +4141,112 @@ def edit_more(cmd, opts, flags, pos, state, now):
             return no(f"refused: the grader would be the builder ({new.get('grader')}); a grader is independent", 3)
         cp.update({k: text(k) for k in opts})
         return 0, f"checkpoint {args[0]}: " + ", ".join(f"{k} {text(k) or 'cleared'}" for k in opts)
+
+    if cmd == "rounds":
+        loops = state["rounds"]
+
+        def count(k, most=999):
+            """An option's whole number from 1 to `most`, or None."""
+            return int(text(k)) if re.fullmatch(r"[0-9]{1,3}", text(k)) and 1 <= int(text(k)) <= most else None
+
+        if verb == "open":
+            rid, lane = text("id"), text("lane")
+            if args or not lane or not text("by") or not re.fullmatch(r"\w[\w.-]*", rid):
+                return no(usage)
+            cap, dry = count("cap"), count("until-dry")
+            if cap is None:
+                return no(f"--cap takes the most rounds the loop may have, 1 to 999, stated before round one; not {text('cap')!r}")
+            if "until-dry" in opts and (dry is None or dry > cap):
+                return no(f"--until-dry takes how many rounds in a row may find nothing new, 1 to the cap ({cap}); not "
+                          f"{text('until-dry')!r}")
+            used = next((x.get("id") for x in loops_of(state) if same_words(x.get("id"), rid)), None)  # r1 is R1 to a reader
+            if used:
+                return no(f"refused: there is a loop {used} already (board.py rounds status {used}); a new loop has a new id", 3)
+            same = [x for x in loops_of(state) if same_words(x.get("lane"), lane)]
+            for x in same:
+                if loop_open(x):
+                    n = len(loop_series(x))
+                    return no(f"refused: {lane} already has the open loop {x.get('id')}"
+                              + (f" with {n} round(s), and a cap is stated before round one. Go on with it (board.py rounds "
+                                 f"add {x.get('id')}), raise its cap on the user's words (rounds cap), or end it first "
+                                 f"(rounds close {x.get('id')} --note \"why\")" if n else ", with no round yet: use it"), 3)
+            # the count starts again here: the record says so when the loop before it had not come to 0
+            before = same[-1] if same and loop_series(same[-1]) and loop_verdict(same[-1])[0] != "DONE" else None
+            loops.append({"id": rid, "lane": lane, "cap": cap, **({"until_dry": dry} if dry else {}), "by": text("by"),
+                          "opened": stamp, **({"after": str(before.get("id"))} if before else {}), "series": []})
+            return 0, (f"loop {rid} opened on {lane}: at most {cap} round(s)" + (f", or until {dry} in a row find nothing new" if dry else "")
+                       + (f". The loop before it, {before.get('id')}, was closed at {loop_verdict(before)[0]} ({loop_values(before, 12)})" if before else ""))
+        if len(args) != 1:
+            return no(usage)
+        i = next((i for i, x in enumerate(loops) if isinstance(x, dict) and x.get("id") == args[0]), None)
+        if i is None:
+            return no(f"no loop {args[0]} in state.rounds (board.py rounds list); open it first with board.py rounds open")
+        loop, rid = loops[i], args[0]
+        keep(f"rounds[{i}]*")
+        word, why = loop_verdict(loop)
+        if loop.get("closed"):
+            return no(f"refused: {rid} is closed; open a new loop (board.py rounds open)", 3)
+        if verb == "close":
+            if not text("note") and word != "DONE":
+                return no(f"{rid} stands at {word}, {why}: closing it takes --note \"why\", for the next manager")
+            loop["closed"] = {"at": stamp, "by": text("by") or "board.py", "note": text("note")}
+            return 0, (f"{rid} closed at {word} after {len(loop_series(loop))} round(s)"
+                       + (f"; {loop['failure']} stays as it is (board.py fail set {loop['failure']})" if loop.get("failure") else ""))
+        if verb == "cap":
+            cap = count("cap")
+            if cap is None:
+                return no(usage)
+            if not text("words"):
+                return no("refused: a cap was stated before round one, so raising it is the user's: --words \"the user's own words\"")
+            if word == "DONE":
+                return no(f"refused: {rid} is DONE, {why}; there is nothing to raise", 3)
+            if cap <= loop["cap"]:
+                return no(f"refused: {rid} has a cap of {loop['cap']}, and a cap is only raised; to end the loop sooner: board.py "
+                          f"rounds close {rid} --note \"why\"", 3)
+            loop.setdefault("caps", []).append({
+                "at": stamp, "by": text("by") or "board.py", "was": loop["cap"], "cap": cap, "words": text("words"),
+                # a STOP that is lifted starts the rows of idle rounds afresh, or the loop would still stand at it
+                **({"from_round": len(loop_series(loop))} if word == "STOP" else {}),
+                **({"failure": loop["failure"]} if loop.get("failure") else {})})
+            filed = loop.pop("failure", None)
+            loop["cap"] = cap
+            return 0, (f"{rid} may have {cap} rounds, on the user's words" + (f"; its STOP ({why}) is lifted" if word == "STOP" else "")
+                       + (f". {filed} stays open: close it with board.py fail set {filed} --status fixed|dropped --note \"why\""
+                          if filed else ""))
+        value, sha = text("value"), text("commit")
+        if not value or not sha:
+            return no(usage)
+        if not re.fullmatch(r"[0-9]{1,12}" + ("" if loop.get("until_dry") else r"(?:\.[0-9]{1,6})?"), value):
+            return no("--value takes " + ("how many new things this round found, a whole number" if loop.get("until_dry") else
+                                          "a number that should fall, 0 or more (failures left, findings open)") + f"; not {value!r}")
+        if not re.fullmatch(r"[0-9a-f]{7,40}", sha):
+            return no(f"--commit takes the hash of the commit the round ran on (7 to 40 hex digits); not {sha!r}")
+        if git("rev-parse", "--git-dir") and git("cat-file", "-t", sha) != "commit":
+            return no(f"--commit {sha}: git knows no such commit here")
+        if word == "DONE":
+            return no(f"refused: {rid} is DONE, {why}; a new search or fix round is a new loop (board.py rounds open)", 3)
+        if word == "STOP":
+            return no(f"refused: {rid} stands at STOP, {why} ({loop_values(loop, 12)})" + (f", filed as {loop['failure']}" if loop.get("failure") else "")
+                      + f". It goes on only when the user raises the cap (board.py rounds cap {rid} --cap <n> --words \"the user's own "
+                      f"words\"); or close it (rounds close {rid} --note \"why\") and open a new loop", 3)
+        num = float(value)
+        loop.setdefault("series", []).append({"value": int(num) if num == int(num) else num, "commit": sha, "at": stamp,
+                                              **({"by": text("by")} if text("by") else {})})
+        word, why = loop_verdict(loop)
+        n = len(loop_series(loop))
+        if word == "STOP":
+            fails = listed("failures")
+            if fails is None:
+                raise BadInput("state.failures is not a list, and a STOP is filed there; fix it by hand first")
+            loop["failure"] = next_numbered(fails, "F")
+            fails.append({"id": loop["failure"], "at": f"{now:%Y-%m-%d}",
+                          # no lane in its field: an entry naming a lane covers that lane's failing runs too (failure_for)
+                          "lane": None, "run_id": None, "verdict": None,
+                          "what": f"the rounds {rid} on {loop['lane']} stopped at round {n}: {why}. The series: "
+                                  + ", ".join(f"{x.get('value')} ({str(x.get('commit') or '?')[:10]})" for x in loop_series(loop)),
+                          "plan": "", "owner": "", "status": "open", "shift": (shift or {}).get("id")})
+        return 0, (f"{rid} round {n}: {word}, {why}. The series: {loop_values(loop, 12)}"
+                   + (f". {loop['failure']} filed; no round {n + 1} without the user's words (rounds cap)" if word == "STOP" else ""))
 
     if cmd == "blocker":
         bl = state["blockers"]
@@ -4483,10 +4749,6 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
         if pos and not (cmd == "fail" and pos[0] == "set"):
             return refuse(usage_line)
         split = lambda s: [x.strip() for x in str(s or "").split("|") if x.strip()]
-
-        def next_id(items, prefix):
-            nums = [int(m.group(1)) for x in items if isinstance(x, dict) for m in [re.fullmatch(prefix + r"(\d+)", str(x.get("id", "")))] if m]
-            return f"{prefix}{(max(nums) if nums else 0) + 1:03d}"
         if cmd == "fail" and pos[:1] == ["set"]:
             # one that is filed: its status, plan or owner, with a dated note of why. Before this there was no
             # command for it, and each manager closed failures with a script of its own.
@@ -4540,7 +4802,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
             if any(not re.fullmatch(r"R\d+", x) for x in froms):
                 return refuse("--from takes report ids R<seq>, comma-separated; " + usage_line)
             fs = state.setdefault("failures", [])
-            fid = next_id(fs, "F")
+            fid = next_numbered(fs, "F")
             fs.append({"id": fid, "at": f"{now:%Y-%m-%d}", "lane": opts.get("lane") or None,
                           "run_id": opts.get("run-id") or None, "verdict": opts.get("verdict") or None,
                           "what": opts["what"], "plan": opts.get("plan", ""), "owner": opts.get("owner", ""), "status": st,
@@ -4552,7 +4814,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
                 return refuse(usage_line)
             slot_id, s0, _ = office.slot_at((state.get("rota") or {}).get("slots"), now.timestamp())
             rs = state.setdefault("research_review", [])
-            rid = next_id(rs, "RR")
+            rid = next_numbered(rs, "RR")
             rs.insert(0, {"id": rid, "date": opts.get("date") or f"{local_dt(s0):%Y-%m-%d}", "slot": opts.get("slot") or slot_id,
                           "kind": opts["kind"], "by": opts["by"], "topic": opts["topic"],
                           "findings": split(opts.get("finding")), "actions": split(opts.get("action")),
@@ -4697,6 +4959,12 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
                         or (lanes.get(cp.get("lane", "")) or {}).get("verdict") != "PASS"],
         "checkpoints_passed_earlier": sum(1 for cp in S.get("checkpoints", []) if cp.get("shift") != shift.get("id")
                                           and (lanes.get(cp.get("lane", "")) or {}).get("verdict") == "PASS"),
+        # the loops of rounds still open: one at STOP waits on the manager, and on the user's words to go on
+        "rounds": [{"id": x.get("id"), "lane": x.get("lane"), "verdict": word, "why": why, "round": len(loop_series(x)),
+                    "cap": x.get("cap"), "values": loop_values(x, 0 if full else 12), "failure": x.get("failure")}
+                   for x in loops_of(S) if loop_open(x) for word, why in [loop_verdict(x)]],
+        # flow.py's word on how many hires have something to start on, from its last build
+        "width": flow_width(),
         # one line each: "F211 planned G21 (owner) what"; the plan and the full text are in --full and on the map
         "failures_open": [f if full else
                           f"{f.get('id')} {f.get('status', 'open')} {f.get('lane') or '-'} ({cut(f.get('owner'), 40)}) {cut(f.get('what'), 100)}"
@@ -5917,6 +6185,8 @@ def command(argv):
         return check(*build(write=False), rebuilt=False)
     if cmd == "queue" and argv[2:3] == ["list"]:
         return queue_list(argv[3:])  # reads only
+    if cmd == "rounds" and argv[2:3] in (["status"], ["list"]):
+        return rounds_read(argv[2:])  # reads only
     sweeps = counted_holds()
     if cmd == "pending":
         held = read_pending()
