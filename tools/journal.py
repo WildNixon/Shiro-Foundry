@@ -140,7 +140,7 @@ def sound(e):
     ids, origin = e.get("ids", []), e.get("origin")
     return (stamp(e.get("at")) and all(k in e for k in NEEDS[ev]) and all(isinstance(e.get(k, ""), str) for k in TEXTS)
             and stamp(e.get("end", None if ev == "end" else 0))
-            and isinstance(ids, list) and all(type(n) is int for n in ids)
+            and isinstance(ids, list) and all(type(n) is int for n in ids) and type(e.get("n", 0)) is int
             and all(e.get(k) is None or texts(e[k]) for k in ("carry", "to"))
             and (origin is None or (isinstance(origin, dict) and texts([origin.get("crew"), origin.get("id")]))))
 
@@ -156,7 +156,7 @@ def fold(events):
         ev = e["ev"]
         if ev == "add":
             at, by, kind, what = e["at"], e["by"], e["kind"], e["what"]
-            n = len(entries) + 1
+            n = max(e.get("n", 0), max(entries, default=0) + 1)  # a line from before "n" is numbered by its place
             entries[n] = {"n": n, "id": f"J{n}", "at": at, "by": by, "role": e.get("role", ""),
                           "kind": kind, "what": what, "fix": e.get("fix", ""), "where": e.get("where", ""),
                           "src": e.get("src", ""), "status": "open", "plan": None, "approved": None,
@@ -195,6 +195,12 @@ def fold(events):
     return entries, readies, ends, skipped
 
 
+def next_n(entries):
+    """The number the next entry gets. Its line holds it ("n"), so a line damaged later moves no other entry's id: a
+    plan or the user's approval would otherwise pass to the entry after it."""
+    return max(entries, default=0) + 1
+
+
 def parse_ids(text, entries):
     out = []
     for tok in [t for t in re.split(r"[,\s]+", text or "") if t]:
@@ -206,7 +212,7 @@ def parse_ids(text, entries):
             raise office.Refused(f"the range {tok} runs backwards")
         for n in range(a, b + 1):
             if n not in entries:
-                raise office.Refused(f"no journal entry J{n} (the newest is J{len(entries)})")
+                raise office.Refused(f"no journal entry J{n} (the newest is J{max(entries, default=0)})")
             if n not in out:
                 out.append(n)
     if not out:
@@ -356,7 +362,7 @@ def write_outboxes(d, entries):
 
 
 def read_pack(path, crew=""):
-    """(the lessons in a pack file, why it could not be read or ''). A folder stands for its carry-<this crew>.jsonl."""
+    """(the lessons in a pack file, what of it could not be read or ''). A folder stands for its carry-<this crew>.jsonl."""
     p = Path(path)
     if not p.is_absolute():  # a path in the profile is written relative to the main checkout
         p = P.main / p
@@ -365,13 +371,14 @@ def read_pack(path, crew=""):
     if not p.is_file():
         return [], f"{path}: no such file yet"
     rows = []
-    for r in fp.read_jsonl(p)[0]:
+    found, damaged = fp.read_jsonl(p)
+    for r in found:
         if isinstance(r.get("id"), (str, int)) and r["id"] and r.get("what"):
             r["id"] = str(r["id"])  # as `take` writes it in the origin, so a lesson taken is known again
             r["crew"] = str(r.get("crew") or crew)
             if r["crew"] and r["crew"] != me():
                 rows.append(r)
-    return rows, ""
+    return rows, f"{path}: {len(damaged)} damaged line(s) left out: {'; '.join(damaged[:5])}" if damaged else ""
 
 
 def waiting(events, sources=None):
@@ -537,8 +544,8 @@ def cmd_add(a, d, now):
                 raise office.Refused("--from is the manager's (it logs an entry for a crew member); log your own with --badge")
         if a.src and a.src not in office.read_roster(d)["badges"]:
             raise office.Refused(f"--from {a.src}: no such badge")
-        n = len(fold(read_j(d))[0]) + 1
-        append_j(d, {"at": now, "ev": "add", "by": rec["id"], "role": rec["role"], "kind": a.kind, "what": what,
+        n = next_n(fold(read_j(d))[0])
+        append_j(d, {"at": now, "ev": "add", "n": n, "by": rec["id"], "role": rec["role"], "kind": a.kind, "what": what,
                      **({"fix": fix} if fix else {}), **({"where": a.where} if a.where else {}),
                      **({"src": a.src} if a.src else {}), **({"carry": carry} if carry is not None else {})})
         render_md(d, now)
@@ -722,7 +729,7 @@ def cmd_take(a, d, now):
         rec = manager(d, a.by, now)
         events = read_j(d)
         rows, notes = waiting(events, [(a.crew or "", a.src)] if a.src else None)
-        if a.src and notes:
+        if a.src and notes and not rows:
             raise office.Refused(notes[0])
         if not a.src and not lessons():
             raise office.Refused("this office names no other crew (the profile's [crews] table); give --from FILE --crew NAME")
@@ -736,7 +743,7 @@ def cmd_take(a, d, now):
                 print(f"{r['crew']} {r['id']} {r.get('kind', '')}: {r['what']}")
             print(f"{len(rows)} wait; `take` brings in the first {min(a.max, len(rows))} as open entries")
             return 0
-        n = len(fold(events)[0])
+        n = next_n(fold(events)[0]) - 1
         got = []
         for r in rows[:a.max]:
             form = r.get("form") or r.get(f"{me()}_form") or ""
@@ -747,7 +754,7 @@ def cmd_take(a, d, now):
             where = ", ".join(str(w) for w in where) if isinstance(where, list) else str(where)
             kind = r.get("kind") if r.get("kind") in KINDS else "improvement"
             n += 1
-            append_j(d, {"at": now, "ev": "add", "by": rec["id"], "role": rec["role"], "kind": kind,
+            append_j(d, {"at": now, "ev": "add", "n": n, "by": rec["id"], "role": rec["role"], "kind": kind,
                          "what": re.sub(r"\s+", " ", str(r["what"])).strip(), **({"fix": fix} if fix else {}),
                          **({"where": where} if where else {}), "origin": {"crew": r["crew"], "id": str(r["id"])}})
             got.append(f"J{n} taken from {r['crew']} {r['id']} ({kind}): {r['what']}")

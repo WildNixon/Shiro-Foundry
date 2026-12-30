@@ -74,6 +74,11 @@ def main():
         w, _ = flow([("M1", "First"), ("M2", "Needs M1"), ("M3", "Needs M1"), ("M4", "Needs M2 and M3"), ("M9", "Any time")])
         check("two ways to the same end count once; a milestone behind an open decision is not ready",
               w.get("chain") == ["M1", "M2", "M4"] and w.get("ready_ids") == ["M1"], w)
+        w, out = flow([("M1", "First"), ("M2", "Needs M1"), ("M4", "Any time"), ("M3", "Last"), ("M5", "Needs M3")])
+        check("a Last milestone waits on every other open one: it is in the chain and not among the ready",
+              w.get("chain") == ["M1", "M2", "M3", "M5"] and w.get("ready_ids") == ["M1", "M4"] and "cycle" not in out, (w, out))
+        w, out = flow([("M1", "First"), ("M2", "Needs M1"), ("M3", "Last")], done=("M1", "M2"))
+        check("with the others done, a Last milestone is ready", w.get("chain") == ["M3"] and w.get("ready_ids") == ["M3"], w)
         w, out = flow([("M1", "Needs M2"), ("M2", "Needs M1")])
         check("a loop in the prose ends, and nothing is ready", w.get("ready") == 0 and "more than 0 at once has nothing to start on" in out
               and "dependency cycle" in out, (w, out))

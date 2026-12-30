@@ -245,6 +245,26 @@ def main():
                   and "Traceback" not in out, (code, out))
         check("the entry after a cut-off line is whole, with the next id", "J2 hole" in out and "the second" in out, out)
 
+        # a line damaged after it was whole moves no other entry's id, so no plan or approval passes to another entry
+        jf.unlink()
+        for w in ("one", "two", "three", "four"):
+            run(*J, "add", "--badge", mgr, "--kind", "hole", "--what", w)
+        lines = jf.read_bytes().split(b"\n")
+        named = [{"at": entry["at"], "ev": "plan", "by": "MGR-1", "ids": [3], "fix": "f"}, {"at": entry["at"], "ev": "approve", "by": "MGR-1", "ids": [3], "words": "yes"}]
+        jf.write_bytes(b"\n".join([lines[0], b"\xff" + lines[1], *lines[2:4], *(json.dumps(e).encode() for e in named), b""]))
+        es = journal.fold(journal.read_j(off))[0]
+        check("an `add` damaged later: the others keep their ids, and the approval its entry",
+              {n: x["what"] for n, x in es.items()} == {1: "one", 3: "three", 4: "four"} and [n for n, x in es.items() if x["approved"]] == [3], es)
+        code, out = run(*J, "add", "--badge", mgr, "--kind", "hole", "--what", "five")
+        check("the next entry's number is the highest and one", "J5 logged" in out, out)
+        old = [{k: v for k, v in entry.items() if k != "n"}] * 3
+        jf.write_text("".join(json.dumps(e) + "\n" for e in old), encoding="utf-8")
+        check("lines from before the number was written are numbered by their place", list(journal.fold(journal.read_j(off))[0]) == [1, 2, 3])
+        pack = base / "pack.jsonl"
+        pack.write_bytes(b'{"crew": "other", "id": "J1", "what": "x"}\n5\n{"crew": "oth')
+        rows, why = journal.read_pack(str(pack))
+        check("another crew's file: the whole lines are read and the damaged ones named", len(rows) == 1 and "2 damaged" in why and "line 2:" in why, (rows, why))
+
         # --- one wrong value in the state, or one bad line in the clock: the page and the brief are still built ---
         real_git, flow.git = flow.git, lambda *a, **k: ""  # git is asked once per build and has nothing to say here
         now, bad = 1767400000.0, []
@@ -323,6 +343,8 @@ def main():
         blocked.write_text("x", encoding="utf-8")
         latin = base / "latin.txt"
         latin.write_bytes(b"caf\xe9")
+        code, out = run("lanes_for.py", "no-such-revision")
+        check("lanes_for.py: a git error is exit 2, as its help says", code == 2 and out.startswith("lanes_for: ") and "Traceback" not in out, (code, out))
         for tool, args, named in (("lanes_for.py", ("--files", "a"), "lane-inputs.toml"), ("plan_flow.py", ("build", "good", "--out", blocked / "x"), str(blocked)),
                                   ("flow.py", ("build", f"--out={blocked / 'x'}"), str(blocked)),
                                   ("journal.py", ("add", "--badge", mgr, "--kind", "hole", "--what-file", latin), "latin.txt")):
@@ -332,6 +354,15 @@ def main():
                   and "Traceback" not in out, (code, out))
             code, out = run(tool, *args, FOUNDRY_DEBUG="1")
             check(f"{tool}: FOUNDRY_DEBUG=1 adds the traceback, exit 2", code == 2 and "Traceback" in out and tool + ": stopped" in out, (code, out))
+
+        if os.name != "nt":  # Windows gives a closed pipe another error
+            code = "import sys; sys.path.insert(0, sys.argv[1]); import foundry_profile as fp\n" \
+                   "sys.exit(fp.guarded('x', lambda: [print('y' * 99) for _ in range(9999)]))"
+            p = subprocess.Popen([sys.executable, "-c", code, str(TOOLS)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            p.stdout.close()
+            err = p.stderr.read()
+            p.stderr.close()
+            check("a reader that stops early (`| head`) is no error in a file: nothing is said, exit 1", p.wait(60) == 1 and err == b"", err)
 
     print(f"damaged lines test: {OK} ok, {len(FAILS)} failed")
     return 1 if FAILS else 0

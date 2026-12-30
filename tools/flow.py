@@ -455,8 +455,8 @@ def timeclock(root):
 
 
 def open_deps(ms, mid):
-    """The milestones not done yet that `mid` waits on."""
-    return [d for d in ms[mid]["deps"] if not ms[d]["done"]]
+    """The milestones not done yet that `mid` waits on: the ones it names, and for a "Last" one every other."""
+    return [d for d in dict.fromkeys([*ms[mid]["deps"], *ms[mid].get("before", ())]) if not ms[d]["done"]]
 
 
 def depths(ms, ids):
@@ -632,6 +632,14 @@ def build_model(root, now):
                     acc.add(s)
                     todo.append(s)
         return acc
+
+    # a Why here that starts with "Last" puts the milestone after every other open one, named or not: without this it
+    # would read as ready on day one. What itself waits on a Last one is left out, or the two would wait on each other.
+    after_last = {mid for mid in open_ms if ms[mid]["last"]}
+    after_last |= {x for mid in after_last for x in downstream(mid)}
+    for mid in open_ms:
+        if ms[mid]["last"]:
+            ms[mid]["before"] = [x for x in open_ms if x not in after_last]
 
     unmet_p0 = lambda i: i in reqs and reqs[i]["p"] == TOP and reqs[i]["status"] not in MET
     for d in open_dec.values():
@@ -1207,7 +1215,7 @@ def road_graph(M):
         if m["id"] not in pos:
             continue
         c = collections.Counter("met" if reqs[i]["status"] in MET else reqs[i]["status"] for i in m["ids"] if reqs[i]["p"] == TOP)
-        why = {"user": " (" + ", ".join(m["gates"]) + ")", "waits": " (" + ", ".join(d for d in m["deps"] if d in M["open_ms"]) + ")"}.get(m["state"], "")
+        why = {"user": " (" + ", ".join(m["gates"]) + ")", "waits": " (" + (", ".join(d for d in m["deps"] if d in M["open_ms"]) or "every other one") + ")"}.get(m["state"], "")
         flag = " ⚑" + ",".join(m["gates"]) if m["gates"] and m["state"] in ("work", "queued") else " ⚑" if m["pgates"] else ""
         tip = "\n".join(filter(None, [
             f"{m['id']} {m['title']}", m["theme"] and cut(m["theme"], 170),
@@ -1596,7 +1604,7 @@ def brief(M, F, finds):
             "width": width(M),
             "findings": finds,
             "milestones": {m["id"]: {"state": m["state"], "pipeline": STAGES[m["stage"]], "lane": m["lane"], "p0_left": len(m["left"]),
-                                     "gates": m["gates"], "part_gates": m["pgates"], "after_open": [d for d in m["deps"] if d in M["open_ms"]], "crew": m["crew"]}
+                                     "gates": m["gates"], "part_gates": m["pgates"], "after_open": open_deps(M["ms"], m["id"]), "crew": m["crew"]}
                            for m in sorted(M["open_ms"].values(), key=lambda m: mnum(m["id"]))},
             "decisions": {d["id"]: {"state": d["state"], "gates": d["full"] + d["stages"], "part_gates": d["partial"],
                                     "p0_behind": len(d["p0"])} for d in M["open_dec"].values()},

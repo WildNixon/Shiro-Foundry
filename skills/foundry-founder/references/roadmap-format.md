@@ -89,7 +89,7 @@ Four cells: the ID, the theme, **Closes** and **Why here**.
 - **Why here** is prose, and three things in it are read:
   - every other milestone ID it names is a milestone that must come first (`Needs M1`, `After M2`);
   - every decision ID it names gates the whole milestone (`Needs D2`);
-  - a cell that starts with `Last` puts the milestone after every other open one.
+  - a cell that starts with `Last` puts the milestone after every other open one: it waits until they are done.
 
   So name a milestone or a decision in Why here only when it must come first. Once the manager has seeded the road
   graph (`flow.py graph seed`), the links are read from the graph, and this prose is only compared against it.

@@ -496,13 +496,13 @@ touched: src
 `journal.jsonl` is append-only, one event a line. An entry's state is worked out from its events.
 
 ```json
-{"at": 1795554944.4, "ev": "add", "by": "EMP-01", "role": "BUILDER", "kind": "hole", "what": "the brief names two different interpreters for the two selftests", "fix": "print commands.python in both", "where": "office.py hire"}
+{"at": 1795554944.4, "ev": "add", "n": 1, "by": "EMP-01", "role": "BUILDER", "kind": "hole", "what": "the brief names two different interpreters for the two selftests", "fix": "print commands.python in both", "where": "office.py hire"}
 {"at": 1795554964.6, "ev": "plan", "by": "MGR-1", "ids": [1], "fix": "office.py prints commands.python for both selftest lines", "files": "scripts/foundry/office.py", "how": "", "owner": "the next slot's fixer"}
 {"at": 1795554965.0, "ev": "ready", "by": "MGR-1", "ids": [1], "file": ".../out/foundry/journal/plan-20261124-1516-MGR-1.md", "end": 1795579200.0, "due": 1795575600.0}
 {"at": 1795554965.6, "ev": "approve", "by": "MGR-1", "ids": [1], "words": "Yes, fix J1 next slot."}
 ```
 
-An entry's id is its place among the `add` events that can be read: the first is `J1`. A damaged line is left out and named by every `journal.py` command; a new event always starts on a fresh line.
+An entry's id is the number its line holds (`n`): the first is `J1`. An `add` from before that key was written takes the number after the one before it. A damaged line is left out and named by every `journal.py` command; a new event always starts on a fresh line.
 
 Under `journal/`:
 

@@ -687,6 +687,12 @@ def guarded(tool, main, *args):
     in hand and the place in the code, and exit code 2. FOUNDRY_DEBUG=1 prints the traceback before it."""
     try:
         return main(*args)
+    except BrokenPipeError:  # `| head` had enough: no file is at fault, so none is named
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())  # or the flush at exit fails once more
+        except (OSError, ValueError):
+            pass
+        return 1
     except Exception as e:  # noqa: BLE001 - this is the last resort
         if os.environ.get("FOUNDRY_DEBUG") == "1":
             traceback.print_exc()

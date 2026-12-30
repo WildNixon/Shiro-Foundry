@@ -429,7 +429,7 @@ An entry is open (no plan), planned, left, or closed: fixed, covered or dropped.
 
 **Exit codes.** 0 done; 3 refused (the message says why).
 
-A line of `journal.jsonl` that cannot be read (cut off, not UTF-8, JSON but no object) is left out, and every command names it on stderr. An event with a missing or wrong-typed field is left out too, and `due` counts both.
+A line of `journal.jsonl` that cannot be read (cut off, not UTF-8, JSON but no object) is left out, and every command names it on stderr. `take` names the damaged lines of another crew's file. An event with a missing or wrong-typed field is left out too, and `due` counts both.
 
 **Reads.** The office (badges, the roster), the state's rota for the slot's end, the profile's `crew` and `[crews]`.
 

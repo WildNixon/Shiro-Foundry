@@ -623,7 +623,7 @@ A `flow.py graph` edit with a crew badge is refused: only the manager on the clo
 journal: 1 damaged line(s) of ~/myproject/out/foundry/journal.jsonl left out: line 12: not JSON (cut off or damaged)
 ```
 
-A write was cut short, or the file was changed by hand. The command went on without that line. If the damaged line was an `add` that had been whole before, the entries after it now read one id lower: put the line right before you act on an id.
+A write was cut short, or the file was changed by hand. The command went on without that line. The other entries keep their ids, because each `add` line holds its number (`n`). Lines written before that key existed are numbered by their place: when such an `add` is damaged, the ones after it read one id lower, so put the line right before you act on an id.
 
 ```
 TAMPERED: edit log entry 7 is unreadable, out of order or does not follow the one before (line 7: not JSON (cut off or damaged))

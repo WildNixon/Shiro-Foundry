@@ -521,7 +521,11 @@ def main(argv):
         files = [a.replace("\\", "/") for a in argv[1:]]
         files = [f[2:] if f.startswith("./") else f for f in files]
     elif len(argv) == 1:
-        files = changed_files(argv[0])
+        try:
+            files = changed_files(argv[0])
+        except SystemExit as e:  # it holds the sentence; left alone it would exit 1
+            print(e, file=sys.stderr)
+            return 2
     else:
         print(__doc__)
         return 2
