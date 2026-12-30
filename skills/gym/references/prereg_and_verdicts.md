@@ -135,6 +135,11 @@ of the pre-flip per-cycle noise. When the pre sd is 0, use the metric's quantisa
 **Power.** With CI half-width h at n units, a half-width of b needs about `n * (h / b) ** 2` units. Use it to decide
 whether to pool rounds, and pre-register the pooling before the next round runs.
 
+**On the bar is neither side of it.** 0.8 - 0.7 is not the floating-point 0.1, so a plain `lo > bar` made an exact tie
+PASS or FAIL by rounding. `gym_kit.decide` and `frac_under` use `on_bar`: a CI that ends on the bar is MARGINAL. A lane
+that compares a difference or a mean with a bar itself should use it too. One division of whole counts
+(`100 * right / n >= bar`) needs no such care.
+
 **Pooling across rounds.** Pool only rounds with the same instrument (same bank, world, grader version, length class
 where the metric depends on length). Pool at the unit level, not by averaging round means.
 

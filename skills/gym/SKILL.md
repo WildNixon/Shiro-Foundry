@@ -157,7 +157,7 @@ The method below is the same everywhere; a Foundry project adds who writes what,
 | Word | Meaning |
 |---|---|
 | PASS | the bar is met under the prereg rule at n >= min n, and the controls held |
-| MARGINAL | inside the noise band, or the CI straddles the bar |
+| MARGINAL | inside the noise band, or the CI straddles the bar or ends on it |
 | FAIL | the bar is missed with enough n, and the controls held (so the miss is real) |
 | MEASURING | too few units so far. A short run never gets PASS or FAIL |
 | STARVED | too few units, and the rows show why (paused, contention, the model under test not ready) |

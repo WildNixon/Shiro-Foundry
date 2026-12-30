@@ -15,7 +15,8 @@ Import it (copy the file next to your gym, or put this folder on sys.path) and u
     sign_test         exact two-sided binomial p on (b, c) = exact McNemar on discordant pairs
     power_n           units needed to shrink a CI half-width from h (measured at n units) to b
     median, frac_under  robust summaries for heavy-tailed ratios
-    decide            maps n / CI / bar / void reasons to a verdict word and a reason
+    on_bar            is a value the bar itself, but for rounding (0.8 - 0.7 is not the float 0.1)
+    decide            maps n / CI / bar / void reasons to a verdict word and a reason; on the bar is neither side of it
     write_chart       self-contained HTML line chart (inline SVG, no CDN) with a dashed before-bar, KPI tiles and notes
 """
 from __future__ import annotations
@@ -30,6 +31,7 @@ import sys
 import tempfile
 import time
 from collections import defaultdict
+from fractions import Fraction
 
 WORDS = ("PASS", "MARGINAL", "FAIL", "MEASURING", "STARVED", "VOID", "SATURATED")
 
@@ -202,12 +204,19 @@ def median(values):
     return statistics.median(v) if v else None
 
 
+def on_bar(x, bar):
+    """True when x is the bar but for the rounding of floating point: a gain from 0.7 to 0.8 is 0.10000000000000009 here,
+    and a bar of 0.1 is neither cleared nor missed by it. A real difference of one part in a billion is not hidden."""
+    return math.isclose(x, bar, rel_tol=1e-9, abs_tol=1e-12)
+
+
 def frac_under(values, bar, below=True):
-    """Share of values under (or over, below=False) the bar. Pair with the median for heavy-tailed ratios."""
+    """Share of values under (or over, below=False) the bar; one on the bar is neither. Pair with the median for
+    heavy-tailed ratios."""
     v = [x for x in values if x is not None]
     if not v:
         return None
-    return sum(1 for x in v if (x < bar if below else x > bar)) / len(v)
+    return sum(1 for x in v if not on_bar(x, bar) and (x < bar if below else x > bar)) / len(v)
 
 
 def paired_bootstrap(pairs, B=2000, seed=0, alpha=0.05):
@@ -256,8 +265,10 @@ def sign_test(b, c):
 
 
 def power_n(n, half_width, target_half_width):
-    """Units needed for a CI half-width of target_half_width, given half_width measured at n units (CI ~ 1/sqrt(n))."""
-    return int(math.ceil(n * (float(half_width) / float(target_half_width)) ** 2))
+    """Units needed for a CI half-width of target_half_width, given half_width measured at n units (CI ~ 1/sqrt(n)).
+    Worked out in fractions of the numbers to 12 digits: in floating point 10 units at 0.07 for 0.01 came to 491, not 490."""
+    h, t = (Fraction("%.12g" % float(x)) for x in (half_width, target_half_width))
+    return math.ceil(n * (h / t) ** 2)
 
 
 def decide(n, min_n, lo=None, hi=None, bar=0.0, direction="up", void=None, starved=False, saturated=False,
@@ -266,6 +277,7 @@ def decide(n, min_n, lo=None, hi=None, bar=0.0, direction="up", void=None, starv
 
     lo/hi = the CI on the headline (or on the paired delta); bar = the pre-registered threshold; direction "up" means
     higher is better. void = list of reasons the instrument broke; guards_failed = list of guard bars that failed.
+    A CI that ends on the bar (on_bar) neither clears nor misses it: MARGINAL.
     """
     if void:
         return "VOID", "instrument void: %s (n reported as 0)" % "; ".join(map(str, void))
@@ -278,11 +290,14 @@ def decide(n, min_n, lo=None, hi=None, bar=0.0, direction="up", void=None, starv
     if lo is None or hi is None:
         return "MEASURING", "no CI yet"
     up = direction == "up"
-    if (lo > bar) if up else (hi < bar):
+    touch = [name for name, x in (("low", lo), ("high", hi)) if on_bar(x, bar)]
+    over, under = lo > bar and "low" not in touch, hi < bar and "high" not in touch
+    if over if up else under:
         return "PASS", "CI [%.4g, %.4g] clears the bar %.4g at n=%d" % (lo, hi, bar, n)
-    if (hi < bar) if up else (lo > bar):
+    if under if up else over:
         return "FAIL", "CI [%.4g, %.4g] misses the bar %.4g at n=%d" % (lo, hi, bar, n)
-    return "MARGINAL", "CI [%.4g, %.4g] straddles the bar %.4g at n=%d" % (lo, hi, bar, n)
+    how = "touches" if touch else "straddles"
+    return "MARGINAL", "CI [%.4g, %.4g] %s the bar %.4g at n=%d" % (lo, hi, how, bar, n)
 
 
 # ----------------------------------------------------------------------------------------------- chart
@@ -442,6 +457,8 @@ def _selftest():
        "decide: a failed guard is a FAIL even when the headline clears")
     ok(decide(300, 200, lo=0.1, hi=0.3, bar=0.9, direction="down")[0] == "PASS", "decide: direction=down")
     ok(decide(300, 200, saturated=True)[0] == "SATURATED", "decide: SATURATED")
+    ties = [decide(30, 30, lo=b - a, hi=b - a, bar=0.1, direction=d)[0] for a, b in ((0.6, 0.7), (0.7, 0.8)) for d in ("up", "down")]
+    ok(set(ties) == {"MARGINAL"}, "decide: a CI on the bar is MARGINAL, whichever way 0.7 - 0.6 and 0.8 - 0.7 round")
 
     # series: resume, meta guard, fresh archives instead of deleting, window on ts, key union
     tmpd = tempfile.mkdtemp(prefix="gymkit-")
