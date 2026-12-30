@@ -111,7 +111,7 @@ A node has typed pins: a milestone's `done` links to another's `after`; a decisi
 |---|---|
 | You checked a seeded link against the roadmap | `flow.py graph confirm M1 M2 --why "the store needs the app to start" --by LINE` |
 | A seeded link is wrong, or a gate falls away | `flow.py graph unlink M1 M2 --by LINE` |
-| A decision now gates a milestone | `flow.py graph link D3 M5 --by LINE` (only some requirement ids: `--ids REQ-06`) |
+| A decision of the roadmap's table now gates a milestone | `flow.py graph link D3 M5 --by LINE` (only some requirement ids: `--ids REQ-06`) |
 | The roadmap gained a milestone | `flow.py graph node add M9 --by LINE`, and `board.py milestone sync` so the state lists it too |
 | The last edit was wrong | `flow.py graph undo --by LINE` |
 | `graph verify` says the asset is one edit behind its log (a run was cut short), or TAMPERED and you know why | `flow.py graph repair --by LINE`: the asset is written again from the log |
