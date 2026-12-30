@@ -98,6 +98,9 @@ def main():
         for more in (["--help", "graph", "seed"], ["--root=.", "graph", "show", "--help"]):
             args, rc, out, err = run(["flow.py", *more])
             check(f"flow.py {' '.join(more)}", rc == 0 and out.strip() and "no graph asset" not in out and not err, (rc, out, err))
+        for t in ("flow.py", "plan_flow.py"):
+            args, rc, out, err = run([t, "selftest", "--help"])
+            check(f"{t} selftest --help does not say it reads temp folders only: it reads the project", "on temp folders" not in out, out)
         check("asking changed no file", after == before, sorted(set(after) ^ set(before)))
         args, rc, out, err = run(["rq.py", "status"])
         check("rq.py still refuses a command where no resource is named", rc == 2 and "names no shared resource" in out + err, (rc, out, err))
@@ -106,6 +109,11 @@ def main():
         for t in TOOLS:
             rcs = [run([t.name, w])[1] for w in ("--version", "--help")]
             check(f"{t.name} answers --version and --help with a profile that cannot be read", rcs == [0, 0], rcs)
+        for args in (["office.py", "roster", "--help"], ["board.py", "decide", "list", "--help"], ["rq.py", "run", "-h"],
+                     ["journal.py", "selftest", "--help"]):
+            check(f"so does {' '.join(args)}", run(args)[1] == 0, run(args))
+        args = ["rq.py", "run", "--id", "EMP-01", "--job", "x", "python", "x.py", "--help"]
+        check("but not a command that runs another program's --help", run(args)[1] == 2 and "cannot be read" in run(args)[3], run(args))
         check("and a command is still stopped by it", run(["rq.py", "status"])[1] == 2)
     print(f"version_help_test: {OK} ok, {len(FAILS)} failed")
     return 1 if FAILS else 0

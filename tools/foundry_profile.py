@@ -603,7 +603,7 @@ def load(start=None, strict=True):
     _env_overrides(data)
     p = Profile(data, root, main, file)
     p.problems = problems
-    if problems and strict and sys.argv[1:] not in (["--version"], ["--help"], ["-h"]):  # these run nothing
+    if problems and strict and not _only_asks(sys.argv[1:]):
         for line in problems:
             print(f"foundry: the profile cannot be read: {line}", file=sys.stderr)
         print("foundry: fix the file (`foundry_profile.py where` checks it); nothing was done", file=sys.stderr)
@@ -612,6 +612,13 @@ def load(start=None, strict=True):
 
 
 # ---------------------------------------------------------------- the version, --help, and what install.py wrote
+
+def _only_asks(args):
+    """Is this command line `--version`, or at most a command and its second word with --help after it? These run
+    nothing. A longer one may hold another program's --help (`rq.py run ... python x.py --help`) and is not taken."""
+    return args == ["--version"] or (0 < len(args) <= 3 and args[-1] in ("-h", "--help")
+                                     and not any(a.startswith("-") for a in args[:-1]))
+
 
 def handle_version(tool, args, doc=None):
     """The words every tool answers before anything else, so that asking never runs a command. True when `args` (the
@@ -623,11 +630,11 @@ def handle_version(tool, args, doc=None):
         return True
     own = args[:args.index("--")] if "--" in args else args
     if "-h" in own or "--help" in own:
-        if own[0] == "selftest":
-            print(f"usage: {tool} selftest\n\nthe tool's own checks, on temp folders")
-            return True
         if doc:
             print(doc)
+            return True
+        if own[0] == "selftest":
+            print(f"usage: {tool} selftest\n\nthe tool's own checks, on temp folders")
             return True
     if doc and own[:1] == ["help"]:
         print(doc)
@@ -666,8 +673,9 @@ def installed_path(project, key):
         return None
     path = base.joinpath(*parts)
     try:
+        key.encode("utf-8")  # half a surrogate pair is legal in JSON and in no file name
         return path if path.parent.resolve().is_relative_to(base.resolve()) else None
-    except (OSError, RuntimeError):  # a link that goes in a circle
+    except (OSError, RuntimeError, ValueError):  # a link that goes in a circle; a name no file can have
         return None
 
 
@@ -676,12 +684,14 @@ def read_manifest(project):
     path = Path(project) / MANIFEST
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
+        json.dumps(doc, ensure_ascii=False).encode("utf-8")  # half a surrogate pair could not be written back
     except FileNotFoundError:
         return None, ""
     except (OSError, ValueError, RecursionError) as e:
         return None, f"{MANIFEST} cannot be read ({type(e).__name__})"
     files = doc.get("files") if isinstance(doc, dict) else None
     if not isinstance(files, dict) or not isinstance(doc.get("version"), str) or not isinstance(doc.get("kept", []), list) \
+            or not isinstance(doc.get("failed", []), list) \
             or not all(isinstance(e, dict) and isinstance(e.get("sha256"), str) and isinstance(e.get("from"), str)
                        for e in files.values()):
         return None, f"{MANIFEST} does not have the shape install.py writes"

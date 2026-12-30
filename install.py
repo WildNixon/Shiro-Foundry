@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Install Shiro Foundry into a project, upgrade it, compare it, or take it out again.
 
-    python install.py --project DIR [--skills project|user|none] [--tools-dir scripts/foundry] [--hooks]
-                      [--force] [--dry-run]
+    python install.py --project DIR [--skills project|user|none] [--tools-dir scripts/foundry]
+                      [--hooks|--no-hooks] [--force] [--dry-run]
     python install.py --check --project DIR      what an install would change; writes nothing (same as --dry-run).
                                                  Exit 1 when it would change or leave anything different, or when the
                                                  project holds a file this version no longer ships
@@ -81,13 +81,18 @@ def tools_folder(project, text):
     """--tools-dir as a path relative to the project, links followed. Refused when it leaves the project."""
     try:
         full = (project / text).resolve()
-    except (OSError, RuntimeError) as e:
-        raise Refused(f"--tools-dir {text} cannot be followed ({e})") from None
+    except (OSError, RuntimeError, ValueError) as e:
+        raise Refused(f"--tools-dir {text!r} cannot be followed ({e})") from None
     if not full.is_relative_to(project):
         raise Refused(f"--tools-dir {text} leads outside the project ({full})")
     if full.is_relative_to(HERE):
         raise Refused(f"--tools-dir {text} is inside the Shiro Foundry repository itself")
-    return full.relative_to(project).as_posix()
+    rel = full.relative_to(project).as_posix()
+    # a ~ the shell left as it is would name the user's own folder in the manifest; a backslash is a name on Linux
+    if rel.startswith("~") or fp.installed_path(project, f"{rel}/x".removeprefix("./")) is None:
+        raise Refused(f"--tools-dir {text!r} has a ~, a colon, a backslash or a character that is not text in its name; "
+                      f"{fp.MANIFEST} could not name the files in it")
+    return rel
 
 
 def unsafe(base, dst):
@@ -136,14 +141,20 @@ def save_old(dst):
 
 
 def write_manifest(project, doc):
+    """False when it could not be written; the reason is printed."""
     path = project / fp.MANIFEST
     text = json.dumps(doc, indent=1, ensure_ascii=False) + "\n"
     try:
         if path.read_text(encoding="utf-8") == text:
-            return
+            return True
     except (OSError, ValueError):
         pass
-    fp.atomic_write(path, text)
+    try:
+        fp.atomic_write(path, text)
+    except OSError as e:
+        print(f"{'FAILED':<14}{path}: {e}\nwhat was done above is not written down; run this again once the file can be written")
+        return False
+    return True
 
 
 def install(args, project, man, trouble):
@@ -151,7 +162,7 @@ def install(args, project, man, trouble):
     files = old.get("files", {})
     skills = args.skills or (old.get("skills") if old.get("skills") in ("project", "user", "none") else "project")
     typed = args.tools_dir or (old.get("tools_dir") if isinstance(old.get("tools_dir"), str) else "") or "scripts/foundry"
-    hooks = args.hooks or old.get("hooks") is True
+    hooks = old.get("hooks") is True if args.hooks is None else args.hooks
     tools_rel = tools_folder(project, typed)
     steps = plan(project, skills, tools_rel, hooks)
     bad = [f"{dst} {why}" for _, _, dst, _, base in steps if (why := unsafe(base, dst))]
@@ -168,17 +179,19 @@ def install(args, project, man, trouble):
     elif any(dst.exists() for _, _, dst, _, _ in steps):
         print(f"no {fp.MANIFEST} here, and some of the files are: an install from before 0.4.0, or files of another "
               "origin. One that differs is kept until --force")
-    now, kept_names, failed = {}, [], 0
+    now, kept_names, failed, old_tools = {}, [], [], []
     new = same = kept = replaced = 0
     for src, name, dst, key, _ in steps:
         have, want = fp.file_digest(dst), fp.file_digest(src)
         entry = {k: v for k, v in files[key].items() if k != "left"} if key in files else None
         ours = entry is not None and have == entry["sha256"]  # as it was installed: nobody's work is in it
         note = ""
-        if dst.exists() and have == want:
+        if dst.exists() and have is not None and have == want:
             same += 1
         elif dst.exists() and not ours and not args.force:
             kept += 1
+            if name.startswith("tools/"):
+                old_tools.append(dst.name)
             print(f"{'kept':<14}{dst} (it differs; --force replaces it and keeps a .bak)")
             if entry is not None:
                 now[key] = entry
@@ -193,7 +206,7 @@ def install(args, project, man, trouble):
                         save_old(dst)
                     put(src, dst)
             except OSError as e:
-                failed += 1
+                failed.append(key)
                 print(f"{'FAILED':<14}{dst}: {e}")
                 if entry is not None:
                     now[key] = entry
@@ -222,10 +235,17 @@ def install(args, project, man, trouble):
             print(f"{'not shipped':<14}{path} (this version no longer has it; it is left for you to remove)")
 
     print(f"\n{'dry run: ' if args.dry else ''}{new} new, {replaced} replaced, {same} already current, {kept} kept as they were"
-          + (f", {gone} no longer shipped" if gone else "") + (f", {failed} FAILED" if failed else ""))
+          + (f", {gone} no longer shipped" if gone else "") + (f", {len(failed)} FAILED" if failed else ""))
+    if old_tools and (new or replaced or (man and man["version"] != fp.VERSION)):  # the tools import each other
+        print(f"warning: {', '.join(old_tools)} {'would stay' if args.dry else 'stayed'} as found beside tools of version "
+              f"{fp.VERSION}: they may not run together. Bring your change into the new file, or use --force (it keeps a .bak)")
     if not args.dry:
-        write_manifest(project, {"version": fp.VERSION, "tools_dir": tools_rel, "skills": skills, "hooks": hooks,
-                                 "files": dict(sorted(now.items())), "kept": sorted(kept_names)})
+        doc = {"version": fp.VERSION, "tools_dir": tools_rel, "skills": skills, "hooks": hooks,
+               "files": dict(sorted(now.items())), "kept": sorted(kept_names)}
+        if failed:
+            doc["failed"] = sorted(failed)  # still the old file, or none: doctor must not call this install whole
+        if not write_manifest(project, doc):
+            return 1
     if tools_rel != "scripts/foundry":
         print(f'Set `tools = "{tools_rel}"` under [paths] in {project / ".foundry" / "foundry.toml"}: briefs print that path.')
     if hooks and not args.dry:
@@ -280,8 +300,9 @@ def uninstall(args, project, man, trouble):
         raise Refused(f"{project / fp.MANIFEST} {why}")
     record = [p.resolve() for p in project_record(project)]
     settings = ""
-    for name in ("settings.json", "settings.local.json"):
-        f = project / ".claude" / name
+    for folder, name in ((project / ".claude", "settings.json"), (project / ".claude", "settings.local.json"),
+                         (fp.user_skills().parent, "settings.json")):  # the last is the user's own, for every project
+        f = folder / name
         settings += f.read_text(encoding="utf-8", errors="replace") if f.is_file() else ""
     hooks_on = any(e["from"].startswith("hooks/") and Path(e["from"]).name in settings for e in man["files"].values())
     left, removed, shared, failed = {}, 0, 0, 0
@@ -292,6 +313,7 @@ def uninstall(args, project, man, trouble):
             shared += 1
             continue
         if path is None:
+            left[key] = entry
             print(f"{'left':<14}{key} (the manifest names a place outside the project)")
             continue
         if not os.path.lexists(path):
@@ -319,9 +341,13 @@ def uninstall(args, project, man, trouble):
               "(--uninstall --skills user removes them)")
     if not args.dry:
         if left:
-            write_manifest(project, {**man, "files": left})
+            failed += not write_manifest(project, {**man, "files": left})
         else:
             (project / fp.MANIFEST).unlink(missing_ok=True)
+            try:
+                (project / fp.MANIFEST).parent.rmdir()  # refuses a folder that holds anything: the profile, the rules
+            except OSError:
+                pass
     print(f"\n{'dry run: ' if args.dry else ''}{removed} removed, {len(left)} left")
     print("The project's own record is as it was: the profile and the rules (.foundry/), the office, the state, the roadmap, "
           "the gym.")
@@ -339,7 +365,8 @@ def main(argv):
     ap.add_argument("--skills", choices=("project", "user", "none"),
                     help="where the skills go (default: as installed before, else project)")
     ap.add_argument("--tools-dir", help="where the tools go inside the project (default: as installed before, else scripts/foundry)")
-    ap.add_argument("--hooks", action="store_true", help="also copy the hooks into .claude/hooks (settings.json is yours to edit)")
+    ap.add_argument("--hooks", action=argparse.BooleanOptionalAction, default=None,
+                    help="also copy the hooks into .claude/hooks; settings.json is yours to edit (default: as installed before, else no)")
     ap.add_argument("--force", action="store_true", help="replace files that differ (the old one is kept as .bak-<date>)")
     ap.add_argument("--uninstall", action="store_true", help="remove the installed files that nobody changed")
     ap.add_argument("--dry-run", "--check", dest="dry", action="store_true",
@@ -357,7 +384,7 @@ def main(argv):
         return 0
     if not args.project:
         ap.error("the following arguments are required: --project")
-    if args.uninstall and (args.force or args.hooks or args.tools_dir or args.skills in ("project", "none")):
+    if args.uninstall and (args.force or args.hooks is not None or args.tools_dir or args.skills in ("project", "none")):
         ap.error("--uninstall goes by the manifest: only --skills user and --dry-run go with it")
     project = Path(args.project).resolve()
     try:

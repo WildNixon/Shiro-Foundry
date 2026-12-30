@@ -28,8 +28,8 @@ python shiro-foundry/install.py --project ~/myproject
 |---|---|
 | `--project DIR` | Required. The project's main checkout. |
 | `--skills project\|user\|none` | Where the skills go. Default: as installed before, else `project`. `project` is `DIR/.claude/skills/`. `user` is `~/.claude/skills/`, one copy for every project. `none` copies no skill. |
-| `--tools-dir PATH` | Where the tools go inside the project. Default: as installed before, else `scripts/foundry`. A path that leads outside the project is refused. If you change it, set `tools = "<path>"` under `[paths]` in the profile; the installer reminds you. |
-| `--hooks` | Also copy the two hooks to `DIR/.claude/hooks/`. It never edits `settings.json`: see [hooks.md](hooks.md). |
+| `--tools-dir PATH` | Where the tools go inside the project. Default: as installed before, else `scripts/foundry`. A path that leads outside the project is refused, and so is one with a `~`, a colon or a backslash left in its name. If you change it, set `tools = "<path>"` under `[paths]` in the profile; the installer reminds you. |
+| `--hooks`, `--no-hooks` | Also copy the two hooks to `DIR/.claude/hooks/`, or do not. Default: as installed before, else no. It never edits `settings.json`: see [hooks.md](hooks.md). |
 | `--force` | Replace a file that exists and differs. The old one is kept beside it as `<name>.bak-<date>`. |
 | `--dry-run`, `--check` | Print the plan, write nothing. Exit 1 when something differs or a file is no longer shipped. |
 | `--uninstall` | Remove the installed files nobody changed. See [troubleshooting.md](troubleshooting.md#faq). |

@@ -143,6 +143,7 @@ def main():
         check("an upgrade replaces a file nobody changed, without --force and without a .bak, and keeps the other",
               rc == 0 and b"# upstream" in (T / "sweep.py").read_bytes() and (T / "rq.py").read_bytes() == mine
               and not list(a.rglob("*.bak-*")), (rc, out))
+        check("and warns that a kept tool now stands beside newer ones", "warning: rq.py stayed as found" in out, out)
         check("an upgrade brings a new tool and a new reference", (T / "brand_new.py").is_file()
               and (a / ".claude/skills/gym/references/brand_new.md").is_file())
         rc, out = inst(a, "--force", "--check")
@@ -253,6 +254,46 @@ def main():
         check("a later install keeps to the same folder and choice of skills",
               rc == 0 and not (f / "scripts").exists() and not (f / ".claude").exists(), (rc, out))
 
+        rc, out = inst(f, "--hooks", "--skills", "none")
+        (f / ".claude" / "hooks" / "graph_readonly.py").unlink(missing_ok=True)
+        rc, out = inst(f, "--no-hooks")
+        check("--no-hooks takes back an earlier --hooks", rc == 0 and not (f / ".claude/hooks/graph_readonly.py").exists()
+              and manifest(f).get("hooks") is False and inst(f, "--check")[0] == 0, (rc, out))
+
+        # --- a tools folder the manifest could not name: ~ would mean the user's own folder
+        t = project("t")
+        for bad in ("~/.claude/skills", "~/crew", *(["dev\\crew"] if os.name != "nt" else [])):
+            rc, out = inst(t, "--tools-dir", bad)
+            check(f"--tools-dir {bad} left as it is by the shell is refused, nothing is written",
+                  rc == 2 and "refused" in out and not list(t.iterdir()) and not list(home.iterdir()), (rc, out))
+
+        # --- a file that cannot be written, as one in use on Windows
+        k = project("k")
+        inst(k)
+        for n in ("rq.py", "gm.py"):
+            edit(src / "tools" / n, "\n# later\n")
+        broken = base / "broken.py"
+        broken.write_text(f"import sys\nsys.path.insert(0, {str(src)!r})\nsys.dont_write_bytecode = True\nimport install\n"
+                          "put = install.put\n\n\ndef refuse(src, dst):\n    if dst.name == 'rq.py':\n"
+                          "        raise PermissionError(13, 'in use')\n    put(src, dst)\n\n\ninstall.put = refuse\n"
+                          "sys.exit(install.main(sys.argv))\n", encoding="utf-8")
+        rc, out = run(broken, "--project", k)
+        check("a file that cannot be written: exit 1, and the others are upgraded", rc == 1 and "1 FAILED" in out
+              and b"# later" in (k / "scripts/foundry/gm.py").read_bytes(), (rc, out))
+        rc, out = run(k / "scripts/foundry/founder.py", "doctor", cwd=k)
+        check("doctor: that install is not whole", re.search(r"^PROBLEM +the last install could not write 1 .*rq\.py", out, re.M)
+              and "as install.py wrote them" not in out, out)
+        rc, out = inst(k)
+        check("the next install mends it", rc == 0 and "failed" not in manifest(k) and inst(k, "--check")[0] == 0, (rc, out))
+
+        # --- names in the manifest that no file can have
+        good = manifest(k)
+        for what, doc in (("half a surrogate pair", {**good, "files": {**good["files"], "a\ud800/x": {"sha256": "0", "from": "tools/x"}}}),
+                          ("a NUL in tools_dir", {**good, "tools_dir": "a\0b"})):
+            (k / ".foundry" / "installed.json").write_text(json.dumps(doc), encoding="utf-8")
+            outs = [inst(k, "--check"), inst(k, "--uninstall", "--check"), run(k / "scripts/foundry/founder.py", "doctor", cwd=k)]
+            check(f"a manifest with {what} is no traceback", not any("Traceback" in o for _, o in outs), outs)
+
         # --- uninstall
         g = project("g")
         inst(g, "--hooks")
@@ -299,9 +340,15 @@ def main():
               and "scripts/foundry/office.py" not in man["files"], list(man["files"]))
         h = project("h")
         inst(h, "--hooks")
+        mine = home / ".claude" / "settings.json"
+        mine.parent.mkdir(exist_ok=True)
+        mine.write_text('{"hooks": "graph_readonly.py"}\n', encoding="utf-8")
+        rc, out = inst(h, "--uninstall", "--check")
+        check("hooks that the user's own settings run are left too", "settings file still runs" in out, out)
+        mine.unlink()
+        mine.parent.rmdir()
         rc, out = inst(h, "--uninstall")
-        check("a whole uninstall leaves no file behind", rc == 0 and snapshot(h) == {} and not (h / "scripts").exists()
-              and not (h / ".claude").exists(), (rc, out, list(snapshot(h))))
+        check("a whole uninstall leaves no file and no folder behind", rc == 0 and not list(h.iterdir()), (rc, out, list(snapshot(h))))
         rc, out = inst(h, "--uninstall", "--force")
         check("--uninstall takes no --force", rc == 2, (rc, out))
 

@@ -230,6 +230,10 @@ def installed_lines(P, here_is_tools):
                     + (" (run install.py for this project)" if tool else "")))
     if changed:
         out.append(("note", f"{len(changed)} file(s) differ from what was installed: {', '.join(changed)}"))
+    failed = [str(k) for k in man.get("failed", [])]
+    if failed:
+        out.append(("PROBLEM", f"the last install could not write {len(failed)} file(s): {', '.join(failed)} "
+                               "(run install.py for this project again)"))
     kept = [str(k) for k in man.get("kept", [])]
     if kept:
         out.append(("note", f"{len(kept)} file(s) were there before the install and were kept as they were: {', '.join(kept)}"))
