@@ -37,7 +37,7 @@
   "contract": {
     "path": "",
     "sha256": "",
-    "comment": "Once the builder's contract exists, the grader reads it and pins it here: path = \"gym/contracts/G1-artifacts.md\" (from the checkout's top), sha256 = the sha256 of that file as read. A later change to the contract is pinned by a dated amendment, never by editing this block."
+    "comment": "Once the builder's contract exists, the grader reads it and pins it here: path = \"gym/contracts/G1-artifacts.md\" (from the checkout's top), sha256 = the sha256 of that file as read. When the contract changes later, the grader reads the change and, with the manager's agreement, puts the new sha256 in contract.sha256 in place (the one pin the runner reads) and keeps the old value in a dated amendment (contract_sha256_before)."
   },
   "constants_pinned_in_code": ["MIN_VALUES = 3", "CONTROL_MAX = 20.0", "TOLERANCE = 1e-9"],
   "amendments": []

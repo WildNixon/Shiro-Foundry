@@ -570,6 +570,22 @@ refused: graph confirm would change tracked files in the main checkout during a 
 
 Exit 3. `flow.py graph seed`, `link`, `unlink`, `confirm`, `node`, `undo` and `repair`, `gym_init.py init` and `lane add`, and `founder.py push new`, write tracked files. In the main checkout they are refused while the manager's freeze is on or a counted run or sweep holds or waits for the shared resource. Unlike a `board.py` edit, the command is not held: run it again after the freeze. `flow.py graph show`, `trace` and `verify`, and `gym_init.py check`, only read and always run. In a worktree nothing is frozen.
 
+### `gym_init.py` or `lanes_for.py` refused from another worktree
+
+```
+refused: gym_init lane add: you stand in ~/myproject/.claude/worktrees/g2, and this script works on ~/myproject, another checkout of the same repository; nothing was written. For the one you stand in, run its own copy: python "~/myproject/.claude/worktrees/g2/scripts/foundry/gym_init.py". For the other, run it from there.
+```
+
+Exit 3. Both tools work on the checkout their own file lies in, so the main checkout's path, typed in a worktree, would write the lane into the main checkout, or check the main checkout's gym. Run the worktree's copy, by the relative path. `lanes_for.py` with a range or `--files` answers all the same, after a `note:` with the same words.
+
+### The series is of another prereg or grader version
+
+```
+refused: gym/series/G1.json holds 2 point(s) of another instrument (grader 'g1-v1', now 'g1-v2'), and a series never mixes two. The manager moves it aside, outside a freeze, and commits, then runs again: git mv gym/series/G1.json gym/series/G1.json.archived-20261127
+```
+
+Exit 2, before anything is collected. The lane's `prereg_id` or `GRADER_VERSION` changed since its last counted run ([gym.md](gym.md#counted-runs)). Run the `git mv` it prints, commit, and queue the run again. The chart pages still read the old file.
+
 ### The prereg is still a template
 
 ```

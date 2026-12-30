@@ -64,6 +64,11 @@ What is not verified, not enforced or still missing at 0.4.0, most important fir
 46. **A mistyped title in `[effort]` or `[models]`** is not reported; its value is never used.
 47. **With nobody at the general manager's desk**, `decide ask` takes any `--by`, and nobody can close a duplicate inbox question until one is appointed.
 48. **The hooks do not see every writer**: a write to a graph file inside `$(...)`, behind an unknown wrapper program or in text given to `su -c` gets through. [hooks.md](hooks.md) has the list.
+49. **An identity set in the repository's git config during a job** is a PROBLEM for every badge on the clock, also when the user meant it. Badges hired before 0.4.0 have no record of the config at their hire.
+50. **`git cherry` ignores whitespace**, so a commit that differs from the main branch only there counts as a copy. No tool removes a branch on that ground.
+51. **`amend --other-model` rests on the manager's reason.** Nothing proves which model built a commit.
+52. **`<main>/gym/run.py` started from another worktree** works on the main checkout's gym without saying so. `gym_init.py` and `lanes_for.py` do say so.
+53. **The audit reads only the ends of a range** in a decision's Needed before: `M1-M3` with only M2 planned is not counted as gating.
 
 ## The source projects
 

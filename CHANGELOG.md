@@ -206,6 +206,38 @@ The skills' text, reviewed for the first time ([the trial of plan 13](docs/WORKF
 
 - 62 places where a session that followed the text did the wrong thing or was stuck. The text is fixed in every skill.
 
+Tool faults that the same trial found.
+
+- `founder.py audit` counts an open decision as gating the queue when its Needed before names a planned milestone among other text (`M2 (DATA-01)`, `R1 (M2)`), or a stage the planned shifts reach.
+- `board.py check` and `founder.py doctor` name a usage stop or slot hours that differ between the profile and the state, with the command that settles it, and a slot start in the profile that is not written HH:MM. New: `board.py rota slots --from-profile`.
+- `founder.py init` git-ignores `__pycache__/`, `doctor` reports it when it is not ignored, and the check's tree line and the brief count untracked files.
+- `founder.py push new` writes in the checkout it is run from, and is refused (exit 3) in the main checkout during a freeze or a counted run.
+- `board.py decide ask` prints what the new question still needs, `board.py check` names an open register decision with no row in the roadmap, and `flow.py graph` refuses a node or link for one, saying the founder adds the row first.
+- `board.py decide withdraw D7 --words "..."` marks an answer the user takes back. The old answer is kept, with the user's words beside it.
+- The refusal of a link to a queued shift's push block names `graph node add <id> --type block`.
+- `plan_flow.py show` and `trace --up` of a step include its stage, the earlier stages and the decisions that gate them.
+- `office.py rotate`, `retire` and `worktrees` count a cherry-picked or rebased branch as merged when `git cherry` finds every commit of it in the main branch.
+- `office.py rotate` and `retire` hold a session while a temp or a workflow hired into it has not clocked out, also before it clocks in.
+- `office.py handin`: an identity the repository's git config already held at the hire is a warning; one that came or changed during the job stays a PROBLEM.
+- `office.py amend --other-model SHA --why TEXT`: the manager lets one commit of a flagged title pass when its trailer truthfully names another model. The reason is kept on the roster and in the hand-in.
+- A temp's brief has only orders a temp can follow: foreground commands, no messages, a partial hand-back with its question.
+- A READY hand-in tells a builder to clock out, and `hire` says when a session is assigned.
+- A grader's badge owns the lane's series file as `lane add` writes it, empty. Points written, changed or removed in the grader's branch are a PROBLEM unless the manager names the file on the badge.
+- `sweep.py run` does not start while `sweep-STOP` is in the office (exit 3); it used to run nothing and exit 0.
+- A line of the G.M.'s inbox that is not UTF-8 is lost alone, and `gm.py inbox`, `gm.py pulse` and `office.py round` say so.
+- `gym_init.py`, and `lanes_for.py check`, started in one worktree with the script of another checkout of the same repository, are refused (exit 3) and name the copy to run. Before, they wrote the lane into the other checkout, or called its gym sound. `lanes_for.py` with a range or `--files` still answers, after a note that names the checkout it read.
+- A counted run under a new `prereg_id` or `GRADER_VERSION`, while the lane's series still holds points of the old one, is refused before the collect (exit 2) with the `git mv` to run. Before, it collected and graded, then failed at the publish and the result was lost. `gym_init.py check` lists the same problem for a gym whose runner keeps the starter's rule.
+- `gym_kit.Series(fresh=True)` never writes over an archive: a second fresh start in the same second gets a name of its own, and an interrupt after the move does not remove it.
+- The refusals and the prereg templates tell the grader what the runner accepts for a changed contract: the new sha256 in `contract.sha256` in place, the old value in a dated amendment.
+
+Upgrading from 0.3.0.
+
+- Run `install.py` once with `--force`: with no list of what an older version installed, it cannot tell your changes from old files. Each file that differs is kept beside the new one as `.bak`. Give the same `--hooks`, `--skills` and `--tools-dir` as before.
+- With hooks: put the new block of `docs/hooks.md` in the settings. The two old scripts still work, at their old speed.
+- `founder.py doctor` calls a project that does not git-ignore `__pycache__/` a PROBLEM; `founder.py init` adds the line.
+- `board.py check` now exits 1 for wrong types in a state edited by hand, for an open decision of the register with no row in the roadmap, and for a usage stop or slot hours that differ between the profile and the state. Each line names the command that settles it.
+- A gym made before keeps its own `run.py` and `gym_kit.py`. A grader takes over what it wants from `profile/gym/`.
+
 ## 0.3.0 (2026-12-23)
 
 What one crew learned in seventeen days on 0.2.1. Everything here came out of its journal, with that project's own facts taken out or turned into profile keys.

@@ -113,7 +113,7 @@ The founder writes the first version with the user. After that a line is added t
 
 ## Reporting
 
-- (Run results go to `gym/contracts/<lane>-outcome-notes.md`, which no prereg pins, not to shared notes a grader reads before pinning.)
+- (Run results go to `gym/contracts/<lane>-outcome-notes.md`, written by the contract's owner and never pinned, not to the contract or to shared notes a grader reads before pinning.)
 
 ## Closing a push
 

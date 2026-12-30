@@ -33,7 +33,8 @@ the collect (the collect committed, reset or checked out). It asks git without `
 `GIT_INDEX_FILE`, so a collect that sets one does not turn these checks to another repository.
 
 A counted run is refused when the prereg's `contract.path` does not resolve to a file inside the checkout (an
-absolute path elsewhere, or one whose `..` leaves it).
+absolute path elsewhere, or one whose `..` leaves it), and when the lane's series holds points of another
+prereg id or grader version ("The series file", below).
 
 ## Who writes which file
 
@@ -59,7 +60,8 @@ builder's code: a lane reads the run folder, and what the contract says is in it
 3. The grader writes the lane: pure code that reads the run folder, with a veto for the cheapest worthless
    winner, a control that must fail, a self-check on every run, and a selftest that reaches every verdict word.
 4. Both are committed before the first counted run. The bar never moves after that. A change is a dated
-   amendment that says whether counted data existed.
+   amendment that says whether counted data existed. When the contract changes, the grader puts its new sha256
+   in `contract.sha256` in place, with the manager's agreement, and keeps the old one in that amendment.
 5. The builder builds, and checks with `dev` runs. A dev run decides nothing.
 6. A counted run: a clean tree, `python gym/run.py counted <lane>`, then commit the records it wrote.
 7. A run that did not pass is filed as a numbered failure with a plan. It is never re-run until it passes without
@@ -104,7 +106,7 @@ A lane file ends with an `if __name__ == "__main__":` block that runs its selfte
 
 One point per counted run, oldest first. A file with no point is a lane that has not run counted yet. A series
 never changes grader version or prereg in place: a new instrument starts a new file, and the old one is moved
-aside, not deleted.
+aside, not deleted. Until it is, a counted run is refused before it collects, with the `git mv` to run.
 
 ## The example lane
 

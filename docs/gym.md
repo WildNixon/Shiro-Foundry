@@ -57,7 +57,7 @@ gym_init check: 2 lane(s) (G1, G2), 0 problem(s), 4 note(s)
 
 `init` and `lane add` write tracked files. In the main checkout they are refused (exit 3) while the manager's freeze is on or a counted run or sweep is in the queue: a counted run checks that the tree is clean, and a new file would stop it. In a worktree nothing is frozen. `lane add` exits 1 and leaves `run.py` alone if the file would not compile with the lane's line added. `check` only reads and always runs.
 
-`check` exits 1 on any problem. It looks at: the lane names in `run.py` against `measure.lane_pattern`; each lane's file (with a selftest block), prereg and contract; a prereg that pins a contract, against the sha256 of that file in this checkout; `lane-inputs.toml` against `run.py`, both ways; what `run.py list` prints; and each series file's shape. A prereg that is still a template is a note, not a problem.
+`check` exits 1 on any problem. It looks at: the lane names in `run.py` against `measure.lane_pattern`; each lane's file (with a selftest block), prereg and contract; a prereg that pins a contract, against the sha256 of that file in this checkout; `lane-inputs.toml` against `run.py`, both ways; what `run.py list` prints; each series file's shape, and that its points were measured under the lane's `prereg_id` and `GRADER_VERSION` of now. A prereg that is still a template is a note, not a problem.
 
 ## The files
 
@@ -181,7 +181,7 @@ What the board takes from it: the last point's `verdict`, `n`, `run_id` and `ts`
 
 `independence` in a point says what the two badge lines showed ([below](#who-graded-and-who-built)). A point written before the runner knew them has none.
 
-A series never changes grader version or prereg in place: a new instrument starts a new file, and the old one is moved aside, not deleted. The manager moves it and commits, before the lane's next counted run: `git mv gym/series/G1.json gym/series/G1.json.archived-<date>`. Without the move that run collects and grades, then stops at the publish with exit 3 and no point.
+A series never changes grader version or prereg in place: a new instrument starts a new file, and the old one is moved aside, not deleted. The manager moves it and commits, before the lane's next counted run: `git mv gym/series/G1.json gym/series/G1.json.archived-<date>`. Without the move that run is refused (exit 2) before it collects anything, and `gym_init.py check` lists the same problem. Both print the `git mv` with a free name for the old file.
 
 ## The order of work between builder and grader
 
@@ -237,7 +237,8 @@ A counted run adds one point to the lane's series, a grade file and a chart. `ru
 - the lane has no prereg, or the prereg is still a template;
 - the prereg pins no contract;
 - the prereg's `contract.path` does not resolve to a file inside the checkout (an absolute path elsewhere, or one whose `..` leaves it);
-- the contract's file does not have the pinned sha256.
+- the contract's file does not have the pinned sha256;
+- the lane's series holds points of another `prereg_id` or `GRADER_VERSION` than the lane has now, or cannot be read.
 
 ```
 refused: the tree is not clean (M docs/progress-map.html; M docs/progress/state.json; ...): commit or remove every change, tracked or not, then run again

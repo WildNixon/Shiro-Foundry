@@ -51,7 +51,7 @@ It refuses (exit 2, nothing written) on a Python older than 3.11, when `--projec
 Its last lines:
 
 ```
-59 new, 0 replaced, 0 already current, 0 kept as they were
+77 new, 0 replaced, 0 already current, 0 kept as they were
 Hooks copied. To switch them on, add the block from .../hooks/settings.example.json to ~/myproject/.claude/settings.json yourself.
 
 Next:
@@ -100,9 +100,9 @@ python scripts/foundry/founder.py doctor
 ```
 ok      python 3.14.3 (...)
 ok      profile ~/myproject/.foundry/foundry.toml
-ok      tools: all 14 present in scripts/foundry
+ok      tools: all 24 present in scripts/foundry
 ok      tool gm.py present (optional)
-ok      installed: version 0.4.0, all 59 files as install.py wrote them
+ok      installed: version 0.4.0, all 77 files as install.py wrote them
 ok      skill foundry-founder (project)
 ok      skill foundry-manager (project)
 ok      skill foundry-employee (project)

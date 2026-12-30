@@ -15,7 +15,7 @@
 
 A range is anything `git diff --name-only` takes (`a..b`, `a...b`), or one commit, which means its diff against its
 first parent (so a merge shows what it brought in). Exit 0 with no output when no lane is touched; 2 on a usage or git
-error. A project with no gym folder or no table yet selects no lane (one line on stderr, exit 0).
+error; 3 `check` refused (below). A project with no gym folder or no table yet selects no lane (one line on stderr, exit 0).
 
 The table is lane-inputs.toml in the gym folder (paths.gym in the profile):
 
@@ -41,6 +41,10 @@ needs only: lanes list its files one by one. measure.unit_manifests in the profi
 manifests to read units from as well: the folder of each is a unit named by its [package] name, needing the units
 its [dependencies] and [build-dependencies] name (an optional one is followed unless the edge into the unit sets
 default-features = false).
+
+It reads the checkout this script lies in (FOUNDRY_ROOT names another). Started from inside another worktree of the
+same repository, `check` is refused (exit 3) with that worktree's own copy named, and a range or --files is answered
+after a line on stderr that names the checkout it read.
 
 It is the manager's tool for the merge gate and a short sweep, not a grader's: this script reads the gym's run.py
 for the lane names (parsed, never run) and never imports anything under the gym folder. Standard library only.
@@ -326,6 +330,10 @@ def main(argv):
     if argv[:1] == ["selftest"]:
         return fp.run_selftest("lanes_for.py")
     if argv[:1] == ["check"]:
+        away = fp.wrong_checkout(P, __file__, "lanes_for check", "nothing was checked")
+        if away:
+            print("refused: " + away, file=sys.stderr)
+            return 3
         return check()
     explain = "--explain" in argv
     argv = [a for a in argv if a != "--explain"]
@@ -340,6 +348,10 @@ def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
         return 2
+    if argv[0] == "--files" or len(argv) == 1:
+        away = fp.wrong_checkout(P, __file__, "lanes_for", "the lanes below are by that one's table")
+        if away:
+            print("note: " + away, file=sys.stderr)
     if argv[0] == "--files":
         files = [a.replace("\\", "/") for a in argv[1:]]
         files = [f[2:] if f.startswith("./") else f for f in files]

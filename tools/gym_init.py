@@ -18,10 +18,11 @@
 `init` and `lane add` write tracked files, so in the main checkout they are refused (exit 3, one line naming the
 freeze) while the manager's freeze is on or a counted run or sweep holds or waits for the shared resource: a
 counted run checks that the tree is clean, and a new file would stop it. `office.py freeze show` shows the freeze.
-In a worktree, and in a project with no crew office yet, nothing is frozen. `check` only reads and always runs.
+In a worktree, and in a project with no crew office yet, nothing is frozen. No freeze stops `check`: it only reads.
 
 Exit code: 0 done; 1 `check` found a problem, or `lane add` could not finish an edit; 2 a refusal of the request
-itself (a lane name the profile does not read, no gym to add to, no templates); 3 refused during a freeze.
+itself (a lane name the profile does not read, no gym to add to, no templates); 3 refused during a freeze, or
+because the shell stands in another worktree than the script (see the end).
 
 What `init` writes runs as it is: `run.py selftest` passes and `run.py dev <lane>` grades the example lane's own
 stand-in. It is a start, not a gym that decides anything: the prereg is a template (run.py refuses a counted run
@@ -31,20 +32,25 @@ method, and the gym's README the order of work.
 
 `check` looks at: the lane names in run.py (parsed, as lanes_for.py reads them) against measure.lane_pattern;
 each lane's file (with a selftest block), prereg and contract; a prereg that pins a contract against the sha256
-of that file as it is in this checkout; lane-inputs.toml against run.py, both ways; what `run.py list` prints;
-and each series file's shape. A prereg that is still a template is a note, not a problem.
+of that file as it is in this checkout; a series with points measured under another prereg_id or GRADER_VERSION than
+the lane has now (the starter runner refuses its counted run); lane-inputs.toml against run.py, both ways; what
+`run.py list` prints; and each series file's shape. A prereg that is still a template is a note, not a problem.
 
 It works on the checkout this script lies in (FOUNDRY_ROOT names another) and writes only under that checkout's
-gym folder. The templates are the files under templates/gym beside this script (profile/gym in the Foundry's own
-repository). It commits nothing. Standard library only.
+gym folder. Started from inside another worktree of the same repository, every command is refused (exit 3) with that
+worktree's own copy named: it would write into, or call sound, a gym the caller does not mean. The templates are
+the files under templates/gym beside this script (profile/gym in the Foundry's own repository). It commits nothing. Standard library only.
 """
 import argparse
+import ast
 import hashlib
 import json
 import re
 import subprocess
 import sys
+import time
 import tomllib
+import warnings
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -176,6 +182,14 @@ def report(done):
         print(f"{what:<6}{shown(path)}" + (" (already there; not changed)" if what == "kept" else ""))
 
 
+def own_tool(rest):
+    """This tool's command line for the checkout it works on: a worktree's own copy there, never the main checkout's."""
+    if P.root.resolve() == P.main.resolve():
+        return f"{P.tool('gym_init.py')} {rest}"
+    s = str(HERE / "gym_init.py").replace("\\", "/")
+    return f'{P.py} "{s}" {rest}' if " " in s else f"{P.py} {s} {rest}"
+
+
 def run_line(rest):
     return f"{P.py} {GYM_REL}/run.py {rest}"
 
@@ -230,15 +244,15 @@ def init(lane, title):
     report(done)
     kept = [p for w, p in done if w == "kept"]
     if len(kept) == len(done):
-        print(f"nothing written: every file is already there. `{P.tool('gym_init.py')} check` reads the gym.")
+        print(f"nothing written: every file is already there. `{own_tool('check')}` reads the gym.")
         return 0
     if kept:
-        print(f"{len(kept)} file(s) were already there and were kept: run `{P.tool('gym_init.py')} check` to see "
+        print(f"{len(kept)} file(s) were already there and were kept: run `{own_tool('check')}` to see "
               "whether the gym still agrees with itself.")
     print("\nNext:")
     print(f"  {run_line('selftest')}")
     print(f"  {run_line('dev ' + lane)}")
-    print(f"  {P.tool('gym_init.py')} check")
+    print(f"  {own_tool('check')}")
     print("Then the builder writes the contract, and an independent grader the prereg and the lane "
           f"({GYM_REL}/README.md has the order of work).")
     print("\nProfile lines to set under [measure] in .foundry/foundry.toml:")
@@ -349,7 +363,7 @@ def lane_add(lane, title, template="example"):
         raise Refused(why)
     run_py = GYM / "run.py"
     if not run_py.is_file():
-        raise Refused(f"there is no {shown(run_py)} yet: start the gym with `{P.tool('gym_init.py')} init --lane {lane}`")
+        raise Refused(f"there is no {shown(run_py)} yet: start the gym with `{own_tool('init --lane ' + lane)}`")
     src = templates()
     if template != "example" and not (src / template / "lane.py").is_file():
         raise Refused(f"the {template} template is missing under {src}: install the Foundry again")
@@ -387,7 +401,7 @@ def lane_add(lane, title, template="example"):
     for line in problems:
         print("PROBLEM " + line)
     if not problems:
-        print(f"\nNext: {run_line('selftest')}, then {P.tool('gym_init.py')} check")
+        print(f"\nNext: {run_line('selftest')}, then {own_tool('check')}")
     return 1 if problems else 0
 
 
@@ -410,7 +424,8 @@ def pin_problem(lane, doc, text):
         return [], [f"{lane}: its prereg pins {path} by the sha256 of its text with LF line ends; the file here has "
                     "CRLF, and the board compares the bytes as they are"]
     return [f"{lane}: its prereg pins no version of {path} as it is in this checkout (sha256 {sha[:12]}): the "
-            "grader reads the change and pins it again, by a dated amendment; no counted run until then"], []
+            "grader reads the change and, with the manager's agreement, puts the file's new sha256 in contract.sha256 in place "
+            "and the old one in a dated amendment (contract_sha256_before); no counted run until then"], []
 
 
 def runner_notes(lane, prereg, doc):
@@ -433,13 +448,72 @@ def runner_notes(lane, prereg, doc):
     return notes
 
 
+def constant(path, name):
+    """The text a Python file gives the name at its top level (parsed, never run): "" when nothing there names it, None
+    when it cannot be told without running the file."""
+    try:
+        with warnings.catch_warnings():  # Python's remarks on the lane's text ("\d") are not this check's
+            warnings.simplefilter("ignore")
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError, RecursionError):
+        return None
+    found = ""
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue  # a name of its own in there is not the file's
+        named = {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            named |= {a.asname or a.name for a in node.names}
+        if name in named or "*" in named:
+            v = getattr(node, "value", None) if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
+            found = v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else None
+    return found
+
+
+# What the starter runner measures a series under, as its run.py has it (every version so far). A runner that grew another
+# rule has none of this line, and check does not judge its series by the starter's.
+SERIES_META = '{"lane": lane, "grader": getattr(mod, "GRADER_VERSION", ""), "prereg": prereg.get("prereg_id", "")}'
+
+
+def series_problem(lane, prereg_doc, files, run_text):
+    """Why the starter runner refuses the lane's counted run for its series, as (problems, notes): the series holds
+    points measured under another prereg_id or GRADER_VERSION (run.py's series_refusal, read without running a lane)."""
+    path = GYM / "series" / f"{lane}.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        points, meta = doc.get("points"), doc.get("meta")
+    except (OSError, ValueError, AttributeError):
+        return [], []  # none yet, or one the series check below names
+    if not isinstance(points, list) or not points:
+        return [], []
+    meta = meta if isinstance(meta, dict) else {}
+    m = LANES_BLOCK.search(run_text)  # G1 may have a helper beside its lane file: LANES names the one that is run
+    named = re.findall(rf"""["']{re.escape(lane)}["']\s*:\s*["']([^"']+)["']""", m.group(1)) if m else []
+    files = [f for f in files if f.stem == named[-1]] if named else files
+    now = {"lane": lane, "prereg": prereg_doc.get("prereg_id", ""), "grader": constant(files[0], "GRADER_VERSION") if len(files) == 1 else None}
+    notes = [] if now["grader"] is not None else [f"{lane}: its GRADER_VERSION cannot be told without running the lane, so it "
+                                                  "was not compared with the series"]
+    off = [f"{k} {meta.get(k)!r}, now {v!r}" for k, v in now.items() if v is not None and meta.get(k) != v]
+    if not off:
+        return [], notes
+    old = shown(path)
+    stem = new = f"{old}.archived-{time.strftime('%Y%m%d')}"
+    n = 1
+    while (P.root / new).exists():
+        n += 1
+        new = f"{stem}-{n}"
+    old, new = (f'"{p}"' if " " in p else p for p in (old, new))
+    return [f"{lane}: {old} holds {len(points)} point(s) of another instrument ({'; '.join(off)}): no counted run until the "
+            f"manager moves it aside, outside a freeze, and commits: git mv {old} {new}"], notes
+
+
 def check():
     """The gym as the tools read it. Prints PROBLEM and note lines; returns the exit code."""
     problems, notes = [], []
     starter = False  # run.py is the starter runner (or grew from it): its counted run has rules of its own
     run_py = GYM / "run.py"
     if not GYM.is_dir():
-        print(f"gym_init check: there is no gym yet ({shown(GYM)}/): `{P.tool('gym_init.py')} init` starts one")
+        print(f"gym_init check: there is no gym yet ({shown(GYM)}/): `{own_tool('init')}` starts one")
         return 1
     names = None
     if not run_py.is_file():
@@ -489,6 +563,10 @@ def check():
                 notes += n2
                 if starter and not p2:
                     notes += runner_notes(lane, prereg, doc)
+                if starter and SERIES_META in run_text and prereg.name == f"{lane}.json" and not str(doc.get("status") or "").strip().upper().startswith("TEMPLATE"):
+                    p3, n3 = series_problem(lane, doc, files, run_text)
+                    problems += p3
+                    notes += n3
         contract = GYM / "contracts" / f"{lane}-artifacts.md"
         if not contract.is_file():
             problems.append(f"{lane}: no contract ({GYM_REL}/contracts/{lane}-artifacts.md)")
@@ -574,6 +652,11 @@ def main(argv):
         print(__doc__)
         return 0 if argv else 2
     args = ap.parse_args(argv)
+    away = fp.wrong_checkout(P, __file__, f"gym_init {args.cmd}{' add' if args.cmd == 'lane' else ''}",
+                             "nothing was " + ("read" if args.cmd == "check" else "written"))
+    if away:
+        print(f"refused: {away}", file=sys.stderr)
+        return 3
     title = " ".join(str(getattr(args, "title", "") or "").split())
     try:
         if args.cmd == "init":

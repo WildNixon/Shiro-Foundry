@@ -592,7 +592,9 @@ Which gym lanes a change can move. The manager's tool for the merge gate and a s
 
 A range is anything `git diff --name-only` takes (`a..b`, `a...b`), or one commit, which means its diff against its first parent.
 
-**Exit codes.** 0 (with no output when no lane is touched); 2 on a usage or git error. A project with no gym folder or no table selects no lane (one line on stderr, exit 0).
+**Exit codes.** 0 (with no output when no lane is touched); 1 `check` found a problem; 2 on a usage or git error; 3 `check` refused from inside another worktree. A project with no gym folder or no table selects no lane (one line on stderr, exit 0).
+
+It reads the checkout the script lies in (`FOUNDRY_ROOT` names another). From inside another worktree of the same repository `check` is refused, and a range or `--files` is answered after a line on stderr that names the checkout it read.
 
 **Reads.** `lane-inputs.toml` in the gym folder; the gym's `run.py`, parsed and never run, for the lane names; `measure.not_built`, `measure.unit_manifests`; git. It never imports anything under the gym folder. **Writes** nothing.
 
@@ -613,9 +615,9 @@ Starts a gym: the smallest one the Foundry's tools can read. See [gym.md](gym.md
 
 `lane add` never leaves a `run.py` that does not compile: if the file would not compile with the lane's line added to `LANES`, it leaves `run.py` alone and exits 1.
 
-**Exit codes.** 0 done. 1 `check` found a problem, or `lane add` could not finish an edit. 2 a refusal of the request itself (a lane name the profile does not read, no gym to add to, no templates). 3 refused during a freeze.
+**Exit codes.** 0 done. 1 `check` found a problem, or `lane add` could not finish an edit. 2 a refusal of the request itself (a lane name the profile does not read, no gym to add to, no templates). 3 refused during a freeze, or from inside another worktree.
 
-It works on the checkout the script lies in (`FOUNDRY_ROOT` names another), not the one the shell stands in, so in a worktree run the worktree's own copy (the same holds for `lanes_for.py`). It writes only under that checkout's gym folder. The templates are the files under `templates/gym` beside the script. It commits nothing.
+It works on the checkout the script lies in (`FOUNDRY_ROOT` names another), not the one the shell stands in, so in a worktree run the worktree's own copy. Started from inside another worktree of the same repository than the script's, every command is refused (exit 3), and the line names that worktree's own copy. It writes only under that checkout's gym folder. The templates are the files under `templates/gym` beside the script. It commits nothing.
 
 The gym's own runner, `<paths.gym>/run.py`, is the project's file once scaffolded. Its commands and exit codes are in [gym.md](gym.md#the-runners-exit-codes).
 
@@ -711,6 +713,7 @@ It runs, several at a time (`--jobs N`, by default one for each processor and at
 | `tests/sweep_test.py` | The sweep beyond its selftest: a scratch shared resource, the freeze, a stop |
 | `tests/independence_test.py` | `run.py counted --grader --builder` and `regrade` against a real office, and the warning at a grader's hire |
 | `tests/findings_test.py` | `findings.py`: the merge in any order and any grouping, chains of overlaps, disputed findings, wrong fields, the table |
+| `tests/gym_guards_test.py` | The gym's guards: `gym_init.py` and `lanes_for.py` started in another worktree, a series of another prereg or grader version, archives never written over, a changed contract's refusal |
 | `tests/gym_init_test.py` | `gym_init.py` and the gym it starts: the selftest, a dev run and counted runs through its `run.py` |
 | `tests/damaged_lines_test.py` | Damaged lines in the journal, the time clock as `flow.py` reads it and the graph's edit log; wrong-typed values in the graph, the state and the plan files; the one-line end of an error no tool expected |
 | `tests/rounds_test.py` | `board.py rounds`: when a loop goes on, is done or stops; the filed failure, a raised cap, the freeze; flow's width in the brief |

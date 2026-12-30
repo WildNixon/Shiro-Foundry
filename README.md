@@ -95,6 +95,8 @@ python scripts/foundry/founder.py init --project "My Project" --gym   # profile,
 python scripts/foundry/founder.py doctor                              # is everything in place
 ```
 
+`init` copies the slot hours, the usage stop and the headcount from the profile into the state, and the state is what the crew follows from then on. After a change in the profile, `board.py check` names slot hours or a usage stop that differ, with the command that settles it; a new headcount is given to each shift.
+
 ## A first day
 
 1. Type `/foundry-founder found`. The founder asks you for the goal, drafts requirements and a roadmap, fills in the profile with your limits (usage stop, headcount, whether the crew may push), seeds the road graph, plans the first shift, and brings you a numbered list of decisions.

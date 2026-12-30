@@ -576,6 +576,49 @@ def _env_overrides(data):
     return data
 
 
+def wrong_checkout(P, script, what, undone):
+    """One line for a command started in one worktree with the script of another checkout of the same repository, else
+    None: the script works on its own checkout, so it would change or judge a tree the caller does not stand in.
+    `what` names the command, `undone` what was not done. A caller outside the repository, or in the script's own
+    checkout, is fine; so is one who set FOUNDRY_ROOT, which names the checkout."""
+    if os.environ.get("FOUNDRY_ROOT"):
+        return None
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")}
+
+    def tree(folder):  # (its checkout's top, the repository it belongs to), by git's answer; a git hook's variables left out
+        try:
+            r = subprocess.run(["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, env=env)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        lines = r.stdout.splitlines()
+        return [Path(os.path.realpath(x)) for x in lines] if r.returncode == 0 and len(lines) == 2 else None
+
+    try:
+        here = tree(os.getcwd())
+    except OSError:  # the folder the shell stood in is gone
+        return None
+    own = tree(P.root) if here else None
+
+    def same(a, b):  # by the file system where it can tell: on macOS one folder has several spellings
+        try:
+            return a == b or os.path.samefile(a, b)
+        except OSError:
+            return False
+
+    if not here or not own or not same(own[1], here[1]) or same(own[0], here[0]):
+        return None
+    script, root = Path(os.path.realpath(script)), Path(os.path.realpath(P.root))
+    copy = here[0] / script.relative_to(own[0]) if script.is_relative_to(own[0]) else None
+    if copy is not None and copy.is_file():
+        way = f'run its own copy: {P.py} "{copy.as_posix()}"'
+    else:
+        there = here[0] / root.relative_to(own[0]) if root.is_relative_to(own[0]) else here[0]
+        way = f"it has no copy of {script.name}, so set FOUNDRY_ROOT to {there.as_posix()} for the command"
+    return (f"{what}: you stand in {here[0].as_posix()}, and this script works on {root.as_posix()}, another checkout of "
+            f"the same repository; {undone}. For the one you stand in, {way}. For the other, run it from there.")
+
+
 class Profile:
     def __init__(self, data, root, main, file):
         self.data = data

@@ -51,7 +51,8 @@ def atomic_write_json(path, obj):
 
 
 class Series:
-    """A gym's series file. Resumes by default; fresh=True moves the old file to <path>.archived-<stamp>."""
+    """A gym's series file. Resumes by default; fresh=True moves the old file to <path>.archived-<stamp>
+    (-2, -3, ... after it when that name is taken: no archive is ever written over)."""
 
     def __init__(self, path, fresh=False, meta=None):
         self.path = path
@@ -59,8 +60,7 @@ class Series:
         self.data = {"meta": dict(meta or {}), "points": []}
         if os.path.exists(path):
             if fresh:
-                self.archived = "%s.archived-%s" % (path, time.strftime("%Y%m%d-%H%M%S"))
-                os.replace(path, self.archived)
+                self.archived = self._move_aside(path)
             else:
                 with open(path, encoding="utf-8") as f:
                     self.data = json.load(f)
@@ -72,6 +72,25 @@ class Series:
                         # a different grader / world / bank is a different instrument: never pool silently
                         raise ValueError("series %s was written under meta %r, asked to resume under %r - "
                                          "start fresh (the old file is archived, not deleted)" % (path, old, meta))
+
+    @staticmethod
+    def _move_aside(path):
+        stem = name = "%s.archived-%s" % (path, time.strftime("%Y%m%d-%H%M%S"))
+        n = 1
+        while True:
+            try:  # made only if it is not there, so of two starts in one second each has a name of its own
+                os.close(os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                break
+            except FileExistsError:
+                n += 1
+                name = "%s-%d" % (stem, n)
+        try:
+            os.replace(path, name)
+        except BaseException:
+            if os.path.getsize(name) == 0:  # the empty file made above: nothing was moved. After an interrupt it may be the series
+                os.remove(name)
+            raise
+        return name
 
     @property
     def points(self):
