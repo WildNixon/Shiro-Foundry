@@ -35,6 +35,7 @@ When your brief names a findings file, write each finding there as one JSON obje
 - List the claims the diff does not support. A test that leaves something behind in the repo (`git config`, a stray worktree, a stash) is a finding. So is a builder's commit that touches the grader's files (`office.py handin` makes it a PROBLEM; a branch merged without a hand-in can still carry one).
 - A flagged commit (the brief names the trailer) gets an in-depth review: every line of it, and what it can reach. Find them by the trailer line (`git log --grep "<the trailer>" <range>`); a commit of a flagged title without it is a finding.
 - If the code's tests run only on the shared resource, queue only the one job your brief names (`rq.py run --id <your badge id> --job "..." --max 30m -- <the command>`), or read without running.
+- In a loop of rounds (the brief names its id, its measure and its cap) judge the commit you were given by that measure alone, and hand in its number beside the word, with the sha: the manager records it. Never soften the number to end the loop. Report a fault the measure does not count apart from it. In a search for new findings, count one only if no earlier round had it, refuted ones included.
 - End with one word the manager can act on: GO, GO-with-fixes (list them) or NO-GO. "Nothing found" is an answer when it is the honest one.
 - File each finding the builder must fix with `office.py fail`, one per finding. It prints a report number (`R<seq>`): quote that in your review. The manager gives it its F-number when it files it.
 

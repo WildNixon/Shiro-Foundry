@@ -1,4 +1,4 @@
-# Foundry manager: Hiring, research and review, gym checkpoints, directing a block, decisions, the shift journal
+# Foundry manager: Hiring, research and review, gym checkpoints, directing a block, rounds, decisions, the shift journal
 
 Part of the `foundry-manager` skill. Read SKILL.md first; this file holds procedures it points to.
 
@@ -69,6 +69,27 @@ Every milestone or side-track step a shift works toward gets a checkpoint, set b
 - **Before you file an instability of a pinned reference** (a golden image, an expected output) or brief a mask for it, compare the outputs through the masks the lane already pins, and name the existing masks in the brief.
 - **Notes.** Keep a short note in `state.notes` (`board.py note --by <your badge id> "text"`) for anything the next manager must know that is not a block result.
 - **Be heard.** Post your own progress at each block end, merge and filing: `office.py progress --badge "<your line>" --pct <shift %> --note "<block>"`. Only `progress` and `round --by` count as heard: commits, notes and messages to the crew do not. A manager silent past `limits.manager_stale_min` reads STALE and can be relieved.
+
+## Rounds (a maker and an independent reviewer)
+
+A loop in which one badge fixes and another judges, again and again. Without a number that falls it does not end: one project's designer and reviewer went thirteen rounds toward a verdict that had no measure behind it.
+
+**Before round one**
+
+1. Name the measure: a lane, or a check that prints a number that should fall (failures left, findings open). It is registered before the first round, like a prereg, and says what the verdict word means: "GO is 0 findings of high or med severity". With no such number there is no loop: ask for one review and decide yourself.
+2. State the cap: `board.py rounds open --id R1 --lane <lane or check> --cap <n> --by <your badge id>`. That project's own research found the gains end at three to five rounds; start there. A late `open` is refused.
+3. Hire the reviewer as its own badge, never the maker and never you. Put the loop's id, the measure and the cap in both briefs.
+
+**Each round**
+
+- The maker commits; the reviewer judges that commit by the measure and hands in the number. You record it: `board.py rounds add R1 --value <n> --commit <sha> --by <the reviewer's badge id>`. The crew runs no edit of the board. Record every round, the bad ones too.
+- **GO ON:** the next round. **DONE:** the value is 0; close it with `rounds close R1`. DONE ends the loop and grades nothing: a milestone still moves only on its lane's counted run.
+- **STOP:** at the cap, or after two rounds in a row with no strict fall. No round more. The tool files a failure with the series: give it a plan and an owner. The plan is another approach, a smaller job, or a question to the user, never the same round again.
+- Only the user raises a cap: `board.py rounds cap R1 --cap <n> --words "<the user's own words>"`. Closing a loop and opening another on the same lane is for a different approach, never a way round the cap; the new one names the old.
+
+**A search of unknown size** (a bug hunt) counts the other way: `--until-dry 2` stops after two rounds that found nothing new, and the value is how many new findings the round had. New means not seen in any earlier round, the refuted ones included, or the same rejected finding comes back every time. The STOP is filed all the same: you decide whether the search is over, and close the failure with that word.
+
+**A fault the user finds that the measure missed** becomes a lane, or a veto written into the measure, before the next round. The measure passed something it should not have, so its earlier values say less than they seemed to.
 
 ## Decisions (the user's)
 

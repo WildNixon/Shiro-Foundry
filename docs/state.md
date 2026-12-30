@@ -35,7 +35,8 @@ The top-level keys:
 | [`lanes`](#milestones-and-lanes) | object | `board.py checkpoint add` |
 | [`rota`](#rota) | object | `board.py rota set`, `rota slots` |
 | [`checkpoints`](#checkpoints) | list | `board.py checkpoint add`, `set` |
-| [`failures`](#failures) | list | `board.py fail` |
+| [`rounds`](#rounds) | list | `board.py rounds open`, `add`, `cap`, `close` |
+| [`failures`](#failures) | list | `board.py fail`, and `rounds add` at a STOP |
 | [`notes`](#notes) | list, newest first | `board.py note` (and `blocker rm`, `queue rm`) |
 | [`research_review`](#research_review) | list, newest first | `board.py rr` |
 | [`usage`](#usage) | object | `board.py usage` |
@@ -220,6 +221,23 @@ One per lane. The verdict, prereg, contract and grade come from files under `pat
 ```
 python scripts/foundry/board.py checkpoint add --lane G1 --milestone M1 --builder EMP-01 --grader EMP-02 --block 3
 python scripts/foundry/board.py checkpoint set G1 --note "contract ab12cd3; prereg cd34ef5"
+```
+
+### `rounds`
+
+```json
+{"id": "R1", "lane": "G1", "cap": 7, "by": "MGR-1", "opened": "2026-11-24T15:20-06:00",
+ "series": [{"value": 5, "commit": "ab12cd3", "at": "2026-11-24T16:02-06:00", "by": "EMP-01"}],
+ "caps": [{"at": "2026-11-24T18:10-06:00", "by": "MGR-1", "was": 5, "cap": 7, "words": "give it two more",
+           "from_round": 5, "failure": "F003"}],
+ "closed": {"at": "2026-11-24T19:00-06:00", "by": "MGR-1", "note": "the lane passed"}}
+```
+
+One entry per loop of fix or review rounds; `lane` is the lane or check it works on. `series` is one item per round, first to last. GO ON, DONE or STOP is never stored: it is read from the series each time ([tools.md](tools.md#state-edits) has the rules). `until_dry` is there for a loop opened with `--until-dry`; `failure` is the entry the current STOP filed; `after` names the loop before it on the same lane when that one was closed before it reached 0. `caps` keeps each raise with the user's words; `from_round` is there when the raise lifted a STOP, and only rounds after it count toward the next. The map shows the open loops, and `closed` or a value of 0 takes one off it.
+
+```
+python scripts/foundry/board.py rounds open --id R1 --lane G1 --cap 5 --by MGR-1
+python scripts/foundry/board.py rounds add R1 --value 5 --commit ab12cd3 --by EMP-01
 ```
 
 ### `failures`

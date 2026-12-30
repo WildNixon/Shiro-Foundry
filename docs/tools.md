@@ -191,7 +191,7 @@ The general manager's desk. Its badge is minted by `office.py gm`, and `--by` is
 
 | Command | Who | What it does |
 |---|---|---|
-| `gm.py pulse [--json] [--no-goal]` | General manager | The goal's lines met, lines no block works toward, blocks that name no line, the crew, the last commit, usage, each area's size, and a numbered list of what to correct. `--no-goal` skips the goal command |
+| `gm.py pulse [--json] [--no-goal]` | General manager | The goal's lines met, lines no block works toward, blocks that name no line, the crew, the last commit, usage, each area's size, and a numbered list of what to correct (a loop of rounds that stands at STOP is on it). `--no-goal` skips the goal command |
 | `gm.py size [--root DIR] [--with BRANCH ...]` | Anyone | Only the size table, over the files git does not ignore, those of a checked-out submodule included. `--with`, once for each branch, measures the tree as it would be with those branches merged, in a scratch folder: nothing in the checkout changes. It does not count submodules, and says so. An unknown branch, or one that does not merge cleanly, is refused. `--root` measures another checkout |
 | `gm.py inbox ask --from MGR-3 --question "..." [--options "a \| b"] [--recommend "a"] [--blocks "Q8"]` | Manager | Files a question. With nobody at the desk it prints the `board.py decide ask` line to use at once |
 | `gm.py inbox list [--open]`, `inbox show Q3` | Anyone | The questions and where each stands |
@@ -337,11 +337,12 @@ The progress map: where the project is, kept by hand and checked against the gym
 | `board.py brief [--full] [--keys a,b]` | Manager, founder | One compact JSON; writes nothing. Warnings come first. Long texts are cut unless `--full`. `--keys` prints only those keys (warnings always; a key it does not know comes back under `unknown_keys`). Exit 1 means only "warnings present" |
 | `board.py decide list [--open]` | Anyone | The decision register, newest first |
 | `board.py queue list` | Anyone | The later shifts |
+| `board.py rounds status R1`, `rounds list [--open]` | Anyone | Where a loop of rounds stands (GO ON, DONE or STOP, and why) with every round; the loops, one a line |
 | `board.py pending` | Anyone | The edits held while the main checkout was frozen. A line of the file that cannot be read is shown as `UNREADABLE line, kept and skipped` |
 | `board.py stamp` | Anyone | The time now, as the state file writes it. Use it in a script instead of calling `date` |
 | `board.py selftest` | Anyone | Checks on made-up inputs, in a temp folder |
 
-The brief's keys: `warnings`, `at`, `tree`, `now`, `slot`, `shift`, `blocks`, `next_block`, `queue`, `crew`, `attention`, `recent_runs`, `usage`, `checkpoints`, `checkpoints_passed_earlier`, `failures_open`, `untriaged`, `research_review`, `blockers`, `decisions_open`, `release`, `held_edits`. Only in a project with a shared resource: `resource`, `counted_sweep`, `counted_unmarked`, `dev_not_counted`.
+The brief's keys: `warnings`, `at`, `tree`, `now`, `slot`, `shift`, `blocks`, `next_block`, `queue`, `crew`, `attention`, `recent_runs`, `usage`, `checkpoints`, `checkpoints_passed_earlier`, `rounds` (the loops still open, each with its `verdict`, `why` and `values`), `width` (`lines`: the two sentences of `flow.py`'s last build on the longest chain and how many can start at once; `built`: when; no lines when it never ran), `failures_open`, `untriaged`, `research_review`, `blockers`, `decisions_open`, `release`, `held_edits`. Only in a project with a shared resource: `resource`, `counted_sweep`, `counted_unmarked`, `dev_not_counted`.
 
 **The page of older entries.** The map shows the latest `board.page_entries` (default 50) log entries, notes and closed failures. Older ones move to `progress-map-older.html` in the map's folder, and the map links it. The state keeps every entry. The page is rewritten only when what it says changes; commit it with the map. The latest closed failure is the one closed last, not the one filed last.
 
@@ -365,6 +366,10 @@ Each edit sets `updated`, writes the state and rebuilds the map. Each command ta
 | `board.py rota slots [--rr-min 90]` | `rota.slots[].rr`, `rota.rr_since` | Writes each slot's research-and-review window from its start (default length: `slots.review_window_min`), and sets `rota.rr_since` to now when it is missing |
 | `board.py checkpoint add --lane G1 --milestone M1 [--builder EMP-3] [--grader EMP-4] [--note "text"] [--block 3]` | `checkpoints`, `lanes`, and `checkpoint` on that block | A grader who is the builder is refused |
 | `board.py checkpoint set G1 [--builder ID] [--grader ID] [--note "text"]` | `checkpoints` | |
+| `board.py rounds open --id R1 --lane <lane or check> --cap 5 --by MGR-1 [--until-dry 2]` | `rounds` | Opens a loop of fix or review rounds, with its cap stated before round one. Refused (exit 3) while the lane has an open loop, so the count cannot be started again midway |
+| `board.py rounds add R1 --value 3 --commit SHA [--by EMP-3]` | `rounds`, and `failures` at a STOP | One round, on the commit it ran on. The value is a number that should fall: failures left, findings open. With `--until-dry` it is how many new things the round found. Prints GO ON, DONE or STOP. Refused (exit 3) after a STOP, after DONE and on a closed loop |
+| `board.py rounds cap R1 --cap 8 --words "the user's own words" [--by MGR-1]` | `rounds` | Raises the cap and lifts a STOP; the rows of idle rounds are counted afresh from there. Never lowers it |
+| `board.py rounds close R1 --note "why" [--by MGR-1]` | `rounds` | Ends the loop; its lane may then have a new one, which names the one before it when that had not reached 0 |
 | `board.py blocker add --what "text" --owner "the user" [--needs D7] [--shift ID]` | `blockers` | Standing unless `--shift` ties it to a shift (`promote` drops it then) |
 | `board.py blocker rm 2\|"start of its text" --note "text" [--by MGR-1]` | `blockers`, `notes` | What it was and the note go to `notes` |
 | `board.py checklist add "text"`, `checklist done 2`, `checklist rm 2`, `checklist reset` | `checklist` | The list the next manager walks: add a line, tick one, remove one, clear the ticks |
@@ -376,7 +381,16 @@ Each edit sets `updated`, writes the state and rebuilds the map. Each command ta
 | `board.py milestone sync [--prune]` | `milestones` | Adds every milestone the roadmap's tables name and the state lacks: `planned`, with the roadmap's title and lane. It also rewrites, from its row, the title and lane of a planned milestone nothing has touched (no note, checkpoint, forced record, shift or log entry). `--prune` removes the planned, untouched ones the roadmap no longer names; without it they are only named |
 | `board.py promote` | `shift`, `queue`, `blockers` | When every block of the shift is done or skipped: moves `queue[0]` into `shift` and its blockers into `blockers` |
 
-**Exit codes of an edit command.** 0 written (or held). 1 there is no state file: `no state yet (...): run board.py init first`. 2 the command cannot be read or names something the state does not have. 3 a rule refuses it (a linked worktree, a milestone done whose lane has not passed, a milestone's lane re-pointed without the user's words, a grader who is the builder, blocks replaced after work began). 4 held under a hold that looks dead. 5 not held (the office's lock was busy: run it again). `promote`: 2 when nothing is queued or a block is still pending; 3 during a freeze.
+**When a loop of rounds ends.** The first of these that applies is printed:
+
+1. DONE: the value is 0 (not with `--until-dry`).
+2. STOP: the loop is at its cap.
+3. STOP: two rounds in a row with no strict fall, each against the round before it. 5, 3, 3, 3 stops at the fourth round, and 5, 6, 7 at the third (the reason then says it rose twice). Round one has no round before it and never counts.
+4. With `--until-dry N`, in place of rule 3: STOP after N rounds in a row that found nothing new.
+
+A value that goes up and down (5, 6, 5, 6) meets none of the rules but the cap. A STOP files one `failures` entry with the series, when the round is added; `status` and `brief` file nothing.
+
+**Exit codes of an edit command.** 0 written (or held). 1 there is no state file: `no state yet (...): run board.py init first`. 2 the command cannot be read or names something the state does not have. 3 a rule refuses it (a linked worktree, a milestone done whose lane has not passed, a milestone's lane re-pointed without the user's words, a grader who is the builder, blocks replaced after work began, a round after a STOP). 4 held under a hold that looks dead. 5 not held (the office's lock was busy: run it again). `promote`: 2 when nothing is queued or a block is still pending; 3 during a freeze.
 
 **Held edits.** While a counted run's id holds or waits for the shared resource, or the office's freeze is on, an edit run in the main checkout is checked, then held in the office's `pending-state.jsonl` and applied with its own time by the next writing command run there after the run. `board.py pending` lists what is held.
 
@@ -659,5 +673,6 @@ It runs, several at a time (`--jobs N`, by default one for each processor and at
 | `tests/findings_test.py` | `findings.py`: the merge in any order and any grouping, chains of overlaps, disputed findings, wrong fields, the table |
 | `tests/gym_init_test.py` | `gym_init.py` and the gym it starts: the selftest, a dev run and counted runs through its `run.py` |
 | `tests/damaged_lines_test.py` | Damaged lines in the journal, the time clock as `flow.py` reads it and the graph's edit log; wrong-typed values in the graph, the state and the plan files; the one-line end of an error no tool expected |
+| `tests/rounds_test.py` | `board.py rounds`: when a loop goes on, is done or stops; the filed failure, a raised cap, the freeze; flow's width in the brief |
 | `tests/width_test.py` | The longest chain and the ready count of `flow.py` |
 | `tests/test_flow_graph.py`, `tests/test_plan_flow.py` | The road graph asset and the plan charts, and the structure of the built pages |

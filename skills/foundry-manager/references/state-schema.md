@@ -15,6 +15,7 @@ The state file (`paths.state`, default `docs/progress/state.json`) is edited onl
 | `now` | `now [--headline "text"] [--position "text"] [--tree <sha>\|auto]` |
 | `rota` | `rota set --date YYYY-MM-DD --slot day [--shift ID] [--manager MGR-2] [--ends HH:MM] [--note "text"]`; `rota slots [--rr-min 90]` |
 | `checkpoints` | `checkpoint add --lane G1 --milestone M1 [--builder EMP-3] [--grader EMP-4] [--note "text"] [--block <n>]`; `checkpoint set G1 [--builder ID] [--grader ID] [--note "text"]` |
+| `rounds` | `rounds open --id R1 --lane <lane or check> --cap <n> --by MGR-2 [--until-dry <n>]`; `rounds add R1 --value <n> --commit <sha> [--by EMP-3]`; `rounds cap R1 --cap <n> --words "<the user's own words>"`; `rounds close R1 --note "text"`; `rounds status R1`, `rounds list [--open]` |
 | `blockers` | `blocker add --what "text" --owner "the user" [--needs D7] [--shift ID]`; `blocker rm <n>\|"<start of its text>" --note "text" [--by MGR-2]` |
 | `checklist` | `checklist add "text"`, `checklist done <n>`, `checklist rm <n>`, `checklist reset` |
 | `milestones` | `milestone set M1 --status done\|partial\|in-progress\|planned [--note "text"] [--force --words "<the user's own words>"] [--title "text" --lane G1]`; `milestone sync` |
@@ -34,7 +35,7 @@ A larger edit (a key no command writes: `phases`, `tooling_known`, a block's `ti
 
 `board.py` reads everything below; `office.py` reads `shift.id`, `shift.crew_max`, `rota.slots`, `queue`, `tooling_known` and, for `round` and `handoff`, `now`, `shift.blocks`, `usage`, `failures`, `decisions` and `blockers`. In a linked worktree every writing form of `board.py` is refused (exit 3): the state and the map are written in the main checkout only.
 
-**Whose keys.** The manager writes `shift`'s blocks and their statuses, `now`, `updated`, `rota`, `checkpoints`, `failures`, `research_review`, `usage`, `notes`, `log`, `tooling_known`. The founder writes the entries of `queue` (the later shifts) and the milestone list: with `board.py queue add --file` itself when no manager is on the clock; while one is, the founder hands over its files and the manager runs `queue add` on each, exactly as drafted. The manager moves `queue[0]` into `shift` only with `board.py promote`. Decisions are written only by `board.py decide` (the founder and the G.M. ask under their own badge ids; a manager's question goes to the G.M. first, and while one is at the desk `decide ask` refuses it, exit 3, without `--from-inbox Q<n>`: `crew-work.md`, "Decisions"). That gate reads the id typed in `--by`, not a signed badge line: no command checks whose badge runs it, and these are rules the levels keep.
+**Whose keys.** The manager writes `shift`'s blocks and their statuses, `now`, `updated`, `rota`, `checkpoints`, `rounds`, `failures`, `research_review`, `usage`, `notes`, `log`, `tooling_known`. The founder writes the entries of `queue` (the later shifts) and the milestone list: with `board.py queue add --file` itself when no manager is on the clock; while one is, the founder hands over its files and the manager runs `queue add` on each, exactly as drafted. The manager moves `queue[0]` into `shift` only with `board.py promote`. Decisions are written only by `board.py decide` (the founder and the G.M. ask under their own badge ids; a manager's question goes to the G.M. first, and while one is at the desk `decide ask` refuses it, exit 3, without `--from-inbox Q<n>`: `crew-work.md`, "Decisions"). That gate reads the id typed in `--by`, not a signed badge line: no command checks whose badge runs it, and these are rules the levels keep.
 
 ## On `shift` and every `queue` entry
 
@@ -93,6 +94,15 @@ Newest first, numbered in order, never reused; `board.py rr ...` adds the next o
 ```
 
 `checkpoint add` writes the entry (one a lane; `shift` is the current shift, `set_at` the clock's time) and the lane's row in `state.lanes`; `checkpoint set` changes `builder`, `grader` or `note`. Both refuse (exit 3) a grader who is the builder. The verdict, prereg, contract and grade come from files under `paths.gym` (`series`, `prereg`, `contracts`, `grades`), never from this entry. The check warns when a checkpoint has no prereg, no grader, or a grader who is its builder.
+
+## `rounds`
+
+```json
+{"id": "R1", "lane": "G1", "cap": 5, "by": "MGR-2", "opened": "2026-03-02T09:00-06:00",
+ "series": [{"value": 5, "commit": "ab12cd3", "at": "2026-03-02T10:10-06:00", "by": "EMP-03"}]}
+```
+
+One entry per loop of fix or review rounds (`crew-work.md`, "Rounds"). GO ON, DONE or STOP is worked out from `series` and `cap`, never stored. A STOP files the next `F<nnn>` and puts its id in `failure`; `caps` keeps each raise with the user's words; `until_dry`, `after` and `closed` are there only when used. Never edit `series` by hand: a round taken out hides a STOP.
 
 ## `milestones`
 
