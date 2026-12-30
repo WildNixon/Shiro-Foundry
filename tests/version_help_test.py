@@ -90,7 +90,7 @@ def main():
                 tops[args[0]] = out
             asks = [[t.name, *c.split(), h] for t in TOOLS for c in commands(t.name, tops[t.name]) for h in ("--help", "-h")]
             asked = {t.name: sum(1 for a in asks if a[0] == t.name) for t in TOOLS}
-            parts = {t.name for t in TOOLS if "has no commands of its own" in t.read_text(encoding="utf-8")}  # flow_page.py, board_*.py
+            parts = {n for n, text in tops.items() if n != "flow_graph.py" and re.search(r"has no commands of its own|^A part of \w+\.py, not a command", text + (REPO / "tools" / n).read_text(encoding="utf-8"), re.M)}
             check("the commands of every tool were found", all(n >= 2 for t, n in asked.items() if t != "flow_graph.py" and t not in parts)
                   and asked.get("office.py", 0) > 30 and asked.get("board.py", 0) > 20, asked)
             for args, rc, out, err in pool.map(run, asks):

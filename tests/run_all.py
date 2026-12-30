@@ -23,10 +23,12 @@ SELFTESTS = ["foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py
              "lanes_for.py", "sweep.py", "gm.py"]
 # The named parts of a selftest that can run in pieces, side by side: each is an entry of its own, "tools/X.py selftest
 # PART", with its own line in SECONDS. No names: the selftest is one entry.
-PARTS = {"tools/office.py": ()}
+PARTS = {"tools/office.py": ("crew", "hire", "top", "round", "rotate", "limits")}
 # About how many seconds each long entry takes, for the order they start in: only the order rests on it, never a
 # limit. An entry that is not here counts as OTHER, so a new test starts after these and before the short ones.
-SECONDS = {"tools/office.py selftest": 120, "tools/rq.py selftest": 55, "tests/board_edits_test.py": 45,
+SECONDS = {"tools/office.py selftest crew": 30, "tools/office.py selftest hire": 31, "tools/office.py selftest top": 19,
+           "tools/office.py selftest round": 33, "tools/office.py selftest rotate": 23, "tools/office.py selftest limits": 10,
+           "tools/rq.py selftest": 55, "tests/board_edits_test.py": 45,
            "tests/lock_test.py": 37, "tests/sweep_test.py": 25, "tools/sweep.py selftest": 22,
            "tools/journal.py selftest": 21, "tests/version_help_test.py": 20, "tests/workflow_kind_test.py": 18,
            "hooks/test_graph_readonly.py": 13, "tools/foundry_profile.py selftest": 1, "tools/founder.py selftest": 1,

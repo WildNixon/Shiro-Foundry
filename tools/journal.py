@@ -520,7 +520,7 @@ def manager(d, line, now):
     """The manager's roster record when `line` is the manager on the clock; Refused otherwise. Call under the lock."""
     if not line:
         raise office.Refused("this is the manager's command: --by \"<the manager's badge line>\"")
-    return office.manager_of(d, office.load_key(d), office.read_roster(d), line, office.crew(d, now))
+    return office.manager_of(office.load_key(d), office.read_roster(d), line, office.crew(d, now))
 
 
 def cmd_add(a, d, now):
