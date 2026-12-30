@@ -2,7 +2,7 @@
 
 A workflow is a script that starts many subagents at once, with loops and conditions written as code instead of left to a model. Research notes on the theory behind them were brought to this repository on 2026-12-30. This page says what each idea means for a crew run with these tools: what the Foundry already does under another name, what it is missing, and what does not apply. The work that follows from it is plans 13 to 17 in the [action plans](ACTION-PLAN.md).
 
-**How this page was made.** The notes were read against the tools and skills as they stand at `2a923e3`, and against the workflow reference of the Claude Code session that wrote this page. Nothing here was measured. Every "should" below is a claim to test, and plan 13's trial is where the first test happens.
+**How this page was made.** The notes were read against the tools and skills as they stand at `2a923e3`, and against the workflow reference of the Claude Code session that wrote this page. Nothing in the sections before [The trial](#the-trial) was measured: every "should" there is a claim to test.
 
 - [The short answer](#the-short-answer)
 - [Corrections to the notes](#corrections-to-the-notes)
@@ -12,6 +12,7 @@ A workflow is a script that starts many subagents at once, with loops and condit
 - [The prompt cache](#the-prompt-cache)
 - [Effort is a second dial](#effort-is-a-second-dial)
 - [What does not apply](#what-does-not-apply)
+- [The trial](#the-trial)
 - [Open questions](#open-questions)
 
 ## The short answer
@@ -133,9 +134,33 @@ For the Foundry:
 | A script that rewrites its own task graph mid-run | The manager re-plans a block; the road graph changes by a signed edit under a badge. A script edits neither |
 | Weighted voting among agents | No measured weights exist, and a vote is not a grade |
 
+## The trial
+
+Plan 13's trial, run once on 2026-12-30: a review of the text of `skills/` (about 3,500 lines, never reviewed before) as a find-and-refute workflow. One run, one model, on this repository. It is a first row of evidence, not a verdict; no gym lane graded it.
+
+**What ran.** The text in four slices, each read by two finders, one at `low` effort and one at `high`: 8 agents. Beside them one session at `high` read all of it alone, start to end. Each finder had to run a command before it marked a finding R. `findings.py merge` joined the 82 reports into 51 records. Then one skeptic a slice, which had not seen the others' work, repeated each finding and tried to refute it, and a different agent fixed the text.
+
+**What came out.** The skeptics judged 66 defects in the 51 records: 65 stood, 1 was refuted. Three of the 65 were the same defect reported at a second place, which leaves 62. Five of those were rated high, which is lost work, a false verdict or a stuck session. The worst: the founder's skill had the user's own usage stop written into a profile the state no longer reads, so the default of 80% stayed in force without a word.
+
+| | 4 finders at `low` | 4 finders at `high` | 1 reader of everything, `high` |
+|---|---|---|---|
+| Defects that stood | 31 | 39 | 18 |
+| ... rated high or medium | 14 | 19 | 7 |
+| ... found by nobody else | 13 | 19 | 10 |
+| Turns | 46 | 80 | 23 |
+| Tokens written | 74,000 | 120,000 | 41,000 |
+| Tokens read from the cache | 6.7 million | 14.7 million | 6.2 million |
+
+**What it says.**
+
+- **Two cheap looks may beat one hard one.** `low` found four fifths of what `high` did for about six tenths of the tokens written and under half of those read. It was no subset: the two efforts shared 18 defects of the 52 they found together, and `low` found 13 that `high` missed.
+- **The single reader still paid.** 10 of its 18 were found by no slice, several of them about two pages that disagree. A slice cannot see what stands between the slices, so a sliced review needs one reader of the whole.
+- **The skeptics refuted almost nothing.** Either finders that must run the command first leave little to refute, or a skeptic of the same model shares their blind spots. This run cannot tell the two apart. The skeptics did correct severities, and they split records that the merge had joined.
+- **The merge joins by place.** Overlapping lines are one record even when the defects differ (51 records held 66 judged defects). Whoever verifies must judge each source text in `from`.
+
 ## Open questions
 
-1. Does the harness accept a shift's recorded `workflow_ok` on a timer's turn, or only the user's words in that session? Plan 13's trial answers it. If it refuses, workflows are a day-slot tool, started while the user is there.
-2. What does one review workflow cost against the week's usage? Unknown until one is run with a reading before and after.
-3. Does a find-and-refute review find more than the four hand-merged reviewers did, per unit of usage? The skills' text has never been reviewed ([known hole](HOLES.md) 36). That is the trial's subject, and its result is the first row of evidence on this page.
-4. The agent cap differs between what the notes say and what this session read. Which holds on the user's own machine is read there, not here.
+1. **Does the harness accept a recorded `workflow_ok` on a timer's turn?** Not answered. The trial ran in a session where the user had asked for the work; no timer started it. Until a manager has tried it, treat workflows as a day-slot tool.
+2. **What does one review workflow cost against the week's usage?** Not answered as a share of the week: the usage page cannot be read from the session that ran the trial. In tokens, the 8 finders and 4 skeptics wrote about 264,000 and read about 29 million from the cache. `board.py usage --badge ... --when before|after` records the share on a real crew.
+3. **Does it find more than reviewers merged by hand?** More than one reader, yes: 52 defects against 18, for about 6 times the tokens written. Against several readers merged by hand it was not compared; the merge itself took seconds.
+4. **The agent cap** differs between what the notes say and what this session read. Which holds on the user's own machine is read there, not here.
