@@ -34,7 +34,10 @@ def day(ts):
 def clock(ts, now):
     if not isinstance(ts, (int, float)):
         return str(ts) if ts else ""
-    d = dt.datetime.fromtimestamp(ts)
+    try:
+        d = dt.datetime.fromtimestamp(ts)
+    except (ValueError, OverflowError, OSError):  # an estimate that cannot be a time (milliseconds, a typo)
+        return "?"
     return d.strftime("%H:%M") if d.date() == dt.datetime.fromtimestamp(now).date() else d.strftime("%m-%d %H:%M")
 
 

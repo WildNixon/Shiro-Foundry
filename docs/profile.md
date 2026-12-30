@@ -253,6 +253,7 @@ For tests and odd layouts.
 | `FOUNDRY_MAIN` | The main checkout, in place of the one git's common dir names |
 | `FOUNDRY_PROFILE` | The TOML file to read. One that names no file is a problem like a broken profile (exit 2), not the defaults |
 | `FOUNDRY_<SECTION>_<KEY>` | Any scalar or list key of a section: `FOUNDRY_PATHS_OFFICE`, `FOUNDRY_LIMITS_USAGE_STOP`, `FOUNDRY_RESOURCE_SEATS` |
+| `FOUNDRY_DEBUG` | `1`: a tool that stops on an error it did not expect prints the traceback before its one line |
 | `FOUNDRY_<KEY>` | A top-level key: `FOUNDRY_BADGE_PREFIX`, `FOUNDRY_MAIN_BRANCH` |
 
 A value is read by the default's type: a boolean takes `1`, `true`, `yes` or `on`; a whole number is parsed (a bad one keeps the default); a list is split at commas; anything else is text. A table inside a section cannot be set this way.

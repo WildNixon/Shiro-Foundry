@@ -71,15 +71,18 @@ wrote ~/myproject/out/flow/workflow.html
   Need the user: 0
   Crew on the clock: 0
   Failures open: 0
+- [info] Longest chain to 1.0: 3 unfinished milestones: M1 → M2 → M3. Its first sets the earliest date for its last.
+- [info] Width: 0 ready to start, so more than 0 at once has nothing to start on (beside the 1 in work).
 - [user] Decisions holding the most work: D2 (Storage format (DATA-01)) holds 1 unmet P0 behind M2 (DATA-01).
 - [watch] M1 in “Build and dev runs” for 0.0 days: Lane G1; 1 failures open or planned on the lane; crew now: nobody.
 - [info] Failure backlog: 0 open and 1 planned of 1 filed; most on G1 (1).
-- [info] Longest chain of open milestones: M1 → M2 → M3. Its first link sets the earliest date for its last.
 ```
 
 (Some findings are cut from this output.) It writes `workflow.html`, `brief.json` and `graph.json` under `paths.flow_out`. The page's sections: What to look at (the findings), the road graph, the pipeline (which step each milestone stands in), lane timelines, flow over time, open milestones. On the road graph, a click on a node shows its links, and a double-click opens a milestone: what it waits on, the requirements it closes, its gym pipeline.
 
-`flow.py brief` prints the tiles and the findings as JSON. A finding's `kind` is `user`, `act`, `watch` or `info`.
+The longest chain and the width stand beside "Ready to start". The chain is what no headcount shortens; the width is how many more hires have a milestone to begin.
+
+`flow.py brief` prints the tiles, the width and the findings as JSON. A finding's `kind` is `user`, `act`, `watch` or `info`.
 
 A new project still gets a page: each input that is missing is a "not read" line on the page and in the findings.
 

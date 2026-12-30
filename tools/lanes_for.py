@@ -110,7 +110,7 @@ def units_of(root, table, manifests=()):
                 continue
             try:
                 data = tomllib.loads(mf.read_text(encoding="utf-8"))
-            except (OSError, tomllib.TOMLDecodeError):
+            except (OSError, ValueError):  # not TOML, or not UTF-8
                 continue
             name = (data.get("package") or {}).get("name")
             if not name:
@@ -170,7 +170,8 @@ def load(root=None, gym=None, manifests=None):
     root, gym = root or ROOT, gym or GYM
     if manifests is None:
         manifests = P.get("measure.unit_manifests", []) or []
-    table = tomllib.loads(table_file(gym).read_text(encoding="utf-8"))
+    f = table_file(gym)  # kept in a variable: an error over a wrong-typed value then names this file
+    table = tomllib.loads(f.read_text(encoding="utf-8"))
     units = units_of(root, table, manifests)
     groups = table.get("groups") or {}
     rules = {}  # lane -> [(kind, pattern, label)]
@@ -520,7 +521,11 @@ def main(argv):
         files = [a.replace("\\", "/") for a in argv[1:]]
         files = [f[2:] if f.startswith("./") else f for f in files]
     elif len(argv) == 1:
-        files = changed_files(argv[0])
+        try:
+            files = changed_files(argv[0])
+        except SystemExit as e:  # it holds the sentence; left alone it would exit 1
+            print(e, file=sys.stderr)
+            return 2
     else:
         print(__doc__)
         return 2
@@ -536,4 +541,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(fp.guarded("lanes_for.py", main, sys.argv[1:]))

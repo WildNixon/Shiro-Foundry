@@ -9,6 +9,7 @@ Conventions on this page:
 - "Office" is `paths.office` in the main checkout (default `out/foundry`). File shapes are in [state.md](state.md).
 - Every tool with commands has a `selftest`, except `gym_init.py` (its checks are `tests/gym_init_test.py`). A selftest works in a temp folder; `flow.py selftest` and `plan_flow.py selftest` also read the project, and `flow.py selftest --logic` does not.
 - A profile that cannot be read stops every tool: it prints `foundry: the profile cannot be read: ...` on stderr and exits 2, and nothing is done. That covers a TOML error, a file that is not UTF-8, a key of the wrong kind, and a `FOUNDRY_PROFILE` that names no file. Only `foundry_profile.py` (`where`, `show`) and `founder.py doctor` go on, and each names the problem. See [troubleshooting.md](troubleshooting.md#the-profile-does-not-parse).
+- `journal.py`, `flow.py`, `plan_flow.py`, `lanes_for.py` and `foundry_profile.py` end an error they did not expect with one line on stderr, `<tool>: stopped by an error it did not expect ...`, that names the file in hand, and exit 2. `FOUNDRY_DEBUG=1` prints the traceback before it.
 
 | Tool | For | Run by |
 |---|---|---|
@@ -428,6 +429,8 @@ An entry is open (no plan), planned, left, or closed: fixed, covered or dropped.
 
 **Exit codes.** 0 done; 3 refused (the message says why).
 
+A line of `journal.jsonl` that cannot be read (cut off, not UTF-8, JSON but no object) is left out, and every command names it on stderr. `take` names the damaged lines of another crew's file. An event with a missing or wrong-typed field is left out too, and `due` counts both.
+
 **Reads.** The office (badges, the roster), the state's rota for the slot's end, the profile's `crew` and `[crews]`.
 
 **Writes.** In the office: `journal.jsonl` (append-only), and under `journal/`: `journal.md` (the page a person opens), `plan-<YYYYMMDD>-<HHMM>-<badge id>.md`, `carry-<crew>.jsonl`. Nothing in git changes.
@@ -441,7 +444,7 @@ The road to the goal as a dependency graph, the pipeline every milestone moves t
 | Command | Who | What it does |
 |---|---|---|
 | `flow.py build` (the default) | Founder, manager | Writes `workflow.html`, `brief.json` and `graph.json` under `paths.flow_out` and prints the findings |
-| `flow.py brief` | Anyone | Prints the findings as JSON |
+| `flow.py brief` | Anyone | Prints the findings as JSON (what `build` writes as `brief.json`). Its `width` key says how many can start at once: `goal`, `ready` (how many), `ready_ids`, `in_push` (startable and already in the push), `in_work`, `chain_len` and `chain` (the longest chain of unfinished milestones, first to last), and `lines`, the two sentences `build` prints beside "Ready to start" |
 | `flow.py edges` | Anyone | Prints the graph as parsed from the roadmap, to check an edit kept its shape |
 | `flow.py selftest` | Anyone | Exit 1 when the roadmap no longer parses into a sound graph (a milestone or decision row that opens like a row and does not parse, and an id that stands in two rows, are each named with the row's line), or the road graph asset was changed by hand or no longer names the roadmap's milestones, decisions and stages. Inputs a new project does not have yet are NOTE lines only |
 | `flow.py selftest --logic` | Anyone | Just the tool's own checks, with no project read |
@@ -477,7 +480,7 @@ Anyone may read, with no badge:
 |---|---|
 | `flow.py graph show [ID]` | The asset in short, or one node with its pins and links |
 | `flow.py graph trace ID [--up\|--down]` | Everything ID waits on, or everything that waits on ID (both by default) |
-| `flow.py graph verify` | Exit 1 when the asset was changed by hand or the log's chain is broken |
+| `flow.py graph verify` | Exit 1 when the asset was changed by hand, holds a node with no known type, or the log's chain is broken. A log line that cannot be read breaks the chain: it is named with its line number, never passed over |
 
 **During a freeze.** An edit writes tracked files. So in the main checkout every edit command (`seed`, `link`, `unlink`, `confirm`, `node`, `undo`, `repair`) is refused, exit 3 with one line naming the freeze, while the manager's freeze is on or a counted run or sweep holds or waits for the shared resource. The badge is checked first. `show`, `trace` and `verify` only read and are never refused. A worktree is never frozen.
 
@@ -509,7 +512,9 @@ An option's value follows it (`--title "x"`) or is joined to it (`--title="x"`).
 
 It works on the checkout the shell stands in. A write that would land in the main checkout (`new` there, a `build` there, or an `--out` that points into it) takes the manager's badge or the founder's (`--by "LINE"`); without it the command exits 2. Anyone else works in a worktree, or builds with an `--out` outside the main checkout. During a freeze even the manager's `new` is refused there, and a build may write only under the git-ignored output folder.
 
-**Exit codes.** 0 done. 1 a selftest or build found a problem, or `new` found the plan already there. 2 a command line that cannot be read, an unknown plan, or a write into the main checkout without the badge. 3 a write into the main checkout refused during a freeze (or while the office cannot be read, so a freeze cannot be ruled out): the same code `flow.py graph` and `gym_init.py` give.
+**One bad plan.** A wrong-typed value in a plan is one PROBLEM line for that plan. A plan that cannot be drawn at all is one PROBLEM line too, and the other plans are still listed, built and checked.
+
+**Exit codes.** 0 done. 1 a selftest or build found a problem, `show` or `trace` was asked of a plan that cannot be drawn, or `new` found the plan already there. 2 a command line that cannot be read, an unknown plan, or a write into the main checkout without the badge. 3 a write into the main checkout refused during a freeze (or while the office cannot be read, so a freeze cannot be ruled out): the same code `flow.py graph` and `gym_init.py` give.
 
 **Reads.** `NAME.plan.toml` under `paths.flow`; each step's and decision's anchor (a file and a text it must hold); the roadmap row a decision names; the office (for the badge and the freeze).
 
@@ -598,4 +603,6 @@ It runs, several at a time (`--jobs N`; `--jobs 1` for one after another), every
 | `tests/sweep_gym_test.py` | The sweep and the starter gym together: two lanes through the real runner, a command that is not found, a killed one |
 | `tests/sweep_test.py` | The sweep: its selftest, then a scratch shared resource, the freeze, a stop |
 | `tests/gym_init_test.py` | `gym_init.py` and the gym it starts: the selftest, a dev run and counted runs through its `run.py` |
+| `tests/damaged_lines_test.py` | Damaged lines in the journal, the time clock as `flow.py` reads it and the graph's edit log; wrong-typed values in the graph, the state and the plan files; the one-line end of an error no tool expected |
+| `tests/width_test.py` | The longest chain and the ready count of `flow.py` |
 | `tests/test_flow_graph.py`, `tests/test_plan_flow.py` | The road graph asset and the plan charts, and the structure of the built pages |
