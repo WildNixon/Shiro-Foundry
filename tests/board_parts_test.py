@@ -2,14 +2,19 @@
 """What board.py takes from its parts and from the tools beside it: `python tests/board_parts_test.py`.
 
   - the waiters on the map are the queue's own (rq.live), not a copy of its rules;
+  - board.py's parts (tools/board_*.py) are one module to whoever imports board: a name set there is set in every part
+    that reads it, or a test that puts its own in place would test nothing; and a part run by itself says what it is;
   - the map's open decisions and the brief say whose question it is and where it was relayed from.
 
 The project is a scratch one in a temp folder; nothing outside it is read or written.
 """
+import ast
 import contextlib
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -75,6 +80,58 @@ def decision_cases(board):
     check("a hand-typed value of the wrong kind there does not stop the map", "Which?" in page, page)
 
 
+def part_cases(board, root):
+    names = {}
+    for part in board.PARTS:
+        for k in vars(part):
+            if not k.startswith("__"):
+                names.setdefault(k, []).append(part)
+    check("two parts that have a name have the same thing under it",
+          len(names) > 200 and all(len({id(vars(p)[k]) for p in ps}) == 1 for k, ps in names.items()),
+          [k for k, ps in names.items() if len({id(vars(p)[k]) for p in ps}) > 1])
+    missed = []
+    for k, ps in names.items():
+        was, mine = getattr(board, k), object()
+        setattr(board, k, mine)
+        if getattr(board, k) is not mine or any(vars(p)[k] is not mine for p in ps) or vars(board).get(k, mine) is not mine:
+            missed.append(k)
+        setattr(board, k, was)
+        if getattr(board, k) is not was or any(vars(p)[k] is not was for p in ps):
+            missed.append(k)
+    check("each name of a part is a name of board, and one set on board is set in every part that has it", not missed, missed)
+    # a name its own part gives a new value while it runs is read there, never from an older copy
+    held = sorted(k for part in board.PARTS for n in ast.walk(ast.parse(Path(part.__file__).read_text(encoding="utf-8")))
+                  if isinstance(n, ast.Global) for k in n.names)
+    check("a name that a part sets as it runs is in that part alone, and board reads it there",
+          held and all(len(names[k]) == 1 and k not in vars(board) for k in held), held)
+    was = board.STATE
+    try:
+        board.STATE = root / "other.json"
+        board.STATE.write_text('{"now": {"headline": "elsewhere"}}', encoding="utf-8")
+        check("so a state moved by a test is the state that is read", board.read_state()[0]["now"]["headline"] == "elsewhere")
+    finally:
+        board.STATE = was
+    try:
+        board.no_such_name
+        said = "nothing"
+    except AttributeError as e:
+        said = str(e)
+    check("a name that nothing has is refused as any module refuses it", said == "module 'board' has no attribute 'no_such_name'", said)
+    for part in board.PARTS:
+        r = subprocess.run([sys.executable, part.__file__], cwd=str(root), capture_output=True, text=True, encoding="utf-8", timeout=120)
+        check(f"{Path(part.__file__).name} run by itself says it is a part of board.py (exit 2)", r.returncode == 2 and not r.stdout
+              and "is a part of board.py and has no commands of its own" in r.stderr, (r.returncode, r.stdout, r.stderr))
+    # an install is a folder of the tools alone
+    copy = root / "scripts" / "foundry"
+    copy.mkdir(parents=True)
+    for f in TOOLS.glob("*.py"):
+        shutil.copyfile(f, copy / f.name)
+    r = subprocess.run([sys.executable, str(copy / "board.py"), "selftest"], cwd=str(root), capture_output=True, text=True, encoding="utf-8", timeout=120)
+    check("selftest in a project says the cases are not installed there (exit 3)", r.returncode == 3 and "not installed here" in r.stdout, (r.returncode, r.stdout, r.stderr))
+    r = subprocess.run([sys.executable, str(copy / "board.py"), "check", "--no-build"], cwd=str(root), capture_output=True, text=True, encoding="utf-8", timeout=120)
+    check("... and the board of an installed copy runs", "shift-start check" in r.stdout and not r.stderr, (r.returncode, r.stdout, r.stderr))
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="foundry-parts-", ignore_cleanup_errors=True) as td:
         base = Path(td).resolve()
@@ -90,6 +147,7 @@ def main():
         import board
         queue_cases(board)
         decision_cases(board)
+        part_cases(board, root)
     print(f"board_parts_test: {OK} ok, {len(FAILS)} failed")
     return 1 if FAILS else 0
 
