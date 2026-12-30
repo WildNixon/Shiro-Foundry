@@ -166,6 +166,7 @@ The shape of the roadmap's ids. The table formats are in [charts.md](charts.md#t
 |---|---|---|---|
 | `board.phases_title` | `"Phases"` | `board.py` | The heading over `state.phases` on the map |
 | `board.absolute_commands` | `false` | `board.py` | `true`: the map and the check print tool commands with the host's absolute paths |
+| `board.page_entries` | `50` | `board.py` | How many log entries, notes and closed failures the map shows. Older ones are on `progress-map-older.html` beside it. The state is never trimmed |
 | `git.push` | `false` | `office.py` | The brief's push rule. `false`: "no push". `true`: "push only your own branch, never the main branch". No tool enforces it |
 | `git.merge` | `"cherry-pick by commit"` | no tool | A rule for the manager |
 | `git.worktrees` | `".claude/worktrees"` | `office.py`, `founder.py` | Named in the brief's branch line. `founder.py init` git-ignores it, and `doctor` makes it a PROBLEM when it is not ignored: an untracked worktree folder makes the main checkout read as dirty to a counted run |

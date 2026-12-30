@@ -103,6 +103,15 @@ the state does not have, 3 a rule refuses it (a linked worktree, a milestone don
 grader who is the builder, blocks replaced after work began), 4 held under a hold that looks dead, 5 not held
 (the office's lock was busy: run it again).
 
+Damaged input (a key of the wrong kind, a file cut short or not UTF-8) never stops the map: the build reads around it,
+names each part as a warning and leaves the file as it is (STATE_SCHEMA, normalize). An edit works on the file's own
+content: it keeps what it does not understand, is refused with exit 2 when it needs the damaged part, and never writes
+anything a later build cannot read. A state that is not JSON in UTF-8 stops every command with one line and exit 1. An
+error nothing foresaw is one line naming a file and exit 2; FOUNDRY_DEBUG=1 shows its traceback.
+
+The map shows the latest board.page_entries (50) log entries, notes and closed failures; older ones are on the page
+beside it (progress-map-older.html), which it links. The state itself is never trimmed.
+
 While a counted sweep or a single counted run holds or waits for the shared resource (a queue id <badge>-sweep,
 or <badge>-counted[-<lane>]), or while the office's freeze marker is on (office.py freeze on: freeze.json in the
 office, how a project with no shared resource marks a counted run), nothing in the main checkout may change: a
@@ -136,12 +145,13 @@ state yet still gets a map and a brief: each missing input is one line under Nee
 Every path, name and limit comes from the project profile (foundry_profile.py). The map and the check print
 tool commands relative to the checkout (python <paths.tools>/board.py; the profile's commands.python when it is
 set); board.absolute_commands = true prints the host's absolute paths. Standard library only (the badge plates
-are drawn by office.py); no network; only the state and the map are written.
+are drawn by office.py); no network; only the state, the map and the map's page of older entries are written.
 """
 
 import contextlib
 import copy
 import datetime as dt
+import functools
 import hashlib
 import html
 import io
@@ -153,7 +163,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections import Counter
+from collections import Counter, namedtuple
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -199,11 +209,16 @@ TOP = TIERS[0]                                            # the tier the goal is
 RES = P.get("resource.name") or "the shared resource"    # the one thing the crew queues for
 USAGE_STOP = P.get("limits.usage_stop", 80)
 PHASES_TITLE = P.get("board.phases_title", "Phases")     # the heading over state.phases, when a project has them
+# how many log entries, notes and closed failures the map itself shows; older ones are drawn on the page beside it
+PAGE_ENTRIES = P.get("board.page_entries", 50)
+if not isinstance(PAGE_ENTRIES, int) or isinstance(PAGE_ENTRIES, bool) or PAGE_ENTRIES < 1:
+    PAGE_ENTRIES = 50
 
 STALE_AFTER_H = 36  # a state older than this at shift start gets a warning
 # The map's own files: edited after the block's last commit, so they never count as "dirty",
 # and a commit that touches only them may sit on top of the hash Now names.
-MAP_FILES = {STATE_REL, MAP_REL}
+OLDER_SUFFIX = "-older.html"  # progress-map.html -> progress-map-older.html, the page of what the map leaves out
+MAP_FILES = {STATE_REL, MAP_REL, re.sub(r"\.[^./]*$", "", MAP_REL) + OLDER_SUFFIX}
 # paths whose commits do not move Now's tree: reports and notes, and a counted run's records
 RECORD_PREFIXES = tuple(str(p).replace("\\", "/").rstrip("/") + "/"
                         for p in [P.rel("reviews"), P.rel("research"), P.rel("handoff"),
@@ -363,8 +378,10 @@ def lane_key(name):
 
 
 def git(*args):
+    """git's answer, "" when there is none. --no-optional-locks: a plain `git status` refreshes .git/index under its
+    lock, and a reader (check --no-build) must neither write there nor fail another session's commit."""
     try:
-        return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True,
+        return subprocess.run(["git", "--no-optional-locks", "-C", str(ROOT), *args], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=20).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -394,7 +411,7 @@ def parse_or_none(s):
     """parse_updated, or None for a missing or hand-mangled time."""
     try:
         return parse_updated(s) if isinstance(s, str) else None
-    except ValueError:
+    except (ValueError, OverflowError, OSError):  # year 1 parses, and no zone can place it
         return None
 
 
@@ -902,33 +919,260 @@ def out_name():
         return OUT.as_posix()
 
 
-STATE_SHAPES = {"notes": ("at", "by", "text"), "log": ("date", "title"), "decisions": ("id", "question", "status")}
+class BadInput(ValueError):
+    """An input file (the state, the roadmap) or an edit that cannot be taken, as one sentence naming it."""
+
+
 SHAPE_HINT = {"notes": "`board.py note --by` builds a note", "log": "`board.py log add` builds a log entry",
               "decisions": "`board.py decide ask` builds a decision"}
+# The state's one schema, for reading and for writing (read_shape). A field is "text" (a null is an absent one), "id?"
+# (a text or null, as the tools write it), "iso" (a time), "whole", "number", "flag", "texts" (a list of texts), "from"
+# (a text or a list of them), "ticks" (checklist lines), "slots", "days", {field: kind} for an object, {"*": kind} for
+# an object with any keys, or Items for a list of objects. A key that is not named here is kept and never judged.
+Items = namedtuple("Items", "need main fields")  # the keys an item must have, the one a stray value is shown under
+_BLOCK = {"time": "text", "title": "text", "done_when": "text", "status": "text", "note": "text", "checkpoint": "id?"}
+_BLOCKER = {"what": "text", "owner": "text", "needs": "text", "fallback": "text", "shift": "id?", "at": "text"}
+_SHIFT = {"id": "text", "title": "text", "when": "text", "milestone": "text", "plan_file": "text", "crew_max": "whole",
+          "heavy_ok": "flag", "before_start": "texts", "blocks": Items((), "title", _BLOCK)}
+_GOAL = Items(("id", "title", "status"), "title",
+              {"id": "text", "title": "text", "status": "text", "lane": "text", "note": "text", "milestone": "text"})
+STATE_SCHEMA = {
+    "updated": "iso",
+    "now": {"headline": "text", "position": "text", "tree": "text", "plan_file": "text"},
+    "shift": _SHIFT,
+    "queue": Items((), "title", {**_SHIFT, "blockers": Items(("what",), "what", _BLOCKER)}),
+    "blockers": Items(("what",), "what", _BLOCKER),
+    "checklist": "ticks",
+    "log": Items(("date", "title"), "title", {
+        **dict.fromkeys(("date", "time", "slot", "title", "by", "next"), "text"),
+        **dict.fromkeys(("done", "not_done", "verdicts", "commits", "crew"), "texts")}),
+    "milestones": _GOAL, "phases": _GOAL,
+    "side_tracks": Items(("id", "title", "status"), "title",
+                         {"id": "text", "title": "text", "status": "text", "note": "text", "lanes": "texts"}),
+    "lanes": {"*": "text"},
+    "rota": {"slots": "slots", "days": "days", "rr_since": "iso"},
+    "checkpoints": Items(("lane",), "note", {
+        **dict.fromkeys(("lane", "milestone", "builder", "grader", "set_at", "note"), "text"), "shift": "id?"}),
+    "failures": Items(("id", "what"), "what", {
+        **dict.fromkeys(("id", "at", "what", "plan", "owner", "status", "note", "closed", "commit"), "text"),
+        **dict.fromkeys(("lane", "run_id", "verdict", "shift"), "id?"), "from": "from"}),
+    "notes": Items(("at", "by", "text"), "text", {"at": "text", "by": "text", "text": "text"}),
+    "research_review": Items((), "topic", {
+        **dict.fromkeys(("id", "date", "slot", "kind", "by", "topic", "report", "commit"), "text"),
+        "findings": "texts", "actions": "texts"}),
+    "usage": {"stop": "number", "reset": "iso", "points": "points"},
+    "decisions": Items(("id", "question", "status"), "question", {
+        **dict.fromkeys(("id", "asked", "by", "question", "recommend", "needed_before", "status", "answer", "answered",
+                         "brief", "note", "withdrawn", "settled", "from", "inbox", "exception"), "text"),
+        "options": "texts"}),
+    "rules": "texts", "tooling_known": "texts",
+}
+_FILL = {"id": "?", "lane": "?"}  # what a missing key reads as on the map; the status words are per list, the rest ""
+_FILL_STATUS = {"decisions": "open", "milestones": "planned", "phases": "planned", "side_tracks": "planned"}
+_OUT = object()  # read_shape's word for a value the map cannot use at all: the key reads as absent
+DAMAGE = "_damage"  # where a state read for the map keeps what was wrong with the file; never written
 
 
-def check_shape(state):
-    """A `notes` item is {at, by, text}, a `log` item {date, title} and a `decisions` item {id, question, status}; a
-    bare string or a missing key saves fine and then crashes the map's render after the commit, so write_state
-    refuses it."""
-    for key, need in STATE_SHAPES.items():
-        items = state.get(key)
-        if items is None:
-            continue
-        if not isinstance(items, list):
-            raise ValueError(f"state.{key} must be a list, not {type(items).__name__}")
-        for i, x in enumerate(items):
-            miss = [k for k in need if not isinstance(x, dict) or k not in x]
-            if miss:
-                raise ValueError(f"state.{key}[{i}] must be an object with {', '.join(need)} "
-                                 f"(missing {', '.join(miss)}): {str(x)[:80]!r}; {SHAPE_HINT[key]}")
+def said_value(v):
+    """A value from the state as a warning names it: "a number (5)", "text ('zz')", "null", "a list", "an object"."""
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return str(v).lower()
+    if isinstance(v, (int, float)):
+        try:
+            return f"a number ({str(v)[:20]})"
+        except ValueError:  # an int past the digits python prints
+            return "a number"
+    return f"text ({v[:40]!r})" if isinstance(v, str) else "a list" if isinstance(v, list) else "an object"
+
+
+def plain(v):
+    """Any value as the text the map shows for it."""
+    try:
+        return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)[:200]
+    except (ValueError, RecursionError):
+        return "?"
+
+
+def read_shape(v, kind, path, found):
+    """The value the map reads for `v`, a field of this kind (STATE_SCHEMA), or _OUT when it can use none of it. `v`
+    itself is never changed. What is wrong goes to `found` as (path, sentence). A list keeps every item in its place,
+    whatever it is: the check prints items by number, and an edit names them by that number."""
+    def bad(want):
+        found.append((path, f"is {said_value(v)}, not {want}"))
+        return _OUT
+    if isinstance(kind, Items):
+        if not isinstance(v, list):
+            return bad("a list")
+        top = path.rsplit(".", 1)[-1]
+        out = []
+        for i, x in enumerate(v):
+            at = f"{path}[{i}]"
+            miss = [k for k in kind.need if not isinstance(x, dict) or x.get(k) is None]
+            if miss or not isinstance(x, dict):
+                need = f" with {', '.join(kind.need)} (missing {', '.join(miss)})" if miss else ""
+                found.append((at, f"must be an object{need}: {plain(x)[:80]!r}"
+                              + (f"; {SHAPE_HINT[top]}" if top in SHAPE_HINT else "")))
+            y = read_shape(x, kind.fields, at, found) if isinstance(x, dict) else {kind.main: plain(x)}
+            for k in kind.need:
+                y.setdefault(k, _FILL_STATUS.get(top, "") if k == "status" else _FILL.get(k, ""))
+            out.append(y)
+        return out
+    if isinstance(kind, dict):
+        if not isinstance(v, dict):
+            return bad("an object")
+        out = dict(v)
+        for k in (list(v) if "*" in kind else [k for k in kind if k in v]):
+            out[k] = read_shape(v[k], kind.get(k) or kind["*"], f"{path}.{k}" if path else k, found)
+            if out[k] is _OUT:
+                del out[k]
+        return out
+    if kind in ("text", "id?"):
+        if v is None:
+            return None if kind == "id?" else _OUT
+        if not isinstance(v, str):
+            bad("text")
+            return _OUT if isinstance(v, (list, dict)) else plain(v)
+        return v
+    if kind == "iso":
+        return _OUT if v is None else v if parse_or_none(v) is not None else bad("a time (YYYY-MM-DDTHH:MM)")
+    if kind in ("whole", "number"):
+        if v is None:
+            return _OUT
+        n = number(v)
+        if n is not None and (kind == "number" or (n == int(n) and n >= 0)):
+            return int(n) if kind == "whole" else n
+        bad("a whole number" if kind == "whole" else "a number")
+        return int(v) if kind == "whole" and isinstance(v, str) and re.fullmatch(r"[0-9]{1,3}", v) else _OUT
+    if kind == "flag":
+        return v if isinstance(v, bool) else bad("true or false")
+    if kind == "from" and (v is None or isinstance(v, str)):
+        return v
+    if not isinstance(v, list):
+        out = bad("a list")
+        return [v] if kind == "texts" and isinstance(v, str) else out
+    if kind == "points":
+        return v  # usage_points judges each point, and the check has its own line for the bad ones
+    if kind in ("texts", "from"):
+        out = []
+        for i, x in enumerate(v):
+            if not isinstance(x, str):
+                found.append((f"{path}[{i}]", f"is {said_value(x)}, not text"))
+            out.append(plain(x))
+        return out
+    if kind == "ticks":
+        for i, x in enumerate(v):
+            if not isinstance(x, str) and not (isinstance(x, dict) and isinstance(x.get("text"), str)):
+                found.append((f"{path}[{i}]", f"is {said_value(x)}, not a line of text or an object with text"))
+        return [x if isinstance(x, (str, dict)) else plain(x) for x in v]
+    if kind == "slots":
+        out = []
+        for i, x in enumerate(v):
+            m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", str(x.get("start"))) if isinstance(x, dict) else None
+            if not m or len(m[1]) < 2 or not isinstance(x.get("id"), str) or not x["id"]:
+                found.append((f"{path}[{i}]", f"must be an object with an id and a start HH:MM: {plain(x)[:80]!r}"))
+            if m and isinstance(x.get("id"), str) and x["id"]:
+                y = read_shape(x, {"rr": "text"}, f"{path}[{i}]", found)
+                out.append({**y, "start": f"{int(m[1]):02d}:{m[2]}"})
+        return out or _OUT  # none left: the profile's slots stand, as for a state with none
+    # "days": a day that is not an object, or has no date, has its own line in the check (ends_typos)
+    out = []
+    for i, x in enumerate(v):
+        if isinstance(x, dict):
+            slots = {k: {"shift": "text", "manager": "text", "ends": "text", "note": "text"} for k in x
+                     if k != "date" and (isinstance(x[k], dict) or k in SLOT_WORDS)}
+            x = read_shape(x, slots, f"{path}[{i}]", found)
+            if "date" in x and not isinstance(x["date"], str):
+                x["date"] = plain(x["date"])
+        out.append(x)
+    return out
+
+
+def state_damage(state, view=False):
+    """What in a state does not fit STATE_SCHEMA, as [(path, sentence)]: ("failures[3].what", "is a number (5), not
+    text"). `view=True` returns (the state as the map reads it, that list); the state given is not changed."""
+    global SLOT_WORDS
+    found = []
+    rota = state.get("rota") if isinstance(state.get("rota"), dict) else {}
+    slots = rota.get("slots") if isinstance(rota.get("slots"), list) else []
+    SLOT_WORDS = {str(s.get("id")) for s in [*slots, *default_slots()] if isinstance(s, dict)}
+    out = read_shape(state, STATE_SCHEMA, "", found)
+    return (out, found) if view else found
+
+
+SLOT_WORDS = set()  # the ids of the rota's slots, for the day entries read_shape is looking at
+
+
+def damage_text(found, most=3):
+    """The first few of state_damage's findings as one text."""
+    return "; ".join(f"state.{p} {why}" for p, why in found[:most]) + (
+        f"; and {len(found) - most} more" if len(found) > most else "")
+
+
+def damage_at(state, *paths):
+    """The findings on these exact paths, or under one that ends in * ("checklist[*")."""
+    return [f for f in state_damage(state) if any(f[0].startswith(p[:-1]) if p.endswith("*") else f[0] == p for p in paths)]
+
+
+def damage_marks(state):
+    """state_damage as a count of each kind of finding, whatever place in its list it has: what a write compares."""
+    return Counter((re.sub(r"\[\d+\]", "[]", p), why.split(": ")[0]) for p, why in state_damage(state))
+
+
+def check_shape(state, known=None):
+    """Refuses (BadInput) a state with something in it that the map cannot read as it stands: a `notes` item that is
+    a bare string, a block whose time is a number. It saves fine and is wrong in every later build. `known` is
+    damage_marks of the state before the edit: damage that was already in the file is not the edit's, and it is
+    kept as it is, so one bad entry typed by hand does not stop every command."""
+    left = Counter(known or ())
+    for p, why in state_damage(state):
+        mark = (re.sub(r"\[\d+\]", "[]", p), why.split(": ")[0])
+        if left[mark] > 0:
+            left[mark] -= 1
+        else:
+            raise BadInput(f"state.{p} {why}")
+
+
+def damage_refused(fn):
+    """For the commands that change the state (they work on the file as it is, damage and all): one that trips over
+    a damaged part is refused with exit 2, naming the part, and nothing is written. An error with no damage
+    behind it goes on to main's last handler."""
+    @functools.wraps(fn)
+    def run(*a, **kw):
+        try:
+            return fn(*a, **kw)
+        except BadInput as e:
+            return refuse(f"refused: {e}. Nothing was written")
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError) as e:
+            if kw.get("state") is None and not STATE.exists():
+                raise
+            found = state_damage(kw.get("state") if kw.get("state") is not None else read_state(required=True, fill=False)[0])
+            if not found or os.environ.get("FOUNDRY_DEBUG") == "1":
+                raise
+            return refuse(f"refused: this command needs a part of {STATE.as_posix()} that cannot be read "
+                          f"({type(e).__name__}): {damage_text(found)}. Nothing was written; fix it by hand (git diff "
+                          "shows the last edit)")
+    return run
 
 
 def write_state(state, path=None):
-    """state.json in its own format, written whole or not at all (write_whole). A note or log entry of the wrong shape
-    is refused (ValueError) before anything is written."""
-    check_shape(state)
-    write_whole(path or STATE, json.dumps(state, indent=1, ensure_ascii=False) + "\n")
+    """state.json in its own format, written whole or not at all (write_whole). A state with something of the wrong
+    shape in it (check_shape) is refused (ValueError) before anything is written, but for what the file already has
+    wrong: that is kept. So is a write over a file that cannot be read: nothing here can tell what it would lose."""
+    path = Path(path or STATE)
+    if DAMAGE in state:
+        raise BadInput("this is the state as the map reads it, with its damaged parts left out, not the file's own: "
+                       "load the JSON, change it, and write that")
+    known = None
+    if path.exists():
+        try:
+            on_disk = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RecursionError) as e:
+            raise BadInput(f"{path.as_posix()} cannot be read ({e}), so it is not written over; fix it by hand") from e
+        known = damage_marks(on_disk) if isinstance(on_disk, dict) else None
+    check_shape(state, known)
+    write_whole(path, json.dumps(state, indent=1, ensure_ascii=False) + "\n")
 
 
 def write_whole(path, text):
@@ -971,38 +1215,81 @@ def default_slots():
 
 
 def normalize(state, now=None):
-    """A state someone typed by hand may lack `now`, `updated` or `shift`; the page and the brief read them, so the
-    gaps are filled in memory (never written) and the map still builds."""
+    """The state as the map, the check and the brief read it: a copy in which everything has the shape STATE_SCHEMA
+    says. What the file lacks (`now`, `updated`, `shift`) is filled, what is damaged is left out or shown as text, and
+    DAMAGE lists it for the check. In memory only: write_state refuses this copy."""
     now = now or dt.datetime.now().astimezone()
-    if not isinstance(state.get("now"), dict):
-        state["now"] = {}
+    state, found = state_damage(state, view=True)
+    state.setdefault("now", {})
     for k in ("headline", "position", "tree"):
         state["now"].setdefault(k, "")
-    if parse_or_none(state.get("updated")) is None:
-        state["updated"] = now.isoformat(timespec="minutes")
-    if not isinstance(state.get("shift"), dict):
-        state["shift"] = {}
+    state.setdefault("updated", now.isoformat(timespec="minutes"))
+    state.setdefault("shift", {})
+    state.pop(DAMAGE, None)
+    if found:
+        state[DAMAGE] = found
     return state
 
 
 def read_state(required=False, fill=True):
     """(state, True) from the state file, or (a starter state, False) when there is none yet. `required` (the edit
-    commands) and a file that is not JSON end the run with one plain line, never a traceback. fill=False (the edit
-    commands, which write the state back) leaves a hand-typed state's gaps as they are."""
+    commands) and a file that is not JSON in UTF-8 end the run with one plain line, never a traceback. fill=False (the
+    edit commands, which write the state back) gives the file's own content, its gaps and its damage as they are."""
     try:
         text = STATE.read_text(encoding="utf-8")
-    except OSError:
+    except (FileNotFoundError, NotADirectoryError):
         if required:
             raise SystemExit(f"no state yet ({STATE.as_posix()}): run board.py init first")
         return normalize(starter_state()), False
+    except OSError as e:
+        raise SystemExit(f"{STATE.as_posix()} could not be read ({e.strerror or e})")
+    except UnicodeDecodeError as e:
+        raise SystemExit(f"{STATE.as_posix()} is not UTF-8 ({e.reason} at byte {e.start}); save it as UTF-8 in the "
+                         "editor that wrote it, or take it back from git")
     try:
         state = json.loads(text)
         if not isinstance(state, dict):
             raise ValueError("the top level is not an object")
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         raise SystemExit(f"{STATE.as_posix()} is not a state the map can read ({e}); fix it by hand (git diff shows "
                          "the last edit)")
     return (normalize(state) if fill else state), True
+
+
+_ONCE = None  # {path: (text or None, why it could not be read)} while a command runs
+
+
+@contextlib.contextmanager
+def reading_once():
+    """While this is open, the roadmap and each series file are read from the disk once (file_text): one command draws
+    everything from the same text. An inner use shares the outer one's."""
+    global _ONCE
+    if _ONCE is not None:
+        yield
+        return
+    _ONCE = {}
+    try:
+        yield
+    finally:
+        _ONCE = None
+
+
+def file_text(path):
+    """(the text, "") of a UTF-8 file, (None, "") when there is none, (None, why) when it cannot be read."""
+    path = Path(path)
+    if _ONCE is not None and str(path) in _ONCE:
+        return _ONCE[str(path)]
+    try:
+        got = path.read_text(encoding="utf-8"), ""
+    except (FileNotFoundError, NotADirectoryError):
+        got = None, ""
+    except OSError as e:
+        got = None, f"could not be read ({e.strerror or e})"
+    except UnicodeDecodeError as e:
+        got = None, f"is not UTF-8 ({e.reason} at byte {e.start}); save it as UTF-8"
+    if _ONCE is not None:
+        _ONCE[str(path)] = got
+    return got
 
 
 def missing_inputs():
@@ -1024,9 +1311,8 @@ open_decisions = office.open_decisions  # the decisions that still wait on the u
 def read_roadmap():
     """The road to the goal from the roadmap: {id: (priority, status)}, the priority being the proposed one where
     the roadmap proposes a change, and the release stages, each with its exit IDs, met count and status."""
-    try:
-        text = ROADMAP.read_text(encoding="utf-8")
-    except OSError:
+    text = roadmap_text()
+    if text is None:
         return {}, []
     reqs = {m[1]: (m[3] or m[2], m[4]) for m in REQ_ROW.finditer(text)}
     stages = []
@@ -1065,11 +1351,8 @@ STARTER_MARK = "<!-- STARTER"  # the first line of the roadmap founder.py init w
 
 
 def roadmap_text():
-    """The roadmap's text, or None when there is none."""
-    try:
-        return ROADMAP.read_text(encoding="utf-8")
-    except OSError:
-        return None
+    """The roadmap's text, or None when there is none or it cannot be read (consistency says which)."""
+    return file_text(ROADMAP)[0]
 
 
 def road_is_starter(text=None):
@@ -1111,8 +1394,12 @@ def road_plan(text=None):
     stands says Decided, else "open" ("part" for half decided). Read by flow.py's own reader (flow.parse_roadmap), so
     the map, the register and the road graph mean the same rows; by this script's own rows (the profile's
     roadmap.milestone_id and roadmap.decision_id, cells split on unescaped pipes) when flow.py cannot be loaded.
-    ({}, {}) with no roadmap."""
-    text = roadmap_text() if text is None else text
+    ({}, {}) with no roadmap. The edits read it with no text given, and are refused (BadInput) while the roadmap is
+    there and cannot be read: a decision's next id, or a prune, would be worked out from half the facts."""
+    if text is None:
+        text, why = file_text(ROADMAP)
+        if why:
+            raise BadInput(f"{ROADMAP.as_posix()} {why}")
     if text is None:
         return {}, {}
     fl = flow_tool()
@@ -1186,6 +1473,10 @@ def milestone_touched(state, m):
     """Why a milestone is not the roadmap's alone to rewrite or drop, or "": anything but planned, a note, a
     forced record, a checkpoint, the shift or a queued shift that carries it, a log entry that names it."""
     mid = str(m.get("id"))
+    found = []
+    read_shape([m], _GOAL, "milestones", found)
+    if any("." in p for p, _ in found):  # a key of the wrong kind; one that is only missing is no work of anyone's
+        return "part of it cannot be read"
     if m.get("status", "planned") != "planned":
         return f"it is {m.get('status')}"
     if str(m.get("note") or "").strip():
@@ -1225,7 +1516,7 @@ def refresh_milestones(state, road_ms):
     still the roadmap's alone (milestone_touched says ""): one line per change."""
     said = []
     for m in state.get("milestones") or []:
-        r = road_ms.get(m.get("id")) if isinstance(m, dict) else None
+        r = road_ms.get(str(m.get("id"))) if isinstance(m, dict) else None
         if r is None or milestone_touched(state, m):
             continue
         for k in ("title", "lane"):
@@ -1240,7 +1531,7 @@ def prune_milestones(state, road_ms):
     line for each one kept and why)."""
     gone, kept, left = [], [], []
     for m in state.get("milestones") or []:
-        why = "" if not isinstance(m, dict) or m.get("id") in road_ms else (milestone_touched(state, m) or None)
+        why = "" if not isinstance(m, dict) or str(m.get("id")) in road_ms else (milestone_touched(state, m) or None)
         if why is None:
             gone.append(str(m.get("id")))
             continue
@@ -1326,9 +1617,8 @@ def pass_lanes(lanes):
     lane passing now). A row's lanes are the known lane names (the series, state.lanes) in its Where and note cells. Returns
     (stale, unnamed): stale rows name a lane whose newest run is not PASS, as {"id", "p", "lanes", "stale": [{"lane",
     "verdict", "run_id"}]}; unnamed rows name no known lane, as {"id", "p"}."""
-    try:
-        text = ROADMAP.read_text(encoding="utf-8")
-    except OSError:
+    text = roadmap_text()
+    if text is None:
         return [], []
     stale, unnamed = [], []
     for m in PASS_ROW.finditer(text):
@@ -1350,15 +1640,45 @@ def pass_lanes(lanes):
 RUN_ID = re.compile(r"\b(20\d{6}-\d{6}(?:-[0-9a-f]{4})?)\b")
 
 
+def read_series(f):
+    """One series file as (its points, its grader, what is wrong with it or ""). A point the map cannot read keeps its
+    place with no verdict, so a damaged newest run never lets an older PASS stand for the lane."""
+    text, why = file_text(f)
+    if text is None:
+        return [], "", why or "could not be read"
+    try:
+        d = json.loads(text)
+    except (ValueError, RecursionError) as e:
+        return [], "", f"is not JSON ({e})"
+    if not isinstance(d, dict) or not isinstance(d.get("points", []), list):
+        return [], "", f"has no list of points ({said_value(d.get('points') if isinstance(d, dict) else d)})"
+    pts, odd = [], []
+    for i, p in enumerate(d.get("points", [])):
+        q = dict(p) if isinstance(p, dict) else {}
+        wrong = [] if isinstance(p, dict) else ["not an object"]
+        for k in ("verdict", "run_id"):
+            if q.get(k) is not None and not isinstance(q[k], str):
+                wrong.append(f"{k} {said_value(q.pop(k))}")
+        if q.get("ts") is not None:
+            try:
+                local_dt(q["ts"] if number(q["ts"]) is not None else None)
+            except (TypeError, ValueError, OverflowError, OSError):
+                wrong.append(f"ts {said_value(q.pop('ts'))}")
+        if wrong:
+            odd.append(f"point {i + 1}: {', '.join(wrong)}")
+        pts.append(q)
+    meta = d.get("meta") if isinstance(d.get("meta"), dict) else {}
+    return pts, plain(meta.get("grader") or ""), (
+        f"has {len(odd)} point(s) the map cannot read whole ({'; '.join(odd[:3])}{'; …' if len(odd) > 3 else ''})" if odd else "")
+
+
 def series_runs():
     """{lane: [(run id, verdict), oldest first]} from the gym's series."""
     out = {}
     for f in sorted(SERIES.glob("*.json")):
-        try:
-            pts = json.loads(f.read_text(encoding="utf-8")).get("points", [])
-        except (OSError, ValueError):
-            continue
-        out[f.stem] = [(p["run_id"], p.get("verdict")) for p in pts if p.get("run_id")]
+        pts, _, why = read_series(f)
+        if pts or not why:
+            out[f.stem] = [(p["run_id"], p.get("verdict")) for p in pts if p.get("run_id")]
     return out
 
 
@@ -1425,48 +1745,62 @@ def stale_text(row):
 
 def read_lanes(state):
     """One record per lane, from the gym's series plus the files that exist for lanes with no run yet. A project
-    with no gym folder has only the lanes its state names; a series file that is not JSON is skipped."""
+    with no gym folder has only the lanes its state names. Each record is built on its own: a gym file that cannot be
+    read costs that lane what the file would say, `problems` keeps why for the check, and the other lanes stand."""
     lanes = {}
     for f in sorted(SERIES.glob("*.json")):
+        pts, grader, why = read_series(f)
+        rec = lanes[f.stem] = blank_lane(f.stem)
+        if why:
+            rec["problems"].append(f"{GYM_REL}/series/{f.name} {why}")
         try:
-            d = json.loads(f.read_text(encoding="utf-8"))
-            pts = d.get("points", [])
-        except (OSError, ValueError, AttributeError):
-            continue
-        last = pts[-1] if pts else None
-        first_pass = next((p for p in pts if p.get("verdict") == "PASS" and p.get("ts")), None)
-        lanes[f.stem] = {
-            "lane": f.stem,
-            "grader": d.get("meta", {}).get("grader", ""),
-            "runs": len(pts),
-            "counts": Counter(p.get("verdict") for p in pts),
-            "verdict": last.get("verdict") if last else None,
-            "prev": pts[-2].get("verdict") if len(pts) > 1 else None,
-            "n": last.get("n") if last else None,
-            "run_id": last.get("run_id") if last else None,
-            "when": local_dt(last["ts"]) if last and last.get("ts") else None,
-            "first_pass": first_pass["ts"] if first_pass else None,
-            "history": [(p.get("verdict"), p.get("run_id"), p.get("n"), p.get("ts")) for p in pts[-12:]],
-        }
-    for name in state.get("lanes", {}):
-        lanes.setdefault(name, {"lane": name, "grader": "", "runs": 0, "counts": Counter(),
-                                "verdict": None, "prev": None, "n": None, "run_id": None, "when": None,
-                                "first_pass": None, "history": []})
+            last = pts[-1] if pts else {}
+            first_pass = next((p for p in pts if p.get("verdict") == "PASS" and p.get("ts")), None)
+            rec.update({
+                "grader": grader,
+                "runs": len(pts),
+                "counts": Counter(p.get("verdict") for p in pts),
+                "verdict": last.get("verdict"),
+                "prev": pts[-2].get("verdict") if len(pts) > 1 else None,
+                "n": last.get("n"),
+                "run_id": last.get("run_id"),
+                "when": local_dt(last["ts"]) if last.get("ts") else None,
+                "first_pass": first_pass["ts"] if first_pass else None,
+                "history": [(p.get("verdict"), p.get("run_id"), p.get("n"), p.get("ts")) for p in pts[-12:]],
+            })
+        except Exception as e:  # one lane's file never takes the others' records with it
+            rec["problems"].append(f"{GYM_REL}/series/{f.name} could not be read ({type(e).__name__}: {e})")
+    named = state.get("lanes") if isinstance(state.get("lanes"), dict) else {}
+    for name in named:
+        lanes.setdefault(name, blank_lane(name))
     for name, rec in lanes.items():
-        rec["checkpoint"] = state.get("lanes", {}).get(name, "")
-        base = re.sub(r"[a-z]+$", "", name)
-        rec["prereg"] = next((p for p in (PREREG / f"{name}.json", PREREG / f"{base}.json") if p.exists()), None)
-        contract = CONTRACTS / f"{name}-artifacts.md"
-        rec["contract"] = contract if contract.exists() else None
-        rec["draft"] = bool(contract.exists() and "DRAFT" in contract.read_text(encoding="utf-8").splitlines()[0])
-        chart = CHARTS / f"{name}.html"
-        rec["chart"] = chart if chart.exists() else None
-        rec["grade"] = None
-        if rec["run_id"]:
-            hits = sorted(GRADES.glob(f"*{rec['run_id']}.md"))
-            hits = [h for h in hits if len(hits) == 1 or f"-{name}-" in h.name]
-            rec["grade"] = hits[0] if hits else None
+        rec["checkpoint"] = named.get(name, "")
+        try:
+            base = re.sub(r"[a-z]+$", "", name)
+            rec["prereg"] = next((p for p in (PREREG / f"{name}.json", PREREG / f"{base}.json") if p.exists()), None)
+            contract = CONTRACTS / f"{name}-artifacts.md"
+            if contract.exists():
+                rec["contract"] = contract
+                text, why = file_text(contract)
+                if why or not (text or "").strip():
+                    rec["problems"].append(f"{GYM_REL}/contracts/{contract.name} {why or 'is empty'}")
+                rec["draft"] = "DRAFT" in ((text or "").splitlines() or [""])[0]
+            chart = CHARTS / f"{name}.html"
+            rec["chart"] = chart if chart.exists() else None
+            if rec["run_id"]:
+                hits = sorted(GRADES.glob(f"*{rec['run_id']}.md"))
+                hits = [h for h in hits if len(hits) == 1 or f"-{name}-" in h.name]
+                rec["grade"] = hits[0] if hits else None
+        except Exception as e:
+            rec["problems"].append(f"{name}'s gym files could not be read ({type(e).__name__}: {e})")
     return dict(sorted(lanes.items(), key=lambda kv: lane_key(kv[0])))
+
+
+def blank_lane(name):
+    """The record of a lane with no run and no file."""
+    return {"lane": name, "grader": "", "runs": 0, "counts": Counter(), "verdict": None, "prev": None, "n": None,
+            "run_id": None, "when": None, "first_pass": None, "history": [], "checkpoint": "", "prereg": None,
+            "contract": None, "draft": False, "chart": None, "grade": None, "problems": []}
 
 
 def read_crew(state, now):
@@ -1787,7 +2121,7 @@ def stale_contract_pins(prereg_dir=None, root=None):
             if not f or not f.is_file():
                 continue
             body = f.read_bytes()
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError, TypeError):
             continue
         sha = hashlib.sha256(body).hexdigest()
         blob = hashlib.sha1(b"blob %d\0" % len(body) + body).hexdigest()
@@ -1840,7 +2174,13 @@ def consistency(state, lanes, facts, now, crew):
     age_h = (now - updated).total_seconds() / 3600
     if age_h > STALE_AFTER_H:
         warn.append(f"The state is {age_h / 24:.1f} days old (updated {state['updated']}); update it before trusting Now.")
+    found = state.get(DAMAGE) or []
+    if found:
+        warn.append(f"{len(found)} part(s) of {STATE_REL} cannot be read as they stand: {damage_text(found, 6)}. The map "
+                    "reads around them and leaves the file as it is; fix them by hand.")
     for rec in lanes.values():
+        for why in rec.get("problems") or []:
+            warn.append(f"{why}; {rec['lane']} is drawn without it.")
         if rec["when"] and rec["when"] > updated:
             warn.append(f"{rec['lane']} ran at {rec['when']:%Y-%m-%d %H:%M} ({rec['verdict']}), after the state's last update.")
     for group in ("milestones", "phases"):
@@ -1994,7 +2334,11 @@ def consistency(state, lanes, facts, now, crew):
     # the road to the goal: the roadmap's tables parse, and every release stage's exit ID has a requirement row
     # (a project with no roadmap yet has one line under Needs attention, not a warning)
     reqs, stages = read_roadmap()
-    if ROADMAP.is_file() and (not reqs or not stages):
+    _, unread = file_text(ROADMAP)
+    if unread:
+        warn.append(f"{ROADMAP_REL} {unread}. Road to {GOAL} is empty until then, and the roadmap's milestones and "
+                    "decisions are not checked.")
+    elif ROADMAP.is_file() and (not reqs or not stages):
         warn.append(f"{ROADMAP_REL} has no requirement rows or release stages the map can read; Road to {GOAL} is empty.")
     if ROADMAP.is_file() and flow_tool() is None:
         warn.append(f"NOTE: flow.py could not be loaded ({FLOW_ERROR}), so the map reads only numbered stages whose exit "
@@ -2010,10 +2354,7 @@ def consistency(state, lanes, facts, now, crew):
     for row in stale:
         warn.append(stale_text(row) + f"; the row counts as met as typed. Rerun the lane, or mark the row Part in {ROADMAP_REL}.")
     # a row quoting a lane's old counted run and not its newest has gone stale since that run
-    try:
-        old_runs = roadmap_runs_warning(ROADMAP.read_text(encoding="utf-8"), series_runs())
-    except OSError:
-        old_runs = None
+    old_runs = roadmap_runs_warning(roadmap_text() or "", series_runs())
     if old_runs:
         warn.append(old_runs)
     if unnamed:
@@ -2220,7 +2561,7 @@ def svg_passes(lanes, now):
         return '<p class="meta">No lane has a PASS yet.</p>'
     W, H, L, R, T, B = 960, 240, 40, 84, 12, 28
     day0 = local_dt(pts[0][0]).replace(hour=0, minute=0, second=0, microsecond=0)
-    days = (now.date() - day0.date()).days + 1
+    days = max(1, (now.date() - day0.date()).days + 1)  # a run stamped tomorrow still gets an axis
     t0, t1 = day0.timestamp(), (day0 + dt.timedelta(days=days)).timestamp()
     ymax = max(5, -(-len(pts) // 5) * 5)
 
@@ -2592,6 +2933,99 @@ def pulse_html(gm, named=()):
             + (f'<ul class="notes">{acts}</ul>' if acts else '<p>None logged.</p>') + "</div>\n</div>\n\n")
 
 
+def log_entry_html(e):
+    """One block log entry as the pages draw it."""
+    def ul(items):
+        return "<ul>" + "".join(f"<li>{esc(x)}</li>" for x in items) + "</ul>" if items else "<p>—</p>"
+    when = esc(e.get("date", "")) + (f" {esc(e['time'])}" if e.get("time") else "") + \
+        (f" · {esc(e['slot'])} slot" if e.get("slot") else "") + (f" · {esc(e['by'])}" if e.get("by") else "")
+    return (
+        f'<div class="log"><h3>{esc(e.get("title",""))} <span class="when">{when}</span></h3>'
+        f'<div class="cols"><div><div class="k">Done</div>{ul(e.get("done"))}</div>'
+        f'<div><div class="k">Not done</div>{ul(e.get("not_done"))}</div>'
+        f'<div><div class="k">Verdicts</div>{ul(e.get("verdicts"))}<div class="k">Commits</div>'
+        f'<p>{esc(", ".join(e.get("commits", [])) or "—")}</p>'
+        + (f'<div class="k">Crew</div>{ul(e["crew"])}' if e.get("crew") else "") + '</div></div>'
+        f'<p><span class="k">Next</span> {esc(e.get("next",""))}</p></div>')
+
+
+def note_html(n):
+    return f'<li><span class="meta">{esc(n.get("at", ""))} · {esc(n.get("by", ""))}</span><br>{esc(n.get("text", ""))}</li>'
+
+
+FAIL_HEAD = ('<thead><tr><th>Id</th><th>Status</th><th>When</th><th>Lane / run</th><th>What</th><th>Plan</th>'
+             '<th>Owner</th></tr></thead>')
+
+
+def fail_row(f):
+    return (
+        f"<tr><td>{esc(f.get('id'))}</td><td>{chip(f.get('status', 'open'))}</td><td style=\"white-space:nowrap\">{esc(f.get('at', ''))}</td>"
+        f"<td>{esc(f.get('lane') or '—')}{(' ' + verdict_chip(f['verdict'])) if f.get('verdict') else ''}"
+        f"{('<br><span class=meta>' + esc(f['run_id']) + '</span>') if f.get('run_id') else ''}</td>"
+        f"<td>{esc(f.get('what', ''))}</td><td>{esc(f.get('plan', ''))}</td><td>{esc(f.get('owner', ''))}</td></tr>")
+
+
+def page_split(state):
+    """What the map shows and what it leaves to the page beside it: {"log": (the latest PAGE_ENTRIES, the older),
+    "notes": ..., "failures": the closed ones ...}. The log and the notes are kept newest first; failures are
+    filed at the end of their list. The state itself is never trimmed."""
+    closed = [f for f in state.get("failures", []) if f.get("status", "open") not in ("open", "planned")][::-1]
+    return {k: (xs[:PAGE_ENTRIES], xs[PAGE_ENTRIES:]) for k, xs in
+            (("log", state.get("log", [])), ("notes", state.get("notes", [])), ("failures", closed))}
+
+
+def older_file():
+    """The page beside the map (progress-map-older.html) that holds the entries the map leaves out."""
+    return OUT.with_name(OUT.stem + OLDER_SUFFIX)
+
+
+def drawn_name():
+    """The map's path as a writing command prints it, with the page of older entries when there is one: both are
+    committed."""
+    return out_name() + (f" and {older_file().name} beside it" if older_file().exists() else "")
+
+
+def older_link(n, what, anchor):
+    """The map's line to the entries it leaves out, or ""."""
+    return (f'<p class="meta">{n} more {what} on <a href="{esc(older_file().name)}#{anchor}">the older entries\' page</a>.</p>'
+            if n else "")
+
+
+def older_page(state):
+    """The page of the log entries, notes and closed failures past the map's latest PAGE_ENTRIES, or "" when the map
+    shows them all. It carries no build time, so it changes only when an entry moves onto it."""
+    log, notes, fails = (page_split(state)[k][1] for k in ("log", "notes", "failures"))
+    if not (log or notes or fails):
+        return ""
+    none = "<p>None.</p>"
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{esc(PROJECT)} progress map: older entries</title>
+<style>{CSS}</style>
+</head>
+<body>
+<main>
+<h1>{esc(PROJECT)}: older entries</h1>
+<p class="lede">What the <a href="{esc(OUT.name)}">progress map</a> leaves out: it shows the latest {PAGE_ENTRIES} log entries, notes and closed failures. Newest first.</p>
+<h2 id="log">Block log ({len(log)})</h2>
+{chr(10).join(map(log_entry_html, log)) or none}
+<h2 id="notes">Notes ({len(notes)})</h2>
+<ul class="notes">
+{chr(10).join(map(note_html, notes)) or "<li>None.</li>"}
+</ul>
+<h2 id="failures">Closed failures ({len(fails)})</h2>
+<div class="tablewrap"><table>{FAIL_HEAD}<tbody>
+{chr(10).join(map(fail_row, fails)) or '<tr><td colspan="7">None.</td></tr>'}
+</tbody></table></div>
+</main>
+</body>
+</html>
+"""
+
+
 def render(state, lanes, facts, warns, now, crew):
     S = state
     res = read_resource(crew, now)
@@ -2700,20 +3134,8 @@ def render(state, lanes, facts, warns, now, crew):
                  "".join(f"<li>{esc(w)}</li>" for w in warns) + "</ul></div>") if warns else \
         "<div class=\"ok\">✓ The state agrees with the gym series and the git tree at build time.</div>"
 
-    log_html = []
-    for e in S.get("log", []):
-        def ul(items):
-            return "<ul>" + "".join(f"<li>{esc(x)}</li>" for x in items) + "</ul>" if items else "<p>—</p>"
-        when = esc(e.get("date", "")) + (f" {esc(e['time'])}" if e.get("time") else "") + \
-            (f" · {esc(e['slot'])} slot" if e.get("slot") else "") + (f" · {esc(e['by'])}" if e.get("by") else "")
-        log_html.append(
-            f'<div class="log"><h3>{esc(e.get("title",""))} <span class="when">{when}</span></h3>'
-            f'<div class="cols"><div><div class="k">Done</div>{ul(e.get("done"))}</div>'
-            f'<div><div class="k">Not done</div>{ul(e.get("not_done"))}</div>'
-            f'<div><div class="k">Verdicts</div>{ul(e.get("verdicts"))}<div class="k">Commits</div>'
-            f'<p>{esc(", ".join(e.get("commits", [])) or "—")}</p>'
-            + (f'<div class="k">Crew</div>{ul(e["crew"])}' if e.get("crew") else "") + '</div></div>'
-            f'<p><span class="k">Next</span> {esc(e.get("next",""))}</p></div>')
+    split = page_split(S)
+    log_html = [log_entry_html(e) for e in split["log"][0]]
 
     cp_rows = "".join(
         f"<tr><td>{esc(cp.get('lane'))}</td><td>{esc(cp.get('milestone'))}</td><td>{esc(cp.get('shift', ''))}</td>"
@@ -2723,32 +3145,27 @@ def render(state, lanes, facts, warns, now, crew):
         for cp in S.get("checkpoints", []))
     order = {"open": 0, "planned": 1, "fixed": 2, "dropped": 3}
 
-    def fail_row(f):
-        return (
-            f"<tr><td>{esc(f.get('id'))}</td><td>{chip(f.get('status', 'open'))}</td><td style=\"white-space:nowrap\">{esc(f.get('at', ''))}</td>"
-            f"<td>{esc(f.get('lane') or '—')}{(' ' + verdict_chip(f['verdict'])) if f.get('verdict') else ''}"
-            f"{('<br><span class=meta>' + esc(f['run_id']) + '</span>') if f.get('run_id') else ''}</td>"
-            f"<td>{esc(f.get('what', ''))}</td><td>{esc(f.get('plan', ''))}</td><td>{esc(f.get('owner', ''))}</td></tr>")
-
     fails_sorted = sorted(S.get("failures", []), key=lambda f: (order.get(f.get("status", "open"), 9), f.get("id", "")))
-    fail_head = ('<thead><tr><th>Id</th><th>Status</th><th>When</th><th>Lane / run</th><th>What</th><th>Plan</th>'
-                 '<th>Owner</th></tr></thead>')
     fail_rows = "".join(fail_row(f) for f in fails_sorted if f.get("status", "open") in ("open", "planned"))
-    closed = [fail_row(f) for f in fails_sorted if f.get("status", "open") not in ("open", "planned")]
-    fail_closed = (f'<details class="fold"><summary>{len(closed)} fixed or dropped</summary><div class="tablewrap"><table>'
-                   f'{fail_head}<tbody>{"".join(closed)}</tbody></table></div></details>') if closed else ""
+    shown_ids = {id(f) for f in split["failures"][0]}
+    closed = [fail_row(f) for f in fails_sorted if id(f) in shown_ids]
+    fails_older = len(split["failures"][1])
+    fail_closed = (f'<details class="fold"><summary>{len(closed) + fails_older} fixed or dropped</summary><div class="tablewrap"><table>'
+                   f'{FAIL_HEAD}<tbody>{"".join(closed)}</tbody></table></div>'
+                   f'{older_link(fails_older, "closed failure(s)", "failures")}</details>') if closed else ""
     new_reports = "".join(
         f"<li><strong>R{r['seq']}</strong> by {esc(r['id'])} at {local_dt(r['at']):%m-%d %H:%M}: {esc(r.get('what', ''))}"
         + (f" · {esc(r['lane'])}" if r.get("lane") else "") + (f" {verdict_chip(r['verdict'])}" if r.get("verdict") else "")
         + (f"<br><span class=\"meta\">Proposed plan: {esc(r['plan'])}</span>" if r.get("plan") else "") + "</li>"
         for r in untriaged(S, crew))
     open_fails = sum(1 for f in S.get("failures", []) if f.get("status", "open") in ("open", "planned"))
-    note_items = [f'<li><span class="meta">{esc(n.get("at", ""))} · {esc(n.get("by", ""))}</span><br>{esc(n.get("text", ""))}</li>'
-                  for n in S.get("notes", [])]
+    note_items = [note_html(n) for n in split["notes"][0]]
     notes = "".join(note_items[:6])
-    notes_more = (f'<details class="fold"><summary>{len(note_items) - 6} older notes</summary><ul class="notes">'
-                  f'{"".join(note_items[6:])}</ul></details>') if len(note_items) > 6 else ""
+    notes_more = ((f'<details class="fold"><summary>{len(note_items) - 6} older notes</summary><ul class="notes">'
+                   f'{"".join(note_items[6:])}</ul></details>') if len(note_items) > 6 else ""
+                  ) + older_link(len(split["notes"][1]), "note(s)", "notes")
     log_top, log_more = fold(log_html, 3, "{n} older block log entries")
+    log_more += older_link(len(split["log"][1]), "log entries", "log")
 
     def bullets(xs):
         return f'<ul class="tl">{"".join(f"<li>{esc(x)}</li>" for x in xs)}</ul>' if xs else "—"
@@ -2890,7 +3307,7 @@ def render(state, lanes, facts, warns, now, crew):
 <h2 id="failures">Failures and action plans</h2>
 <p class="sub">Open and planned first. The crew reports with <code>office.py fail</code>; the manager files each report here with a plan and an owner.</p>
 <div class="tablewrap"><table>
-{fail_head}
+{FAIL_HEAD}
 <tbody>{fail_rows or '<tr><td colspan="7">None open or planned.</td></tr>'}</tbody>
 </table></div>
 {fail_closed}
@@ -2954,7 +3371,7 @@ def render(state, lanes, facts, warns, now, crew):
     </ol>
     <pre><code>{esc(BOARD)} check</code></pre>
     <ol start="3">
-      <li>Commit <code>{esc(STATE_REL)}</code> and <code>{esc(MAP_REL)}</code> with the block's last commit.</li>
+      <li>Commit <code>{esc(STATE_REL)}</code> and <code>{esc(MAP_REL)}</code> with the block's last commit{f", and <code>{esc(older_file().name)}</code> beside the map" if any(older for _, older in split.values()) else ""}.</li>
       <li>When the last block is done or skipped: <code>board.py promote</code> moves the first queued shift into <code>shift</code> and its blockers into <code>blockers</code> (the standing ones stay); then set its <code>when</code> (<code>board.py shift set</code>), update Now, commit. A new shift plan is added to the queue (<code>board.py queue add</code>), never written over <code>shift</code>.</li>
     </ol>
   </div>
@@ -2992,11 +3409,27 @@ class MapNotDrawn(Exception):
         self.result = result
 
 
-def write_map(text, waits=(0.2, 0.4, 0.8)):
-    """Puts the map in place, trying again after each wait: another process may hold the file open for a moment."""
+def write_older(text):
+    """Puts the older entries' page in place when what it says has changed. One from before is kept up to date, and
+    says so when the map shows everything again."""
+    f = older_file()
+    if not text and not f.exists():
+        return
+    text = text or (f"<!doctype html>\n<meta charset=\"utf-8\">\n<title>{esc(PROJECT)}: older entries</title>\n"
+                    f"<p>None: the <a href=\"{esc(OUT.name)}\">progress map</a> shows every entry.</p>\n")
+    if file_text(f)[0] != text:
+        write_whole(f, text)
+
+
+def write_map(text, waits=(0.2, 0.4, 0.8), older=""):
+    """Puts the map in place, trying again after each wait: another process may hold the file open for a moment. The
+    page of older entries goes first, so the map never links one that is not there."""
+    # half of a surrogate pair in a hand-typed text is no reason to have no map
+    text, older = (x.encode("utf-8", "replace").decode("utf-8") for x in (text, older))
     for wait in (*waits, None):
         try:
             OUT.parent.mkdir(parents=True, exist_ok=True)
+            write_older(older)
             return write_whole(OUT, text)
         except OSError:
             if wait is None:
@@ -3007,21 +3440,23 @@ def write_map(text, waits=(0.2, 0.4, 0.8)):
 def build(write=True):
     """Reads everything and (unless write is False) writes the map; MapNotDrawn when its file cannot be put in place.
     A project with no state yet is drawn from a starter state held in memory; nothing but the map is written."""
-    state, _ = read_state()
-    lanes = read_lanes(state)
-    facts = git_facts()
-    now = dt.datetime.now().astimezone()
-    crew = read_crew(state, now)
-    warns = consistency(state, lanes, facts, now, crew)
-    if write:
-        page = render(state, lanes, facts, warns, now, crew)
-        try:
-            write_map(page)
-        except OSError as e:
-            raise MapNotDrawn(e, (state, lanes, facts, warns, now, crew)) from e
+    with reading_once():
+        state, _ = read_state()
+        lanes = read_lanes(state)
+        facts = git_facts()
+        now = dt.datetime.now().astimezone()
+        crew = read_crew(state, now)
+        warns = consistency(state, lanes, facts, now, crew)
+        if write:
+            page = render(state, lanes, facts, warns, now, crew)
+            try:
+                write_map(page, older=older_page(state))
+            except OSError as e:
+                raise MapNotDrawn(e, (state, lanes, facts, warns, now, crew)) from e
     return state, lanes, facts, warns, now, crew
 
 
+@damage_refused
 def init_state():
     """`init`: writes the starter state when the project has none. An existing state is never overwritten (exit 3)."""
     if STATE.exists():
@@ -3056,9 +3491,10 @@ def init_state():
     return 0
 
 
+@damage_refused
 def promote():
     """Moves the first queued shift into "shift" once every block of the current one is done or skipped."""
-    state, _ = read_state(required=True)
+    state, _ = read_state(required=True, fill=False)
     queue = state.get("queue", [])
     blocks = state.get("shift", {}).get("blocks", [])
     if not queue:
@@ -3067,6 +3503,10 @@ def promote():
         return refuse("the current shift still has pending blocks; mark them done or skipped first")
     old_id = state.get("shift", {}).get("id")
     nxt = queue.pop(0)
+    lacks = [k for k in ("id", "title", "blocks") if not nxt.get(k)]
+    if lacks:
+        return refuse(f"refused: the next queued shift ({nxt.get('id') or nxt.get('title') or 'the first'}) has no "
+                      f"{' and no '.join(lacks)}; take it out (board.py queue rm) or fix it by hand")
     new_blockers = [dict(b, shift=nxt["id"]) for b in nxt.pop("blockers", [])]
     state["shift"] = {"id": nxt["id"], "title": nxt["title"],
                       "when": nxt.get("when", "not started; it starts on the user's call"),
@@ -3074,7 +3514,7 @@ def promote():
                       **{k: nxt[k] for k in ("milestone", "crew_max", "heavy_ok") if k in nxt},
                       "before_start": nxt.get("before_start", []), "blocks": nxt["blocks"]}
     # the finished shift's own blockers go with it; the standing ones (untagged) stay
-    state["blockers"] = new_blockers + [b for b in state.get("blockers", []) if b.get("shift") != old_id]
+    state["blockers"] = new_blockers + [b for b in state.get("blockers", []) if not old_id or b.get("shift") != old_id]
     state["queue"] = queue
     state["updated"] = dt.datetime.now().astimezone().isoformat(timespec="minutes")
     write_state(state)
@@ -3164,7 +3604,7 @@ def check(state, lanes, facts, warns, now, crew, rebuilt=True):
             print(f"    ! {w}")
     else:
         print("  warnings: none; the state agrees with the gym series and the git tree")
-    print(f"  map: {out_name()} ({'rebuilt' if rebuilt else 'not rebuilt'})")
+    print(f"  map: {drawn_name()} ({'rebuilt' if rebuilt else 'not rebuilt'})")
     return 1 if warns else 0
 
 
@@ -3211,7 +3651,7 @@ def load_json_arg(value, what):
         return json.loads(Path(s).read_text(encoding="utf-8-sig")), None
     except OSError as e:
         return None, f"{what} {s}: the file could not be read ({e.strerror or e})"
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         return None, f"{what} {s[:60]}: not JSON ({e})"
 
 
@@ -3258,8 +3698,8 @@ def same_badge(a, b):
 
 
 def blocks_problem(blocks, where):
-    """Why a list of blocks (a shift plan's) cannot be taken, or None: each is an object with a title, and none has
-    a status yet but pending."""
+    """Why a list of blocks (a shift plan's) cannot be taken, or None: each is an object with a title, its fields
+    are of the kind the map reads (STATE_SCHEMA), and none has a status yet but pending."""
     if not isinstance(blocks, list) or not blocks:
         return f"{where} must be a list of blocks, at least one"
     for i, b in enumerate(blocks, 1):
@@ -3267,6 +3707,10 @@ def blocks_problem(blocks, where):
             return f"{where}: block {i} must be an object with a title"
         if b.get("status", "pending") != "pending":
             return f"{where}: block {i} is {b.get('status')!r}; a planned block is pending"
+    found = []
+    read_shape(blocks, _SHIFT["blocks"], where, found)
+    if found:
+        return f"{found[0][0]} {found[0][1]}"
     return None
 
 
@@ -3337,8 +3781,9 @@ def edit_more(cmd, opts, flags, pos, state, now):
 
     def add_note(line):
         notes = listed("notes")
-        if notes is not None:
-            notes.insert(0, {"at": stamp, "by": text("by") or "board.py", "text": line})
+        if notes is None:  # the note is all that is left of what was removed: without it the item would be lost
+            raise BadInput("state.notes is not a list, and what this command removes is kept there; fix it by hand first")
+        notes.insert(0, {"at": stamp, "by": text("by") or "board.py", "text": line})
 
     rota = state.get("rota") if isinstance(state.get("rota"), dict) else None
     slots = (rota or {}).get("slots") or default_slots()
@@ -3346,6 +3791,13 @@ def edit_more(cmd, opts, flags, pos, state, now):
     worked_on = {"checkpoint": "checkpoints", "blocker": "blockers", "checklist": "checklist", "queue": "queue"}.get(cmd)
     if worked_on and listed(worked_on) is None:
         return no(f"state.{worked_on} is not a list; fix it by hand first")
+
+    def keep(*paths):
+        """Refuses an edit that would write over something in the file that cannot be read: it is someone's, and
+        only a person can say what it meant."""
+        found = damage_at(state, *paths)
+        if found:
+            raise BadInput(f"{damage_text(found)}, and this command would write over it; fix it by hand first")
 
     if cmd == "log":
         log = listed("log")
@@ -3390,6 +3842,7 @@ def edit_more(cmd, opts, flags, pos, state, now):
                 return no(f"--tree takes a commit hash (7 to 40 hex digits) or auto; not {tree!r}")
             if git("rev-parse", "--git-dir") and git("cat-file", "-t", tree) != "commit":
                 return no(f"--tree {tree}: git knows no such commit here")
+        keep("now")
         if not isinstance(state.get("now"), dict):
             state["now"] = {}
         for k in ("headline", "position"):
@@ -3410,6 +3863,7 @@ def edit_more(cmd, opts, flags, pos, state, now):
             raw = text("rr-min") or str(P.get("slots.review_window_min", 90))
             if not re.fullmatch(r"[0-9]+", raw):
                 return no(f"--rr-min takes whole minutes; not {raw!r}")
+            keep("rota.slots*")
             try:
                 rota["slots"] = rr_slots(slots, int(raw))
             except (ValueError, KeyError, TypeError) as e:
@@ -3456,6 +3910,7 @@ def edit_more(cmd, opts, flags, pos, state, now):
             at = next((i for i, e in enumerate(days) if isinstance(e, dict) and
                        (str(e.get("date")) < day["date"] if newest_first else str(e.get("date")) > day["date"])), len(days))
             days.insert(at, day)
+        keep(f"rota.days[{days.index(day)}].{sid}")
         entry = day[sid] if isinstance(day.get(sid), dict) else {}
         for k, v in new.items():
             if v:
@@ -3542,12 +3997,14 @@ def edit_more(cmd, opts, flags, pos, state, now):
         if verb == "reset":
             if args:
                 return no(usage)
+            keep("checklist[*")
             cl[:] = [check_item(c)[0] for c in cl]
             return 0, f"checklist: every tick cleared ({len(cl)} line(s))"
         n = index(args[0], cl, "line") if len(args) == 1 else None
         if n is None:
             return no(usage.replace("<n>", f"<1-{len(cl)}>"))
         if verb == "done":
+            keep(f"checklist[{n}]")
             cl[n] = {"text": check_item(cl[n])[0], "done": stamp}
             return 0, f"checklist line {n + 1} ticked"
         gone = cl.pop(n)
@@ -3563,6 +4020,7 @@ def edit_more(cmd, opts, flags, pos, state, now):
             why = why or blocks_problem(blocks, "--file")
             if why:
                 return no(why)
+            keep("shift.blocks*")
             begun = [str(b.get("time") or i) for i, b in enumerate(shift.get("blocks") or [], 1)
                      if isinstance(b, dict) and b.get("status") in ("done", "in-progress", "partial", "skipped")]
             if begun:
@@ -3619,6 +4077,10 @@ def edit_more(cmd, opts, flags, pos, state, now):
             why = blocks_problem(q.get("blocks"), "blocks")
             if why:
                 return no(why)
+            found = []
+            read_shape(q, STATE_SCHEMA["queue"].fields, "", found)
+            if found:
+                return no(f"the queued shift's {found[0][0]} {found[0][1]}")
             if q["id"] in shift_ids(state):
                 return no(f"the shift id {q['id']} is already used (the shift and the queue: {', '.join(shift_ids(state))})")
             at = len(queue)
@@ -3771,6 +4233,7 @@ def edit_more(cmd, opts, flags, pos, state, now):
     return 0, said
 
 
+@damage_refused
 def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
     """The manager's routine state edits, so a round needs no scratch script. Each one sets `updated` to now and
     keeps the file's format; the caller rebuilds (main does). Only the manager runs these. The usage lines below and
@@ -3828,6 +4291,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
             pos.append(a)
     if state is None:
         state, _ = read_state(required=True, fill=False)
+    known_bad = damage_marks(state)  # what is wrong with the file already: kept as it is, and never the edit's fault
     now = at or dt.datetime.now().astimezone()
     if cmd == "decide":
         decs = state.setdefault("decisions", [])
@@ -3957,6 +4421,9 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
                 raise ValueError("a percent is 0 to 100")
         except ValueError:
             return refuse(usage_line)
+        found = damage_at(state, "usage", "usage.reset", "usage.points")
+        if found:
+            raise BadInput(f"{damage_text(found)}; fix it by hand first")
         u = state.setdefault("usage", {"stop": USAGE_STOP, "points": []})
         if reset is not None:
             old = parse_or_none(u.get("reset"))
@@ -3976,7 +4443,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
         split = lambda s: [x.strip() for x in str(s or "").split("|") if x.strip()]
 
         def next_id(items, prefix):
-            nums = [int(m.group(1)) for x in items for m in [re.fullmatch(prefix + r"(\d+)", str(x.get("id", "")))] if m]
+            nums = [int(m.group(1)) for x in items if isinstance(x, dict) for m in [re.fullmatch(prefix + r"(\d+)", str(x.get("id", "")))] if m]
             return f"{prefix}{(max(nums) if nums else 0) + 1:03d}"
         if cmd == "fail" and pos[:1] == ["set"]:
             # one that is filed: its status, plan or owner, with a dated note of why. Before this there was no
@@ -4063,6 +4530,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
         if opts.get("note"):
             b["note"] = (b["note"] + "; " if b.get("note") else "") + f"{now:%H:%M %m-%d} {opts['note']}"
         said = f"block {pos[0]} ({b.get('time', '')}) is {pos[1]}"
+    check_shape(state, known_bad)  # also for an edit that is only held: one the write would refuse is refused now
     if not write:
         print(said + " (checked, not written)")
         return 0
@@ -5300,11 +5768,41 @@ def selftest():
 
 
 def main(argv):
+    """The command line. What no command foresaw ends in one line that names the file to look at, and exit 2; with
+    FOUNDRY_DEBUG=1 the traceback is shown instead."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # a console may default to a legacy code page
-    cmd = argv[1] if len(argv) > 1 else "build"
-    if cmd == "selftest":
+    if argv[1:2] == ["selftest"]:
         return selftest()
+    try:
+        with reading_once():
+            return command(argv)
+    except Exception as e:
+        if os.environ.get("FOUNDRY_DEBUG") == "1":
+            raise
+        print(f"board.py {' '.join(map(str, argv[1:2])) or 'build'} stopped: {type(e).__name__}: "
+              f"{' '.join(str(e).split())[:300]}. Look at {blamed_file(e)} first. What it said it did above this line is "
+              "done. FOUNDRY_DEBUG=1 shows the traceback.", file=sys.stderr)
+        return 2
+
+
+def blamed_file(e):
+    """The file an unforeseen error most likely comes from: the one the system names, else the crew office's folder when
+    the error passed through a tool that reads it, else the state."""
+    if isinstance(e, OSError) and e.filename:
+        return str(e.filename)
+    tb = e.__traceback__
+    while tb:
+        if Path(tb.tb_frame.f_code.co_filename).name in ("office.py", "journal.py"):
+            with contextlib.suppress(Exception):
+                return office.office_dir().as_posix()
+        tb = tb.tb_next
+    return STATE.as_posix()
+
+
+def command(argv):
+    """One command, as main runs it."""
+    cmd = argv[1] if len(argv) > 1 else "build"
     if cmd in ("-h", "--help", "help"):
         print(__doc__)
         return 0
@@ -5419,7 +5917,7 @@ def write_command(cmd, argv):
     if sweeps:
         return held_command(cmd, argv, sweeps)
     if cmd in ("build", "init", "promote") + EDITS:
-        print((f"wrote {out_name()}; " if drawn else "") + f"{len(result[3])} warning(s)")
+        print((f"wrote {drawn_name()}; " if drawn else "") + f"{len(result[3])} warning(s)")
         for w in result[3]:
             print(f"  ! {w}")
         return 1 if cmd == "build" and not drawn else rc

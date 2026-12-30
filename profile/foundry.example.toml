@@ -93,6 +93,7 @@ block_id = '[QP]\d+[a-z]?'      # how a push block's title opens on the map: Q1,
 [board]
 phases_title = "Phases"         # the heading over state.phases
 absolute_commands = false       # true: the map prints tool commands with absolute paths
+page_entries = 50               # log entries, notes and closed failures on the map; older ones go on a page beside it
 
 [git]
 push = false                    # the brief says "no push" unless this is true (then: only your own branch)

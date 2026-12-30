@@ -327,6 +327,32 @@ no state yet (~/myproject/docs/progress/state.json): run board.py init first
 
 The edit command exits 1 and writes nothing. The project is not founded. Run `python scripts/foundry/founder.py init`. A manager who sees this stops and tells the user to run `/foundry-founder found`.
 
+### Parts of the state cannot be read
+
+```
+2 part(s) of docs/progress/state.json cannot be read as they stand: state.failures[0] must be an object with id, what (missing id, what): 'typed by hand'; state.shift.blocks[0].time is a number (5), not text. The map reads around them and leaves the file as it is; fix them by hand.
+```
+
+Someone typed the state by hand, and a value has the wrong kind. The places count from 0. Everything else on the map stands. Nothing repairs the file for you: correct each part by hand, or take the file back from git.
+
+An edit that does not touch the damaged part works and keeps it. One that needs it, or would write over it, exits 2, names it and writes nothing:
+
+```
+refused: this command needs a part of ~/myproject/docs/progress/state.json that cannot be read (AttributeError): state.failures is text ('zz'), not a list. Nothing was written; fix it by hand (git diff shows the last edit)
+```
+
+### A file "is not UTF-8"
+
+An editor saved the state or the roadmap in another encoding. For the state, every command stops with that line (exit 1) and writes nothing. For the roadmap it is a warning: the map is drawn without the road, and an edit that reads the roadmap (`decide ask`, `decide adopt`, `milestone sync`) is refused until it is saved as UTF-8.
+
+### "board.py ... stopped"
+
+```
+board.py check stopped: RuntimeError: ... Look at ~/myproject/docs/progress/state.json first. What it said it did above this line is done. FOUNDRY_DEBUG=1 shows the traceback.
+```
+
+Exit 2: an error the tool did not foresee. Look at the named file. To report it, set `FOUNDRY_DEBUG=1`, run the command again and send the traceback.
+
 ### The roadmap names a milestone or a decision the state lacks
 
 ```
