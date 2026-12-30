@@ -827,8 +827,8 @@ def selftest():
                list(road_ms) == ["M1", "M8"] and road_ms["M8"]["title"] == "Polish: the last pass"
                and {k: d["state"] for k, d in road_decs.items()} == {"D6": "answered", "D7": "open"}, (road_ms, road_decs))
         w = board.road_warnings(saved())
-        expect("the check names the milestone the state lacks and the open decision the register lacks, each with its command",
-               len(w) == 2 and "M8" in w[0] and "milestone sync" in w[0] and "M1," not in w[0]
+        expect("the check names the milestone the state lacks, the open decision the register lacks and the open one with no "
+               "row in the roadmap, each with its command", len(w) == 3 and "D3" in w[2] and "graph node add" in w[2] and "M8" in w[0] and "milestone sync" in w[0] and "M1," not in w[0]
                and "decide adopt D7" in w[1] and "D6" not in w[1], w)
         rc, said = ed("decide", "ask", "--by", "FDR-1", "--question", "After the roadmap's own?")
         expect("decide ask numbers after the roadmap's highest decision too", rc == 0 and said.startswith("D8 filed"), said)

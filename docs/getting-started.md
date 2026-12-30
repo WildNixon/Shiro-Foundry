@@ -87,7 +87,7 @@ The starter roadmap's first line is `<!-- STARTER ...`: its rows are examples. W
 | `--resource NAME` | Name the one shared resource (a VM, a GPU, a device) in the profile. Leave it out when the crew shares nothing. |
 | `--gym` | Also run `gym_init.py init` (see the next section). |
 
-The state keeps its own copy of the slot hours, the usage stop and the headcount, and that copy wins. To start with your own numbers, set `[slots]`, `limits.usage_stop` and `limits.crew_max` in the profile now, delete `docs/progress/state.json` and run `founder.py init` again: it writes the state from the profile. The founder does this with you if you have not.
+The state keeps its own copy of the slot hours, the usage stop and the headcount, and that copy wins. To start with your own numbers, set `[slots]`, `limits.usage_stop` and `limits.crew_max` in the profile now, delete `docs/progress/state.json` and run `founder.py init` again: it writes the state from the profile. After a later change of the profile, `board.py check` names a stop or slot hours that differ, with the command that settles it. The founder does this with you if you have not.
 
 It creates no office folder. The office (`out/foundry/`) appears with the first badge.
 
@@ -159,7 +159,7 @@ note: out/ is not git-ignored here. A run's folder is out/gym/<lane>/<run id>/, 
 Do the three things it says:
 
 1. Put the three lines under `[measure]` in `.foundry/foundry.toml`. `counted` is the command the manager queues and the sweep runs, with `<lane>` replaced. `dev` marks a job as a dev run in the queue. `selftest` is named in every builder's brief. `gym_init.py` prints them with `python`, or with the profile's `commands.python` when that is set; write the interpreter your crew should use.
-2. Check `.gitignore`. `founder.py init` ignores the office, the built pages, the sweep folders (`/out/sweeps/`) and the worktrees folder, and `/out/gym/` with `--gym`. If you scaffolded the gym with `gym_init.py init` instead, add `/out/gym/` yourself: a counted run refuses a tree with any untracked path in it. Ignoring all of `out/` in one line does the same. Add `__pycache__/` too if your project does not ignore it: the tools leave that folder in `scripts/foundry/`.
+2. Check `.gitignore`. `founder.py init` ignores the office, the built pages, the sweep folders (`/out/sweeps/`), the worktrees folder and `__pycache__/`, and `/out/gym/` with `--gym`. If you scaffolded the gym with `gym_init.py init` instead, add `/out/gym/` yourself: a counted run refuses a tree with any untracked path in it. Ignoring all of `out/` in one line does the same.
 3. Run the checks:
 
 ```
@@ -323,7 +323,7 @@ python scripts/foundry/board.py decide ask --by FDR-1 --question "Backups: on ev
 ```
 
 ```
-D3 filed (open; it waits on the user)
+D3 filed (open; it waits on the user). Next: D3 gets its row in docs/ROADMAP.md's decisions table (the founder's edit; a manager names D3 in its proposal), then flow.py graph node add D3 and graph link D3 <what it gates>. Until then the flow shows what it gates as ready
 ```
 
 ```

@@ -22,7 +22,7 @@ You plan it. The user approves it. The managers run it.
 
 ## The draft
 
-`founder.py push new <name>` writes the starter under `paths.handoff` in the main checkout (`<date>-<name>-draft.md`) with what the state already knows. Never run it during a freeze or a counted run. Fill it in:
+`founder.py push new <name>` writes the starter under `paths.handoff` (`<date>-<name>-draft.md`) of the checkout you run it from, with what the state already knows. In the main checkout it is refused during a freeze or a counted run; in your own worktree it is not. Fill it in:
 
 ```
 # <Name>: draft

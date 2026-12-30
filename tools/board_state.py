@@ -129,7 +129,8 @@ EDIT_OPTS = {"note": ("by",), "usage": ("stop", "reset", "badge", "when"), "bloc
              "rr": ("kind", "by", "topic", "report", "commit", "finding", "action", "slot", "date"),
              "decide": ("by", "question", "options", "recommend", "needed-before", "brief", "words", "note", "id",
                         "from-inbox", "exception", "asked-by", "said-in")}
-EDIT_FLAGS = {"milestone": ("force", "prune"), "decide": ("refresh",), "shift": ("workflow-ok", "off")}  # options that take no value
+EDIT_FLAGS = {"milestone": ("force", "prune"), "decide": ("refresh",), "shift": ("workflow-ok", "off"),
+              "rota": ("from-profile",)}  # options that take no value
 FILE_OPTS = ("file", "crew-file")  # options whose value is a JSON file (or the JSON itself, as a held edit keeps it)
 MILESTONE_STATUSES = ("done", "partial", "in-progress", "planned")
 # each form of the newer edit commands: (command, verb or None) -> the options it takes, and its usage line
@@ -141,7 +142,7 @@ EDIT_FORMS = {
     ("rota", "set"): (("date", "slot", "shift", "manager", "ends", "note"),
                       'rota set --date YYYY-MM-DD --slot <slot id> [--shift <shift id>] [--manager MGR-n] [--ends HH:MM] '
                       '[--note "text"]'),
-    ("rota", "slots"): (("rr-min",), "rota slots [--rr-min <minutes>]"),
+    ("rota", "slots"): (("rr-min", "from-profile"), "rota slots [--from-profile] [--rr-min <minutes>]"),
     ("checkpoint", "add"): (("lane", "milestone", "builder", "grader", "note", "block"),
                             'checkpoint add --lane L --milestone M [--builder <badge id>] [--grader <badge id>] '
                             '[--note "text"] [--block <n>]'),
@@ -249,11 +250,12 @@ def git_facts():
     head = git("rev-parse", "--short", "HEAD") or "?"
     branch = git("rev-parse", "--abbrev-ref", "HEAD") or "?"
     # git() strips the output, so the first line may have lost its leading status column: split, don't slice
-    dirty = [l for l in git("status", "--porcelain", "--untracked-files=no").splitlines()
-             if l.strip() and l.split(maxsplit=1)[-1].strip('"') not in MAP_FILES]
+    lines = [l for l in git("status", "--porcelain", "--untracked-files=normal").splitlines() if l.strip()]
+    untracked = [l for l in lines if l.startswith("?? ")]  # a folder with nothing tracked in it is one line
+    dirty = [l for l in lines if not l.startswith("?? ") and l.split(maxsplit=1)[-1].strip('"') not in MAP_FILES]
     last = git("log", "-1", "--date=format:%Y-%m-%d %H:%M", "--format=%ad\t%s")
     last_date, _, last_subject = last.partition("\t")
-    return {"head": head, "branch": branch, "dirty": dirty, "last_date": last_date, "last_subject": last_subject}
+    return {"head": head, "branch": branch, "dirty": dirty, "untracked": untracked, "last_date": last_date, "last_subject": last_subject}
 
 
 def local_dt(ts):
@@ -563,7 +565,7 @@ STATE_SCHEMA = {
     "usage": {"stop": "number", "reset": "iso", "points": "points"},
     "decisions": Items(("id", "question", "status"), "question", {
         **dict.fromkeys(("id", "asked", "by", "question", "recommend", "needed_before", "status", "answer", "answered",
-                         "brief", "note", "withdrawn", "settled", "from", "inbox", "exception", "asked_by", "relayed_from"), "text"),
+                         "brief", "note", "withdrawn", "taken_back", "settled", "from", "inbox", "exception", "asked_by", "relayed_from"), "text"),
         "options": "texts"}),
     "rules": "texts", "tooling_known": "texts",
 }

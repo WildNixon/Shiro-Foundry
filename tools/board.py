@@ -31,11 +31,15 @@
     python board.py decide answer D7 --words "the user's own words" [--said-in <session>]
                              record the answer (empty words are refused), and the session the words were typed in
     python board.py decide withdraw D7 --note "text"                   the question no longer needs an answer
+    python board.py decide withdraw D7 --words "the user's own words" [--note "text"]
+                             an answered decision the user takes back: it reads withdrawn, keeps its answer, and keeps
+                             these words beside it. The new question is a new decision
     python board.py decide adopt D2 [--by MGR-1] [--needed-before M3]
                              a register entry for a decision the roadmap's table already names, under the same
                              id: the question from its row, answered where the roadmap says Decided, else open
                              (refused, exit 2, when the register has the id or the roadmap does not). `decide
-                             ask` takes the id after the highest of the register and the roadmap together (the
+                             ask` prints what a new question still needs (its row in the roadmap's decisions table,
+                             which `check` asks for too, then its node and link in the road graph); it takes the id after the highest of the register and the roadmap together (the
                              ids are the profile's roadmap.decision_id; --id <id> names one where that is not a
                              prefix and a number)
     python board.py decide adopt D2 --refresh
@@ -58,6 +62,10 @@
                              write each slot's research-and-review window from its start (default: the
                              profile's slots.review_window_min), and set rota.rr_since to now when it is
                              missing: the check holds every later slot to its window
+    python board.py rota slots --from-profile [--rr-min 90]
+                             take the slots' ids and start times from the profile's [slots] into the state, which is
+                             the copy in force (the check says when the two differ), each with its window from the
+                             new start, as long as it was; rota.rr_since stays as it is
     python board.py checkpoint add --lane G1 --milestone M1 [--builder EMP-3] [--grader EMP-4] [--note "text"]
                              [--block 3]          a gym checkpoint (and "checkpoint": G1 on block 3 of the
                              shift); a grader who is the builder is refused
@@ -230,7 +238,9 @@ def check(state, lanes, facts, warns, now, crew, rebuilt=True):
     age_h = (now - (parse_or_none(S.get("updated")) or now)).total_seconds() / 3600
     print(f"{PROJECT} progress map, shift-start check at {now:%Y-%m-%d %H:%M}")
     print(f"  state updated {S['updated']} ({age_h:.0f} h ago)")
-    print(f"  tree {facts['branch']} {facts['head']} {'dirty' if facts['dirty'] else 'clean'}; last commit {facts['last_date']} \"{facts['last_subject']}\"")
+    # a counted run is refused on an untracked file too, so "clean" alone would promise too much
+    loose = f", {len(facts['untracked'])} untracked" if facts.get("untracked") else ""
+    print(f"  tree {facts['branch']} {facts['head']} {'dirty' if facts['dirty'] else 'clean'}{loose}; last commit {facts['last_date']} \"{facts['last_subject']}\"")
     print(f"  now: {S['now']['headline']}")
     print(f"       {S['now']['position']}")
     print(f"  shift: {S.get('shift', {}).get('title', '')}")
@@ -405,7 +415,8 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
     out = {
         "warnings": warns,
         "at": now.isoformat(timespec="minutes"),
-        "tree": {"branch": facts["branch"], "head": facts["head"], "dirty": len(facts["dirty"])},
+        "tree": {"branch": facts["branch"], "head": facts["head"], "dirty": len(facts["dirty"]),
+                 "untracked": len(facts.get("untracked") or [])},
         "now": S["now"],
         "slot": {"id": slot, "start": t(s0), "end": t(s1), "rota": entry},
         "shift": {k: shift.get(k) for k in ("id", "title", "milestone", "crew_max", "heavy_ok", "workflow_ok", "when")},
@@ -513,6 +524,7 @@ def decide_list(args):
     print(f"{len(shown)} decision(s)" + (" open" if "--open" in args else f", {len(open_decisions(state))} open"))
     for d in shown:
         tail = (f" -> {d.get('answer')}" if d.get("status") == "answered" else
+                f" (taken back by the user: \"{d['taken_back']}\"; the answer was: {d.get('answer')})" if d.get("taken_back") else
                 f" (withdrawn: {d.get('note', '')})" if d.get("status") == "withdrawn" else
                 (f" [recommended: {d['recommend']}]" if d.get("recommend") else "")
                 + (f" [needed before {d['needed_before']}]" if d.get("needed_before") else ""))

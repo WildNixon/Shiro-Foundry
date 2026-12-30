@@ -34,6 +34,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -582,6 +583,7 @@ class Profile:
         self.main = Path(main)      # the main checkout: the office and the live state are here
         self.file = file            # the toml read, or None when the defaults stand alone
         self.problems = []          # what was wrong with the file, for `where` and the tools' doctor lines
+        self.given = {}             # what the file itself says, no default filled in
 
     def get(self, key, default=None):
         cur = self.data
@@ -651,6 +653,55 @@ class Profile:
                if isinstance(v, str) and len(v) == 5 and v[2] == ":"]
         return sorted(out, key=lambda s: s["start"])
 
+    def sets(self, section, key):
+        """Whether the user wrote this key (the file, or an override in the environment), so that it is no default."""
+        table = self.given.get(section)
+        return (isinstance(table, dict) and key in table) or f"FOUNDRY_{section}_{key}".upper() in os.environ
+
+    def slots_misread(self):
+        """The keys of [slots] that are a slot's start mistyped ("8:00", "25:00", "8am"), as `key = "value"`: slots() reads
+        no such slot, or one no clock has, so taking it at its word would drop a slot. An empty text is a slot left out."""
+        time = re.compile(r"\s*\d{1,2}\s*(?:[:.h]\s*\d{0,2})?\s*(?:[ap]\.?m\.?)?\s*", re.I)
+        return [f'{k} = "{v}"' for k, v in (self.get("slots") or {}).items()
+                if isinstance(v, str) and v.strip() and k != "round_every" and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v)
+                and (k in DEFAULTS["slots"] or time.fullmatch(v) or (len(v) == 5 and v[2] == ":"))]
+
+    def slots_over(self, now):
+        """The slots the user's [slots] make of a rota whose hours are `now` ({id: start}): the ones the user wrote as they
+        are written, and a default the user never wrote only where the rota has it, at the rota's own hour."""
+        out = [s if not now or self.sets("slots", s["id"]) else {**s, "start": now[s["id"]]}
+               for s in self.slots() if not now or self.sets("slots", s["id"]) or s["id"] in now]
+        return sorted(out, key=lambda s: str(s["start"]))
+
+    def state_differs(self, state, board="board.py"):
+        """The usage stop and the slot hours the state is run by where the profile says something else, one sentence
+        each with the command that settles it. The state's copy is the one in force; a key the user never wrote in the
+        profile is a default and says nothing against it, and a part of the state that cannot be read has its own line."""
+        out = []
+        usage, rota = (state.get(k) if isinstance(state.get(k), dict) else {} for k in ("usage", "rota"))
+        stop, own = usage.get("stop"), self.get("limits.usage_stop")
+        if isinstance(stop, (int, float)) and not isinstance(stop, bool) and self.sets("limits", "usage_stop") and stop != own:
+            out.append(f"The profile's limits.usage_stop is {own} and the usage stop in force is the state's, {stop}: run {board} "
+                       f"usage <percent used now> --stop {own}, or write {stop} into the profile when that is the user's.")
+
+        def hours(slots):
+            got = {}
+            for s in slots if isinstance(slots, list) else []:
+                m = re.fullmatch(r"([01]?\d|2[0-3])(?::([0-5]\d))?", str(s.get("start")).strip()) if isinstance(s, dict) else None
+                if m and s.get("id") is not None:
+                    got[str(s["id"])] = f"{int(m[1]):02d}:{m[2] or '00'}"
+            return got
+        theirs, bad = hours(rota.get("slots")), self.slots_misread()
+        mine = hours(self.slots_over(theirs))
+        if bad:  # until it is mended, taking the profile's hours over would lose a slot
+            out.append(f"The profile's [slots] have a start that is no HH:MM ({', '.join(bad)}), so that slot is not read: write "
+                       'it as five characters, "08:00", or "" to leave the slot out.')
+        elif theirs and mine != theirs and any(self.sets("slots", k) for k in mine):
+            say = lambda h: ", ".join(f"{k} {v}" for k, v in sorted(h.items(), key=lambda kv: kv[1]))
+            out.append(f"The profile's [slots] say {say(mine)} and the slot hours in force are the state's, {say(theirs)}: run "
+                       f"{board} rota slots --from-profile, or write the state's into the profile when those are the user's.")
+        return out
+
 
 def load(start=None, strict=True):
     """The profile for the checkout `start` lies in (a script's __file__, a folder, or the working directory).
@@ -663,7 +714,7 @@ def load(start=None, strict=True):
     root = checkout(start)
     main = main_checkout(root)
     data = copy.deepcopy(DEFAULTS)
-    file, problems = None, []
+    file, problems, given = None, [], {}
     env = os.environ.get("FOUNDRY_PROFILE")
     candidates = [Path(env)] if env else [root / ".foundry" / "foundry.toml", main / ".foundry" / "foundry.toml"]
     if env and not Path(env).is_file():  # a mistyped name must not mean "the defaults"
@@ -678,7 +729,7 @@ def load(start=None, strict=True):
                     problems.extend(f"{c}: {w}" for w in wrong)
                 else:
                     _merge(data, doc)
-                    file = c
+                    file, given = c, doc
             except UnicodeDecodeError as e:  # saved as UTF-16 by an editor or a shell redirect
                 problems.append(f"{c}: not UTF-8 text ({e.reason} at byte {e.start}); save it as UTF-8")
             except (OSError, ValueError, RecursionError) as e:  # TOMLDecodeError is a ValueError
@@ -687,7 +738,7 @@ def load(start=None, strict=True):
     _env_overrides(data)
     problems += _effort_problems({k.upper(): v for k, v in data["effort"].items()}, "FOUNDRY_EFFORT_{}")  # an override's
     p = Profile(data, root, main, file)
-    p.problems = problems
+    p.problems, p.given = problems, given
     if problems and strict and not _only_asks(sys.argv[1:]):
         for line in problems:
             print(f"foundry: the profile cannot be read: {line}", file=sys.stderr)

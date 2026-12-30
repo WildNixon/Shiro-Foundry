@@ -729,8 +729,16 @@ def graph_drift(G, ms, decisions, stages, state):
     blocks = {m["id"] for b in state["shift"]["blocks"] for m in [re.match(r"\s*(?P<id>" + flow_graph.BLOCK + r")\b", b["title"])] if m}
     bad = [f"{k} is a {t} in {ROADMAP} or the map and has no node in the graph (graph node add {k})"
            for k, t in sorted(real.items(), key=lambda kv: mnum(kv[0])) if k not in G["nodes"]]
-    bad += [f"graph node {k} ({n['type']}) is no longer in {ROADMAP} or the map (graph node rm {k})"
-            for k, n in G["nodes"].items() if n["type"] != "block" and k not in real]
+    asked = {str(d.get("id")) for d in state.get("decisions") or [] if isinstance(d, dict) and d.get("status", "open") == "open"} \
+        if isinstance(state.get("decisions"), list) else set()
+    for k, n in G["nodes"].items():
+        if n["type"] == "block" or k in real:
+            continue
+        if n["type"] == "decision":  # the graph draws the roadmap's decisions; the register alone gives it no row to read
+            bad.append(f"graph node {k} (decision) has no row in {ROADMAP}'s decisions table" + (
+                ", and the register has it open: the founder adds the row" if k in asked else f" (graph node rm {k})"))
+        else:
+            bad.append(f"graph node {k} ({n['type']}) is no longer in {ROADMAP} or the map (graph node rm {k})")
     for e in G["edges"]:
         for end in (e["from"], e["to"]):
             if end not in G["nodes"] and end not in blocks:

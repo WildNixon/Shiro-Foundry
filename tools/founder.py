@@ -4,12 +4,13 @@
     python founder.py init [--project NAME] [--resource NAME] [--gym]
                                  found a project: write the starter profile (.foundry/foundry.toml), the rules
                                  file, a starter roadmap, the state (through board.py init) and the git-ignore
-                                 lines for the office and the built pages. --gym also scaffolds a starter gym
-                                 (gym_init.py init). Never overwrites: a file that exists is kept and named
+                                 lines for the office, the built pages and Python's bytecode. --gym also scaffolds a
+                                 starter gym (gym_init.py init). Never overwrites: a file that exists is kept and named
     python founder.py doctor [--selftest]
                                  is the foundry installed and whole: the interpreter, the profile, every tool,
                                  the files install.py wrote (.foundry/installed.json) against those on the disk,
-                                 every skill, the office ignored by git, the state, the roadmap, the hooks.
+                                 every skill, the office and the tools' bytecode ignored by git, the state (and where its
+                                 usage stop or slot hours are not the profile's), the roadmap, the hooks.
                                  --selftest also runs each tool's selftest that is here: in a project the checks
                                  of its roadmap and its plans (flow.py, plan_flow.py), in the Shiro Foundry
                                  repository the tools' own too. Exit 1 when a PROBLEM line printed
@@ -18,8 +19,9 @@
                                  gaps, decisions that gate what is queued, failures with no plan, usage against
                                  the stop, and what flow.py and board.py found. Writes nothing
     python founder.py push new NAME [--title TEXT] [--by FDR-1]
-                                 a push plan's starter file under paths.handoff, with the usage budget, the
-                                 shared resource's seats and the open decisions filled in from the state
+                                 a push plan's starter file under paths.handoff of the checkout you stand in, with the
+                                 usage budget, the shared resource's seats and the open decisions filled in from the
+                                 state. In the main checkout it is refused (exit 3) during a freeze or a counted run
     python founder.py selftest   this tool's own cases (in the Shiro Foundry repository only)
 
 The founder writes what the manager runs (the roadmap, the profile, the queue of shifts, the decision register);
@@ -90,12 +92,21 @@ def git(root, *args):
     return run(["git", "-C", str(root), *args], root, timeout=30)
 
 
-def ignored(root, rel):
-    """True/False when git can say whether `rel` is ignored; None outside a repository."""
-    code, _, err = git(root, "check-ignore", "-q", rel.rstrip("/") + "/x")
+def ignored(root, rel, leaf="x"):
+    """True/False when git can say whether a file in the folder `rel` is ignored; None outside a repository."""
+    code, _, err = git(root, "check-ignore", "-q", rel.rstrip("/") + "/" + leaf)
     if code in (0, 1):
         return code == 0
     return None
+
+
+def bytecode_ignored(P):
+    """Whether git ignores the bytecode Python leaves beside the tools (paths.tools), as ignored() says it; True when
+    the tools lie outside the project, whose tree then never holds it."""
+    rel = P.rel("tools").replace("\\", "/").strip("/")
+    if Path(P.rel("tools")).is_absolute() or rel.startswith(".."):
+        return True
+    return ignored(P.main, (rel + "/" if rel not in ("", ".") else "") + "__pycache__", "x.cpython-311.pyc")
 
 
 def read_json(path):
@@ -176,9 +187,12 @@ def cmd_init(argv):
             continue
         if ignored(root, rel) is not True and f"/{rel}/" not in have.split():
             add.append(f"/{rel}/")
+    # the tools leave their bytecode beside them, and a counted run refuses a tree with any untracked file
+    if bytecode_ignored(P) is not True and "__pycache__/" not in have.split():
+        add.append("__pycache__/")
     if add:
         with open(gi, "a", encoding="utf-8", newline="\n") as f:
-            head = "# Shiro Foundry: the crew office, built pages, run folders and crew worktrees\n"
+            head = "# Shiro Foundry: the crew office, built pages, run folders, crew worktrees and bytecode\n"
             f.write(("" if have.endswith("\n") or not have else "\n") + ("" if "# Shiro Foundry:" in have else head)
                     + "\n".join(add) + "\n")
         out.append(f"added   .gitignore: {', '.join(add)}")
@@ -464,6 +478,9 @@ def cmd_doctor(argv):
     if wt and not Path(wt).is_absolute() and ignored(root, wt) is False:
         say("PROBLEM", f"git.worktrees ({wt}) is not git-ignored: the first crew worktree would make the main checkout "
                        "read as dirty to a counted run (add it to .gitignore)")
+    if bytecode_ignored(P) is False:
+        say("PROBLEM", f"Python's bytecode ({P.rel('tools')}/__pycache__) is not git-ignored: running a tool leaves untracked "
+                       "files, and a counted run is refused on one (add `__pycache__/` to .gitignore)")
     # main_branch is what every badge is cut from and what handin's walls stand on
     mb = str(P.get("main_branch") or "").strip() or "main"
     code, _, _ = git(root, "rev-parse", "--verify", "--quiet", mb + "^{commit}")
@@ -495,6 +512,9 @@ def cmd_doctor(argv):
         f"state {P.rel('state')}" + ("" if P.path("state").is_file() else " is missing (`board.py init`)"))
     if P.path("state").is_file() and read_json(P.path("state")) is None:
         say("PROBLEM", f"state {P.rel('state')} is not valid JSON")
+    state = read_json(P.path("state"))
+    for text in P.state_differs(state) if isinstance(state, dict) else []:
+        say("note", text)
     if P.path("roadmap").is_file():
         text = P.path("roadmap").read_text(encoding="utf-8", errors="replace")
         say("note" if text.startswith("<!-- STARTER") else "ok",
@@ -535,6 +555,46 @@ def roadmap_rows(P, text):
     row = re.compile(rf"^\| ({rid}) \| ({tier})(?:→(?:{tier})\*)? \| (PASS|Part|Planned|Decided|Open) \|([^\n]*)$", re.M)
     return [{"id": m.group(1), "tier": m.group(2), "status": m.group(3), "rest": m.group(4), "at": m.start()}
             for m in row.finditer(text)]
+
+
+def gate_reader(P, text, state):
+    """A function from an open decision's Needed before to what of the current or a queued shift it holds up, as words, or
+    "". The cell names milestones and stages, bare, several, or with the ids that wait ("M2 (DATA-01), R1"). A milestone
+    gates when a shift carries it; a stage when the shifts carry every open milestone that closes what its exit waits
+    on, so that the plan reaches the exit (flow.py's reading of the roadmap)."""
+    carried = {str(s.get("milestone")).strip() for s in [state.get("shift"), *(state.get("queue") or [])]
+               if isinstance(s, dict) and s.get("milestone")}
+    late = [str(x) for x in [*(P.get("roadmap.late_stages") or []), P.get("roadmap.goal") or "1.0"]]
+    stage_id = "|".join([str(P.get("roadmap.stage_id") or r"R\d"), *map(re.escape, late)])
+    ms_id = P.get("roadmap.milestone_id") or r"M\d+"
+    # the parentheses are looked at, not taken: in "R1 (M2)" the milestone is named too. A range names both its ends
+    name = re.compile(rf"(?<![\w.])(?<![^\W\d]-)(?:(?P<ms>{ms_id})|(?P<stage>{stage_id}))(?!\w)(?!\.\d)"
+                      r"(?:'s exit)?\s*(?:(?=\((?P<ids>[^)]*)\)))?")
+    planned = {m.group("ms") or m.group("stage") for text_ in carried for m in name.finditer(text_)}
+    done = {m.get("id") for m in state.get("milestones") or [] if isinstance(m, dict) and m.get("status") == "done"}
+    try:
+        import flow
+        reqs, stages, ms, *_ = flow.parse_roadmap(text)
+        ids_in = flow.ids_in
+    except Exception:  # noqa: BLE001 - flow.py's own selftest line says what is wrong; the milestones are still read
+        reqs, stages, ms, ids_in = {}, {}, {}, lambda t, parens=False: []
+
+    def feeds(sid, only):
+        wait = {i for i in only or stages.get(sid, {}).get("ids", []) if i in reqs and reqs[i]["status"] not in MET}
+        return {k for k, m in ms.items() if k not in done
+                and (wait & set(m["closes"]) or any(k in reqs[i]["where"] for i in wait))}
+
+    def held(cell):
+        out = []
+        for m in name.finditer(cell):
+            sid = m.group("ms") or m.group("stage")
+            need = feeds(sid, ids_in(m.group("ids") or "", parens=True)) if m.group("stage") else set()
+            if sid in planned:
+                out.append(f"a shift carries {sid}")
+            elif need and need <= planned:
+                out.append(f"the shifts reach {sid} with {', '.join(sorted(need))}")
+        return "; ".join(dict.fromkeys(out)) or ("a shift carries it" if cell in carried else "")
+    return held
 
 
 def audit(P, at=None):
@@ -595,14 +655,15 @@ def audit(P, at=None):
     F["queued_shifts"] = len(queue)
     if text and rows and not queue and any(r["tier"] == top and r["status"] not in MET for r in rows):
         out["problems"].append(f"the queue is empty and {top} requirements are still open: plan the next shifts")
-    planned = {str(s.get("milestone")) for s in [shift, *queue] if s and s.get("milestone")}
+    held = gate_reader(P, text, state)
     gating, old = [], []
     for d in state.get("decisions") or []:
         if d.get("status") != "open":
             continue
-        nb = str(d.get("needed_before") or "")
-        if nb and nb in planned:
-            gating.append(f"{d.get('id')}: {d.get('question', '')[:90]} (needed before {nb}, which is queued)")
+        nb = str(d.get("needed_before") or "").strip()
+        why = held(nb)
+        if why:
+            gating.append(f"{d.get('id')}: {d.get('question', '')[:90]} (needed before {nb}: {why})")
         try:
             asked = dt.datetime.fromisoformat(str(d.get("asked")))
             if asked.tzinfo is None:
@@ -746,7 +807,18 @@ def cmd_push(argv):
         print("refused: the push needs a name (letters, digits, dashes)")
         return 2
     t = now()
-    path = P.path("handoff") / f"{t:%Y-%m-%d}-{name}-draft.md"
+    # the checkout the shell stands in: a draft written from a worktree is committed on its branch
+    path = P.local("handoff") / f"{t:%Y-%m-%d}-{name}-draft.md"
+    here = P.root.resolve() == P.main.resolve()
+    if here or (P.main.resolve() in path.resolve().parents and P.root.resolve() not in path.resolve().parents):
+        try:
+            import flow_graph
+            why = flow_graph.freeze_refusal("push new", P.main, P.path("office"))
+        except ImportError as e:  # not known is not "no freeze"
+            why = f"push new: a freeze cannot be ruled out ({e}); nothing written."
+        if why:
+            print(f"refused: {why}" + (" Or run it from your own worktree: the draft is written there." if here else ""))
+            return 3
     if path.exists():
         print(f"refused: {path} exists")
         return 2

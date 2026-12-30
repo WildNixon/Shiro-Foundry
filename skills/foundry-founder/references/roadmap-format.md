@@ -208,7 +208,7 @@ some IDs.
 The table and the decision register (`state.decisions`, written by `board.py decide`) share their ids.
 `board.py decide adopt D<n>` gives a row its register entry, `decide adopt D<n> --refresh` reads a reworded row
 again, and `board.py decide ask` gives a new question the id after the highest of both. `board.py check` warns when
-the table names an open decision the register lacks, when the two disagree on whether one is answered, when a row
+the table names an open decision the register lacks, when the register has an open one with no row here, when the two disagree on whether one is answered, when a row
 was not read, and when one id stands in two rows.
 
 ## The starter's first line

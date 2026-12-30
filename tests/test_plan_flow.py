@@ -596,7 +596,7 @@ def main():
         check("trace up finds what comes first", plan_flow.traced(edges, "A2", True) == ["A1"], plan_flow.traced(edges, "A2", True))
         check("trace down finds what follows", plan_flow.traced(edges, "S1", False) == ["S2", "L1"], plan_flow.traced(edges, "S1", False))
         code, out, _ = call(root, "trace", "demo", "A2", "--up")
-        check("trace prints one line a way", code == 0 and out.strip() == "before A2 (1): A1", out)
+        check("trace prints one line a way, a step's stage with what comes before it included", code == 0 and out.strip() == "before A2 (3): A1, S1, Q1", out)
         code, out, _ = call(root, "show", "demo", "Q1")
         check("show prints a node with its links", code == 0 and "decision Q1" in out and "goes out: S2" in out, out)
         check("show of an unknown id fails", call(root, "show", "demo", "ZZ")[0] == 2)

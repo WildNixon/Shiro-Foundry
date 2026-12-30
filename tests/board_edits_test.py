@@ -662,8 +662,10 @@ def main():
     rc2, o2 = pb("decide", "adopt", "D5", "--refresh")
     expect("--refresh never rewrites an entry a person answered here, nor one a badge adopted (exit 2)",
            rc == 2 and rc2 == 2 and pstate.read_bytes() == was, o + o2)
-    (pl / "docs" / "ROADMAP.md").write_text(real.replace("Open: one file, or a folder of files", "**Decided:** one file"),
-                                           encoding="utf-8", newline="\n")
+    # the roadmap gets the answer, and a row for D3, which was asked in the register only
+    (pl / "docs" / "ROADMAP.md").write_text(
+        re.sub(r"(?m)^(\| D2 \|.*)$", r"\1\n| D3 | Which font? | Open: any | the user | — |",
+               real.replace("Open: one file, or a folder of files", "**Decided:** one file")), encoding="utf-8", newline="\n")
     rc, o = pb("check")
     warns = [l for l in o.splitlines() if l.strip().startswith("!")]
     expect("with the state brought to the real roadmap, the check has no warning about the roadmap",
