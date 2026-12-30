@@ -27,7 +27,7 @@ The app's tools named here (`start_session`, `get_session`, `get_usage`, `list_s
 - A start's model override may not take. Read the new session's model (`get_session`), set it with `set_session_model` if it is wrong, and confirm before you send "carry on". A model change applies from the session's next turn.
 - `office.py hire` prints the model a hire runs on (`model: <id>`, and `Model:` in the brief) when the profile's `[models]` or `[flagged.<title>]` names one, or the hire gave `--model`. The tool sets no session's model: start the session on it, or switch it before the brief. A temp runs on the model its Agent call names.
 - `set_session_model` may be bounced by a hook on the first call. Re-issue it with exactly the input the error quotes. **A bounced call goes alone:** send it in a response of its own, never together with a message or another call, because one bounced call voids every other call sent with it.
-- `set_session_effort` is denied in auto mode. A bench keeps the effort the user opened it at, so ask for the effort you need when the pool is opened.
+- `set_session_effort` is denied in auto mode. A bench keeps the effort the user opened it at, so ask for the effort you need when the pool is opened: the level the profile's `[effort]` names for the title, which `office.py hire` prints (`effort: <level>`). A temp gets it when you start it.
 - If a session's model was switched mid-job, its hand-in says which model built which commit.
 
 ## Temps (subagents)

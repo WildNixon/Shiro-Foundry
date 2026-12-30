@@ -209,6 +209,18 @@ reviewer = "claude-sonnet-5-5"
 
 In the starter profile the `[models]` header and its lines are commented out. Uncomment the header together with the lines you want. A table may be declared only once in the file: a second `[models]` header (or a second `[hooks]`, which the starter does declare) breaks the file, and a broken profile stops every tool.
 
+`[effort]` maps a title or a role to how hard it thinks: `low`, `medium`, `high`, `xhigh` or `max`. Any other value is a profile error, and every tool stops with exit 2. It is read as `[models]` is, the title before the role. `hire` prints `effort: <level>` and the brief an `Effort:` line. The tool sets no session's effort: the manager passes the level when it starts a temp, and asks the user to open a session at it.
+
+```toml
+[effort]
+reviewer = "high"
+grader = "high"
+scout = "low"
+triager = "low"
+```
+
+It ships empty, and a hire then runs at whatever its session was opened at. The lines above are the starter profile's commented example: measured on no project yet. To set your own from a result, run the effort lane on the job ([gym.md](gym.md#a-lane-on-the-effort-axis)).
+
 `[flagged.<title>]` marks a title whose work gets a heavy review:
 
 ```toml

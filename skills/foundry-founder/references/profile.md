@@ -19,6 +19,7 @@ Every key is optional and has a default. `foundry_profile.py show` prints the pr
 | `[board]` | `phases_title`; `absolute_commands` (true: the map and the check print tool commands with the host's absolute paths; default: relative to the checkout) | Nothing |
 | `[git]` | Whether the crew may push, how branches merge, where worktrees go | **Whether the crew may push** (default: never) |
 | `[titles.<name>]` | An extra hire card, or a change to a built-in one (below) | Only when a kind of work needs rules no built-in card has |
+| `[effort]` | How hard each title or role thinks: low, medium, high, xhigh or max. Any other word is a profile error | Nothing at first: it ships empty, and a level is set from a gym lane's result |
 | `[models]`, `[flagged.<title>]` | The model each title or role runs on; titles whose commits carry a trailer and get a heavy review | Which work they want on which model |
 | `[crews.<name>]` | Other crews that work this way and where their lessons arrive from | Whether lessons should carry between their projects |
 | `[hooks]` | The files only a tool may write, when they are not the road graph's two | Nothing |

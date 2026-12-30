@@ -1,6 +1,11 @@
 # The employee brief
 
-`office.py hire` prints the badge line and the brief's skeleton: the badge, the line that says to load the `foundry-employee` skill first, the clock-in command with the interpreter and tool paths resolved, the job, done-when, the title's card ("Your card (title)"), the `Model:` line and a flagged title's trailer rule when the profile has them, the lane, the files with the push rule, how it reaches the shared resource, the estimate, the Tests line, the known tooling bugs and the report commands. A session starts knowing only its brief, so add what it needs above that skeleton, in your own words. Never write "based on the findings": say what the findings are.
+`office.py hire` prints the badge line and the brief's skeleton, in two parts:
+
+1. **What is the same for every hire of the title:** the line that says to load the `foundry-employee` skill and clock in before any other work, the title's card ("Your card (title)"), the `Model:` line, the `Effort:` line and a flagged title's trailer rule when the profile has them, the report commands with the interpreter and tool paths resolved, the branch and hand-in rules, the known tooling bugs.
+2. **The badge's own lines, from `Your badge:` on:** the clock-in command with the badge line, the job, done-when, the lane, the files with the push rule, how it reaches the shared resource, the limits, the base check, the Tests line, the estimate and the manager.
+
+Two briefs of one title are the same text down to `Your badge:`, so a prompt cache can reuse it. Put nothing above the skeleton and change nothing in its first part. A session starts knowing only its brief, so add what it needs below the skeleton, in your own words. Never write "based on the findings": say what the findings are.
 
 ## Titles
 
@@ -24,6 +29,7 @@ A title is a card of rules, not a rank. It says what an employee does, what it m
 - **A step sheet for the user carries its commit.** Whoever writes one (usually a scout) puts the commit it was checked at on its first line, and checks every file:line it cites against the current tip. It never reuses an older sheet's cites: they go stale silently.
 - **`--role` alone** (`builder`, `grader`, `reviewer`, `scout`) hires on that role's own card. Give `--title`, so the roster and the brief say what the job is.
 - **Model tiers.** The profile's `[models]` table maps a title or a role to a model (the title is looked up first); empty means the session's own. `hire` prints it (`model: <id> ...` after the hire line, `Model: <id>` in the brief). `hire --model ID` names another for this hire and keeps it on the roster. You still start or switch the session on it (`app.md`, "Models"): the tool sets no session's model.
+- **Effort.** The profile's `[effort]` table maps a title or a role to `low`, `medium`, `high`, `xhigh` or `max`, read as `[models]` is. `hire` prints `effort: <level>` and the brief an `Effort:` line. Pass it when you start a temp; for a session, ask the user to open it at that level (`app.md`, "Models"): the tool sets none. The table ships empty; a level comes from a gym lane's result (`gym_init.py lane add <lane> --template effort`), not from a guess.
 - **A flagged title** (a `[flagged.<title>]` table in the profile, for example a security fixer): it runs on the model that table names, every commit ends with the table's trailer, and its commits get an in-depth review by the next slot's reviewer. `hire` prints all of it into the brief, refuses a `--model` other than the table's unless `--force-model` is given (only on the user's word), and `handin` makes a commit of that badge without the trailer line a PROBLEM. A commit built on another model names that model instead.
 - **Verdict words.** A grader hands in one of PASS, MARGINAL, FAIL, MEASURING, VOID, STARVED, SATURATED (a test pinned at its maximum). The runner and `board.py` know no other word. `office.py fail --verdict` takes any text, so write the word as the grade file has it.
 - **A project's own title** is a card in the profile, `[titles.<name>]` with `like = "<a built-in card>"` and any of `role`, `kinds`, `does`, `may_write`, `hands_in`, `independent`; the founder writes it (the `foundry-founder` skill, `references/profile.md`). `hire --title <name>` then takes it. Ask for one only when its rules differ from every card above.
@@ -81,6 +87,8 @@ A title is a card of rules, not a rank. It says what an employee does, what it m
 ## Example (a grader session)
 
 ```
+<the skeleton office.py hire printed>
+
 **G1 grader** - pins the builder's answers and grades the counted G1 run.
 
 M1 startup (shift m1-startup, slot day). The contract is gym/contracts/G1-artifacts.md (<commit>);
@@ -99,8 +107,6 @@ While you wait on the builder's dev run or the counted run, post `progress --wai
 at once.
 A dev run of a timing check takes `--all-seats`; a one-seat run shares the machine, so say which bars it
 cannot decide.
-
-<the skeleton office.py hire printed>
 ```
 
 ## Research and review briefs

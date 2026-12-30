@@ -444,22 +444,25 @@ hired EMP-01 m1-builder (builder, session); crew 1 of 4 on start
 badge: FB1 ID:EMP-01 NAME:M1-BUILDER ROLE:BUILDER KIND:SESSION SHIFT:START SLOT:SWING ISSUED:1795554920 SIG:6TNBQE54VOAJ33GL
 
 --- brief (paste into start_session's prompt or the Agent prompt) ---
-You are a My Project employee, badge EMP-01 (m1-builder, builder), hired by the manager MGR-1.
-First invoke the foundry-employee skill and follow it. Then clock in before any other work:
-    python ~/myproject/scripts/foundry/office.py clock-in --badge "FB1 ID:EMP-01 NAME:M1-BUILDER ... SIG:6TNBQE54VOAJ33GL"
+You are a My Project employee, title builder. Clocking in comes before any other work: first invoke the foundry-employee skill and follow it, then run the clock-in command printed under `Your badge:` near the end of this brief. It holds your signed badge line, which every command below takes where it says <your badge line>. Your job, your files and your time are there too: read to the end before you start.
 
-Job: M1: the app starts and shows one screen; write the G1 contract first
-Done when: the contract is committed; the app starts; a dev run is dry-graded GO by the G1 grader
 Your card (builder): role builder; hired as session or temp
     Does: builds what the job names, with the tests that show it works
     May write: the files its badge owns, in its own worktree or on its own branch
     Hands in: its commits, the tests it ran with their results, and a report through handin
+...
+
+Your badge: EMP-01 (m1-builder, builder), hired by the manager MGR-1. Clock in with it before any other work:
+    python ~/myproject/scripts/foundry/office.py clock-in --badge "FB1 ID:EMP-01 NAME:M1-BUILDER ... SIG:6TNBQE54VOAJ33GL"
+
+Job: M1: the app starts and shows one screen; write the G1 contract first
+Done when: the contract is committed; the app starts; a dev run is dry-graded GO by the G1 grader
 Lane: G1
-Files you own: src/, gym/contracts/G1-artifacts.md (touch nothing else; git add -- <paths> only; no push)
+Files you own: gym/contracts/G1-artifacts.md, src/ (touch nothing else; git add -- <paths> only; no push)
 ...
 ```
 
-The brief goes on with the branch rule, the tests to run, and the exact `progress`, `fail`, `handin` and `clock-out` commands. The manager finishes it, starts the session with it, and records the session:
+What is the same for every builder comes first: the card, the exact `progress`, `fail`, `clock-out` and `handin` commands, and the branch rule. The badge's own part ends with the tests to run, the time and the manager on the clock. The manager finishes it, starts the session with it, and records the session:
 
 ```
 python scripts/foundry/office.py assign EMP-01 --session local_<the new session's id>

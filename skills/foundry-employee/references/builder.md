@@ -13,7 +13,7 @@ You change the product or its tooling. Each rule below is here because breaking 
 - Check the defect or feature is on the branch you were given. A failure filed against an unmerged branch is not on the main branch; say so before you build on the wrong base.
 - Read the lane's bar end to end if your job ends in a gym run. A field the lane reads and nobody writes is found now, not at the counted run.
 - If your brief names a road-graph node or a plan step, read what it waits on (`flow.py graph trace <ID> --up`, `plan_flow.py trace NAME <ID> --up`). If it needs something that is not done, tell the manager before you start; do not build around it.
-- Read the known tooling bugs at the end of your brief before a lane's first run; a flag it names is not optional.
+- Read the known tooling bugs in your brief (just above `Your badge:`) before a lane's first run; a flag it names is not optional.
 
 ## Tests
 

@@ -20,7 +20,7 @@ Each line is a mistake crew sessions made more than once. The first four parts h
 - You reach it only through `rq.py`, by the path your brief gives. You never open a remote shell to it yourself, and you never kill a process on it, or one on the host that you did not start yourself. Any other hung job is the manager's to stop, and each stop needs the user's word.
 - Its storage is shared and can fill within hours. `rq.py status --resource` shows its health without taking a seat. Prune only what your brief lists; a refused delete goes to the manager.
 - A tool your job needs may exist only on the resource, or only on the host. Your brief says which; if it does not and a command is missing, report it with `fail` rather than installing anything.
-- Tooling bugs that are open now, with their workarounds, are at the end of your brief (`office.py me` prints it again).
+- Tooling bugs that are open now, with their workarounds, are in your brief, just above `Your badge:` (`office.py me` prints it again).
 
 ## Files
 
