@@ -181,7 +181,7 @@ What the board takes from it: the last point's `verdict`, `n`, `run_id` and `ts`
 
 `independence` in a point says what the two badge lines showed ([below](#who-graded-and-who-built)). A point written before the runner knew them has none.
 
-A series never changes grader version or prereg in place: a new instrument starts a new file, and the old one is moved aside, not deleted.
+A series never changes grader version or prereg in place: a new instrument starts a new file, and the old one is moved aside, not deleted. The manager moves it and commits, before the lane's next counted run: `git mv gym/series/G1.json gym/series/G1.json.archived-<date>`. Without the move that run collects and grades, then stops at the publish with exit 3 and no point.
 
 ## The order of work between builder and grader
 
@@ -192,7 +192,7 @@ A series never changes grader version or prereg in place: a new instrument start
 2. **The builder writes the contract**: what is under test, the one command, the artifacts it leaves in the run folder, what a unit is.
 3. **The grader reads the contract and writes the prereg**: the question, the unit, the null to beat, the minimum n, the bar, the controls and what voids a run, the rule that maps results to a verdict word. The grader pins the contract in the prereg by its sha256 and sets `"status": "registered"`.
 4. **The grader writes the lane**: pure code that reads the run folder, with a veto for the cheapest worthless winner, a control that must fail, a self-check on every run, and a selftest that reaches every verdict word.
-5. **Both are committed before the first counted run.** The bar never moves after that. A change is a dated amendment that says whether counted data existed. The builder answers the grader's questions by a dated contract amendment; the grader pins that by a prereg amendment.
+5. **Both are committed before the first counted run.** The bar never moves after that. A change is a dated amendment that says whether counted data existed. The builder answers the grader's questions by a dated contract amendment; the grader pins that by a prereg amendment and puts the new sha256 in `contract.sha256`, the only pin the runner reads.
 6. **The builder builds**, and checks with dev runs. A dev run decides nothing.
 7. **The grader dry-grades a dev run** at the tree the counted run will use, and says GO.
 8. **The counted run**, in the checkpoint's block, then its records are committed.

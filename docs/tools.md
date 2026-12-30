@@ -550,7 +550,7 @@ Plan charts: a plan written as one file, drawn as a flow chart and checked again
 | `plan_flow.py new NAME --title "..." [--question "..."] [--by "LINE"]` | Starts `NAME.plan.toml` there from the template. Never overwrites |
 | `plan_flow.py build [NAME] [--out DIR] [--by "LINE"]` | Writes `NAME.html` and `NAME.graph.json` (every plan when no NAME) |
 | `plan_flow.py show NAME ID` | One stage, step, decision or lane, with its links |
-| `plan_flow.py trace NAME ID [--up\|--down]` | Everything before it, or everything that follows from it |
+| `plan_flow.py trace NAME ID [--up\|--down]` | Everything before it, or everything that follows from it. For a step that is the steps it needs: trace its stage for the earlier stages and the decisions that gate it |
 | `plan_flow.py edges NAME` | Every link, one per line, then the problems |
 | `plan_flow.py selftest [NAME]` | The plan's own checks (every plan when no NAME). Exit 1 on a problem |
 

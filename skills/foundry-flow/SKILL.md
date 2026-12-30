@@ -31,7 +31,7 @@ A project may add a third chart of its own: a reader that draws the system as bu
 
 - The G.M. on the clock edits both charts with its own badge, as the manager does: `flow.py graph ... --by`, and `plan_flow.py new` and `build` in the main checkout, take the signed line of the roster's current G.M. while it is clocked in, and refuse an earlier G.M.'s badge or one that is off the clock.
 
-- A hook refuses a direct write to the road graph's two files from anyone, founder and manager included: a write that names a file, and a shell command that removes, moves or replaces them through their folder (`rm -rf` of it, a copy into it, `git checkout .`, `git restore .`, `git clean`, `git stash push` with a pathspec that covers it). `office.py handin` sends back a branch that changes them. A hand edit shows as TAMPERED in `flow.py selftest` and on the page. The hook protects the two files under the profile's `paths.flow`, wherever that is, unless the profile's `hooks.protect` lists other files.
+- A hook refuses a direct write to the road graph's two files from anyone, founder and manager included: a write that names a file, and a shell command that removes, moves or replaces them through their folder (`rm -rf` of it, a copy into it, `git checkout .`, `git restore .`, and `git clean` or `git stash push` with a pathspec that covers it). It lets a git command that names no path run, and `git clean -fd` deletes untracked files: commit the two files right after the seed. `office.py handin` sends back a branch that changes them. A hand edit shows as TAMPERED in `flow.py selftest` and on the page. The hook protects the two files under the profile's `paths.flow`, wherever that is, unless the profile's `hooks.protect` lists other files.
 - A plan file has no hook: `office.py handin` flags one changed outside the badge's files. So a brief names the one plan file (`<paths.flow>/NAME.plan.toml`), never the whole flow folder.
 - Any `plan_flow.py` write that would land in the main checkout (`new` there, a `build` there, or an `--out` that points into it) takes the badge of the roster's manager, of the founder, or of the current G.M. on the clock (`--by "<badge line>"`, the same three badges `flow.py graph` takes) and refuses anyone else (exit 2), so a crew member's plan or page cannot land there.
 - An employee who sees a wrong link, a missing step or a stale chart messages the manager; it does not fix the chart. A manager who thinks the graph's shape is wrong (a milestone missing from the roadmap, a gate that should not exist) writes a proposal for the founder; the roadmap is not the manager's to edit.
@@ -42,7 +42,7 @@ While a counted run or a sweep is in the resource queue, waiting or running, or 
 
 The tools refuse their own writes in the main checkout during a freeze:
 
-- `flow.py graph seed`, `link`, `unlink`, `confirm`, `node` and `undo` are refused (exit 3, one line naming the freeze), even with your badge. `graph show`, `trace` and `verify` only read and always run.
+- `flow.py graph seed`, `link`, `unlink`, `confirm`, `node`, `undo` and `repair` are refused (exit 3, one line naming the freeze), even with your badge. `graph show`, `trace` and `verify` only read and always run.
 - `plan_flow.py` refuses `new` there even with your badge (exit 3), and lets a build write only under the git-ignored output folder.
 
 In a worktree nothing is frozen. Both know a freeze by the same rule `office.py` and `board.py` use: a counted run's queue id (`<badge>-sweep`, `<badge>-counted[-<lane>]`), never its priority alone, or the office's freeze (`office.py freeze on`, or a sweep's own). Both refuse when they cannot read the queue or the freeze. A prio-0 or whole-resource job under a plain id (the roster's `COUNTED?`) only gets a note: if it is a counted run, the manager turns the freeze on. A refused edit is not held: make it after the freeze. A hand edit of a plan file and a commit are not checked by any tool. The rule is yours to keep; the tool is a second pair of eyes, not the rule.
@@ -60,7 +60,7 @@ A project that counts no runs has no freeze. A project that counts runs but name
 
   A scout can write the plan for you: name the plan file in its brief and make "selftest prints 0 problems" part of done-when. The scout runs `new` in its own worktree (no badge is asked there), commits the file on its branch, and the manager merges it.
 
-A plan chart is a plan. A step's `state = "have"` is a claim checked only by its anchor; a stage is done when its gym lane says PASS, never because the chart says so. An answer in a `[[decision]]` is the user's own words, quoted, with the time and the question asked, and carries the D-number the decision register gave it (`board.py decide`).
+A plan chart is a plan. A step's `state = "have"` is a claim checked only by its anchor; a stage is done when its gym lane says PASS, never because the chart says so. An answer in a `[[decision]]` is the user's own words, quoted, with the time and the question asked, and holds the D-number the decision register gave it (`board.py decide`) in the same `answer` text. Set the `roadmap` key only to a D-number that has a row in the roadmap: the selftest fails on any other.
 
 ## Edit the road graph (founder or manager)
 
@@ -71,13 +71,13 @@ Only through `flow.py graph ... --by "<badge line>"`, and never during a freeze 
 | Once, when the graph is first set up | `graph seed --by LINE` |
 | You have checked a seeded link against the roadmap | `graph confirm M1 M2 --why "needs M1's storage layout" --by LINE`; a wrong one leaves with `graph unlink M1 M2 --by LINE` |
 | The user decides something, or a "needs" changes | `graph link D3 M5 --by LINE` (a decision gating only some requirement ids: `--ids REQ-06`); `graph unlink` when a gate falls away |
-| Planning or reordering a push | `graph trace M6 --up` for everything it waits on; `graph link A B --by LINE` when an order is not what the map's list and titles say |
+| Planning or reordering a push | `graph trace M6 --up` for everything it waits on; `graph link A B --by LINE` when an order is not what the map's list and titles say. A push block is a node only while its shift is the current one: link its blocks after `board.py promote`, and `graph unlink` them when the next shift is promoted, or `flow.py selftest` fails |
 | The roadmap gained or lost a milestone, decision or stage | `flow.py selftest` names each: `graph node add M9 --by LINE` (`--type`, `--note`), `graph node set M9 --note "..." --by LINE`, or `graph node rm M9 --by LINE` after its links are unlinked. The state follows the roadmap too: `board.py milestone sync` lists a new milestone and refreshes a planned, untouched one (`--prune` removes one the roadmap dropped), `board.py decide adopt D<n>` gives a new decision of the roadmap's table its register entry and `--refresh` reads a reworded row again (`board.py check` names what is missing) |
 | Writing a brief for a milestone | `graph show M3`, and name the node in the brief so the employee reads the same links |
 | The last edit was wrong | `graph undo --by LINE` (again: puts it back) |
-| selftest or the page says TAMPERED | Stop editing. `graph verify` names the entry. Find who changed the file (`git log -- <paths.flow>`) and file a failure. The hook refuses a restore of the files or of their folder from any agent's shell, yours too, so the restore is the user's own step: ask the user to run `git checkout <last good sha> -- <paths.flow>` themselves, then `graph verify` |
+| selftest or the page says TAMPERED | Stop editing. `graph verify` names the entry. Find who changed the file (`git log -- <paths.flow>`) and file a failure. Then `graph repair --by LINE` writes the asset again from its signed log: every logged edit stays, and a change made outside `flow.py graph` is discarded |
 | `graph verify` says the asset is one edit behind its log | A run was cut short between logging an edit and writing the file. Nothing was changed by hand. The next graph edit finishes it, or `graph repair --by LINE` does it now |
-| TAMPERED, and the cause is found and filed | `graph repair --by LINE` writes the asset again from its signed log; a change made outside `flow.py graph` is discarded. It does not mend a log whose own chain or signatures are broken: that goes to the user |
+| `graph repair` refuses because the log's own chain or signatures are broken | The two files come back from git. The hook refuses that from any agent's shell, yours too, so ask the user to run `git checkout <last good sha> -- <paths.flow>/road.graph.json <paths.flow>/road.edits.jsonl` themselves. Name the two files, never the folder: it also holds the plan files, and their later edits would be lost. Then `graph verify`, and make the graph edits logged after that commit again |
 
 ## Edit a plan chart
 
@@ -92,7 +92,7 @@ Outside a freeze, edit `<paths.flow>/NAME.plan.toml`, then `plan_flow.py selftes
 | While the crew waits on the shared resource | The same builds. The edits they call for too, unless the resource is busy with a counted run or a freeze is on: then the edits wait |
 | Planning or reordering a push | `flow.py graph trace M6 --up` |
 | Writing a brief for a milestone | `flow.py graph show M3`; name the node in the brief |
-| Writing a brief for a step of a plan | `plan_flow.py show NAME <ID>` and `plan_flow.py trace NAME <ID> --up`; name the plan and the step in the brief |
+| Writing a brief for a step of a plan | `plan_flow.py show NAME <ID>` and `plan_flow.py trace NAME <ID> --up` for the steps it needs, then `plan_flow.py trace NAME <STAGE> --up` for the stages and decisions before its stage (the step's `stage` in the plan file); name the plan and the step in the brief |
 | After a roadmap edit (the founder's) | `flow.py selftest`. It fails when a row no longer parses (a milestone or decision row that opens like a row and does not parse is named by its line, and so is an id in two rows), a count table disagrees with the rows, a decision's state wording is unknown, an input could not be read or held records of the wrong shape (the line says which), or the road graph was changed by hand or no longer names the roadmap's milestones, decisions and stages. `flow.py edges` prints the graph as parsed, to check an edit kept its shape |
 | Before a hand-off, and after any plan edit | `plan_flow.py selftest` (every plan); a problem line is fixed in the plan file or filed |
 | Asking the user to decide | `plan_flow.py list`, then show them the plan's page: its questions view is what is theirs |
@@ -109,14 +109,14 @@ Everything here writes nothing to the tree and needs no badge.
 |---|---|
 | What your milestone waits on, or what waits on it | `flow.py graph show <ID>`, `flow.py graph trace <ID> --up` (or `--down`) |
 | The road's findings as JSON | `flow.py brief` (never `flow.py build` without `--out=<dir in your worktree>`: it reads the main checkout and would write the manager's page) |
-| One step of a plan your brief names: what goes in, what comes out, what must be done first | `plan_flow.py show NAME <ID>`, `plan_flow.py trace NAME <ID> --up` |
+| One step of a plan your brief names: what goes in, what comes out, what must be done first | `plan_flow.py show NAME <ID>`, `plan_flow.py trace NAME <ID> --up` (the steps it needs), `plan_flow.py trace NAME <STAGE> --up` (the stages and decisions before its stage, the step's `stage` in the plan file) |
 | Every link of a plan, then its problems | `plan_flow.py edges NAME` |
 | Which plans exist | `plan_flow.py list` |
 | A page to look at | Run from your own worktree, `plan_flow.py build NAME` writes under its output folder (`--out <dir>` for anywhere else). `plan_flow.py` works on the checkout your shell stands in, and refuses to write in the main checkout without the manager's, the founder's or the current G.M.'s badge, an `--out` that points there included |
 
 How to use what you read:
 
-- Do the work in the order the chart gives. If your step `needs` one that is not done, say so to the manager before you start; do not build around it.
+- Do the work in the order the chart gives. If your step `needs` one that is not done, or a decision that gates its stage has no answer (`plan_flow.py show NAME <decision id>`), say so to the manager before you start; do not build around it.
 - Quote the node id (M3, or the plan's name and step id) in your hand-in, so the manager can check the same links.
 - If your change moves a file or a text that a plan anchors, `plan_flow.py selftest` fails. Report the line with your hand-in; the manager updates the plan (you do, if your brief names the plan file).
 - A link that looks wrong goes to the manager in a message, with the node ids and what you read in the tree.
