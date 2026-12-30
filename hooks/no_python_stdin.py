@@ -1,18 +1,31 @@
 """PreToolUse hook: refuse a shell command that runs python from stdin: `python -`, a python with no script at all
 (`python <<EOF`, `python < file`, `... | python`, `python` alone), and the same with the interpreter given by a full
-path, in quotes or in a shell variable (`"$PY" -`), anywhere in a command of several lines.
+path, in quotes or in a shell variable (`"$PY" -`), behind a wrapper (env, sudo, time, nice, timeout), or in the text
+handed to a shell (`bash -c "python -"`), anywhere in a command of several lines.
 In some harness shells a python that reads its script from stdin never gets an end of input and hangs the call.
 Write a script file and run it instead.
 
 Reads the hook's JSON on stdin; exit 2 with a reason on stderr blocks the call; exit 0 lets it run.
-Selftest: <python> no_python_stdin.py selftest
+It needs _shell.py beside it. Settings may run this file, or pre_tool.py, which runs it only when the text can matter.
+Selftest: <python> no_python_stdin.py selftest (its cases are in test_no_python_stdin.py, which is not installed).
 Standard library only; nothing in it depends on the host or the project.
 """
 import json
+import os
 import re
 import sys
 
+try:
+    from _shell import (EVALS, SHELLS, base_name, lead, read_commands,
+                        strip_heredoc_bodies)
+except ImportError:
+    if __name__ != "__main__":
+        raise
+    print("no_python_stdin hook inactive: _shell.py is missing beside it", file=sys.stderr)
+    sys.exit(1)
+
 # python, python3, python3.12, py, optionally a path or .exe, then a lone "-" as an argument
+# (used on a text the reader below could not read as its shell will, and on the arguments of ssh, docker and the like)
 # only where a command starts (line start, after ; & | ( or a backtick) or after a path separator, so prose
 # that mentions "python -" inside a note or commit message is not blocked
 PAT = re.compile(r"(?:^|[;&|(`]\s*|[/\\])(?:python(?:3(?:\.\d+)?)?|py)(?:\.exe)?\s+(?:-[A-Za-z]+\s+)*-(?=\s|$|<|\||;|&|\))",
@@ -24,327 +37,113 @@ REASON = ("Blocked: `python -` reads the script from stdin, which can hang the c
           "(The same holds for a python with no script: `python <<EOF`, `python < file`, `... | python`.)")
 
 
-# a heredoc start (<<EOF, <<-EOF, <<'EOF', << "EOF"); not a here-string (<<<). The word must end where the shell
-# word ends, so `<<E"OF"`, `<<EOF-1`, `<<E$x` or `<<EOF.x` give no match and fail closed
-HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2(?=[\s;&|<>()]|$)")
-# characters after which a `#` starts a comment (a word start)
-WORD_BREAK = " \t;&|()<>"
-
-
-def heredoc_openers(line: str, stack: list):
-    """The `<<` that bash reads as heredoc openers on one command line, skipping any inside quotes or after an
-    unquoted comment `#`. `stack` carries the quote and `$(` state across lines and is updated in place. Returns a
-    list of (tabs, word), or None for a `<<` in code that HEREDOC cannot read whole (fail closed)."""
-    found, i, n = [], 0, len(line)
-    while i < n:
-        top = stack[-1] if stack else None
-        c = line[i]
-        if top == "sq":
-            if c == "'":
-                stack.pop()
-            i += 1
-            continue
-        if c == "\\":
-            i += 2
-            continue
-        if top == "dq":
-            if c == '"':
-                stack.pop()
-            elif line.startswith("$(", i):
-                stack.append(0)
-                i += 2
-                continue
-            elif c == "`":
-                stack.append("bt")
-            i += 1
-            continue
-        # code: the top level, inside $( ) (an int: its open-paren depth) or inside backticks
-        if c == "'":
-            stack.append("sq")
-        elif c == '"':
-            stack.append("dq")
-        elif c == "`":
-            if top == "bt":
-                stack.pop()
-            else:
-                stack.append("bt")
-        elif line.startswith("$(", i):
-            stack.append(0)
-            i += 2
-            continue
-        elif c == "(" and isinstance(top, int):
-            stack[-1] += 1
-        elif c == ")" and isinstance(top, int):
-            if top:
-                stack[-1] -= 1
-            else:
-                stack.pop()
-        elif c == "#" and (i == 0 or line[i - 1] in WORD_BREAK):
-            break  # a comment runs to the end of the line
-        elif line.startswith("<<<", i):
-            i += 3
-            continue
-        elif line.startswith("<<", i):
-            m = HEREDOC.match(line, i)
-            if not m:
-                return None
-            found.append((bool(m.group(1)), m.group(3)))
-            i = m.end()
-            continue
-        i += 1
-    return found
-
-
-def strip_heredoc_bodies(cmd: str) -> str:
-    """The lines of a heredoc are data, not commands: a test file written with `cat > f <<EOF` whose data has a line
-    starting `python -` must not be blocked. Drop each body (up to its delimiter line) and keep every command line,
-    so `python - <<EOF` itself is still matched.
-
-    A `<<word` with no delimiter line is not a heredoc we can trust (a shift in `$((x<<y))`, a `<<EOF` inside quotes
-    or a comment), so the hook fails closed: if any heredoc is left open at the end, the whole command is checked
-    as it came. A CRLF delimiter line (`EOF\\r`) still ends its body: a trailing \\r is ignored.
-
-    A `<<` inside quotes or a comment opens nothing (heredoc_openers), so it cannot swallow the lines up to a later
-    real heredoc's end. A `<<word` that HEREDOC cannot read whole keeps every line. An opener line ending in a
-    backslash joins the next line in bash, so it keeps every line too."""
-    lines, out, ends, stack = (cmd or "").split("\n"), [], [], []
-    for line in lines:
-        if ends:
-            tabs, word = ends[0]
-            end = line.rstrip("\r")
-            if (end.lstrip("\t") if tabs else end) == word:
-                ends.pop(0)
-            continue
-        out.append(line)
-        ends = heredoc_openers(line, stack)
-        if ends is None or (ends and line.rstrip("\r").endswith("\\")):
-            return cmd or ""
-    if ends:  # an unterminated <<word: keep every line (fail closed)
-        return cmd or ""
-    return "\n".join(out)
-
-
-# Each of these once fooled a body-strip into dropping the later `python -` line (fail open).
-# The first three have no delimiter line and are kept whole (fail closed). The CRLF case finds its end line
-# with the \r ignored, so the `python -` after it is a command and is blocked.
-OPEN_BAD = ["echo $((x<<y))\npython -", "echo \"use <<EOF here\"\npython -", "# see <<EOF\npython -",
-          "cat <<EOF\r\nx\r\nEOF\r\npython -\r"]
-# a fake `<<EOF` in quotes or a comment, then a real heredoc ending EOF, must not swallow the `python -` between them
-FAKE_BAD = ["echo \"<<EOF\"\npython -\ncat <<EOF\nx\nEOF", "echo '<<EOF'\npython -\ncat <<EOF\nx\nEOF",
-            "# see <<EOF\npython -\ncat <<EOF\nx\nEOF", "ls # <<EOF\npython -\ncat <<EOF\nx\nEOF"]
-# bash ends each body at the whole word, not at a prefix of it
-WORD_BAD = ["cat <<E\"OF\"\nx\nEOF\npython -\nE", "cat <<EOF-1\nx\nEOF-1\npython -\nEOF",
-          "cat <<E$x\nx\nE$x\npython -\nE", "cat <<EOF.x\nx\nEOF.x\npython -\nEOF"]
-# a backslash-newline joins the opener line with the next, which bash runs as a command
-JOIN_BAD = ["cat <<EOF \\\n&& python -\nx\nEOF", "cat <<EOF \\\r\n&& python -\r\nx\r\nEOF\r"]
-
-
-# --- the command read word by word: what PAT cannot see (a quoted path, a variable, no `-` at all)
+# --- the command read word by word: a quoted path, a variable, a wrapper, no `-` at all
 INTERPRETER = re.compile(r"(?:python(?:3(?:\.\d+)?)?|py)(?:\.exe)?", re.I)
 PY_VARIABLE = re.compile(r"(?:\w*_)?py(?:thon)?(?:3|_?exe|_?bin)?", re.I)  # a variable's name that says python
 VARIABLE = re.compile(r"\$(?:env:)?\{?(\w+)\}?", re.I)
 ASSIGN = re.compile(r"\$?(\w+)=(.*)", re.S)
-# words that stand before a command and run it
-BEFORE = {"env", "exec", "time", "nohup", "command", "sudo", "winpty", "timeout", "if", "then", "else", "elif", "do",
-          "while", "until", "!", "{"}
+STDIN_FILES = ("-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0")
+SHELL_CODE = re.compile(r"-[a-z]*c|-com[a-z]*|/c|/k", re.I)  # bash -c, bash -lc, powershell -Command, cmd /c
+WINDOWS_SHELLS = ("cmd", "powershell", "pwsh")  # they take the rest of the line as the command; bash -c takes one word
+PLAIN_WORD = re.compile(r"[^\s;|&()<>#`\"']+")
+# a `\\"` that ends a word: in PowerShell and cmd the backslash is a character of the path and the quote closes there
+ODD_QUOTE = re.compile(r"\\\"\s*(?:[;|&)\n]|$)")
 
 
-def simple_commands(text: str) -> list:
-    """The simple commands of a shell text, each a list of its words with the quotes taken off. Redirections and
-    their targets are left out. Text inside quotes is one word and never a command, but a `$( )` inside double
-    quotes is read as code, as the shell does."""
-    done, words, word, target, stack, i, n = [], [], None, False, [], 0, len(text)
-    kept = []  # the words of the commands that wait outside a `$( )` or backticks
-
-    def end_word():
-        nonlocal word, target
-        if word is not None and not target:
-            words.append(word)
-        if word is not None:
-            target = False
-        word = None
-
-    def end_command():
-        nonlocal words, target
-        end_word()
-        target = False
-        if words:
-            done.append(words)
-        words = []
-
-    def enter(mark):
-        nonlocal words, word, target
-        kept.append((words, (word or "") + "$()", target))
-        words, word, target = [], None, False
-        stack.append(mark)
-
-    def leave():
-        nonlocal words, word, target
-        end_command()
-        stack.pop()
-        words, word, target = kept.pop()
-
-    while i < n:
-        c, top = text[i], stack[-1] if stack else None
-        if top == "sq":
-            if c == "'":
-                stack.pop()
-            else:
-                word += c
-        elif c == "\\" and i + 1 < n:
-            i += 1
-            if text[i] == "\r" and text[i + 1:i + 2] == "\n":
-                i += 1
-            if text[i] != "\n":  # a backslash-newline joins two lines
-                word = (word or "") + ("" if text[i] in " \"'$`" else "\\") + text[i]
-        elif text.startswith("$(", i):
-            enter(0)
-            i += 1
-        elif c == "`":
-            leave() if top == "bt" else enter("bt")
-        elif top == "dq":
-            if c == '"':
-                stack.pop()
-            else:
-                word += c
-        elif c in "\"'":
-            word = word or ""
-            stack.append("dq" if c == '"' else "sq")
-        elif c == "#" and word is None:
-            while i < n and text[i] != "\n":
-                i += 1
-            continue
-        elif c in " \t\r":
-            end_word()
-        elif c == "(" and isinstance(top, int):
-            stack[-1] += 1
-            end_command()
-        elif c == ")" and isinstance(top, int):
-            if top:
-                stack[-1] -= 1
-                end_command()
-            else:
-                leave()
-        elif c in "\n;|&()":
-            end_command()
-        elif c in "<>":
-            if word is not None and word.isdigit():
-                word = None  # `2>`: a file descriptor, not an argument
-            end_word()
-            while i + 1 < n and text[i + 1] in "<>&":
-                i += 1
-            if text[i - 1:i + 2] == "<<-":
-                i += 1
-            target = True
-        else:
-            word = (word or "") + c
-        i += 1
-    while kept and stack:
-        if stack[-1] in ("sq", "dq"):
-            stack.pop()
-        else:
-            leave()
-    end_command()
-    return done
+def is_interpreter(word: str) -> bool:
+    return bool(INTERPRETER.fullmatch(re.split(r"[/\\]", word)[-1]))
 
 
-def reads_stdin(words: list, known: set) -> bool:
+def reads_stdin(words: list, known: set, depth: int = 0) -> bool:
     """True when this simple command is a python with no script, no -c and no -m: it reads its program from stdin.
     `known` holds the variables an earlier part of the same text set to an interpreter, and is added to here."""
     words = list(words)
+    if len(words) > 2 and words[0].startswith("$") and words[1] == "=":  # PowerShell: $py = "C:/.../python.exe"
+        words = [words[0] + "=" + words[2]] if len(words) == 3 else words[2:]
     while words:
         m = ASSIGN.fullmatch(words[0])
-        if len(words) > 2 and words[0].startswith("$") and words[1] == "=":  # PowerShell: $py = "C:/.../python.exe"
-            m, words = ASSIGN.fullmatch(words[0] + "=" + words[2]), words[2:]
-        if m:
-            if INTERPRETER.fullmatch(re.split(r"[/\\]", m.group(2))[-1]):
-                known.add(m.group(1).lower())
-            words.pop(0)
-        elif words[0] in BEFORE:
-            timed = words.pop(0) == "timeout"
-            while timed and words and (words[0].startswith("-") or words[0][:1].isdigit()):
-                words.pop(0)
-        else:
+        if not m:
             break
-    if not words:
+        if is_interpreter(m.group(2)):
+            known.add(m.group(1).lower())
+        words.pop(0)
+    at, how = lead(words)
+    if at >= len(words) or any(base_name(w) == "xargs" for w in words[:at]):
+        return False  # xargs gives python its arguments, not its program
+    args = words[at + 1:]
+    if how == "runner":
+        name = base_name(words[at])
+        if name in EVALS:
+            return depth < 3 and blocked(" ".join(args), depth + 1)
+        if name in SHELLS:
+            k = next((k for k, a in enumerate(args) if SHELL_CODE.fullmatch(a)), None)
+            if k is None or depth >= 3:
+                return False
+            code = args[k + 1:]
+            if name in WINDOWS_SHELLS and len(code) > 1:  # cmd /c python x.py: the rest of the line is the command
+                return blocked(" ".join(a if PLAIN_WORD.fullmatch(a) else '"' + a.replace('"', '\\"') + '"' for a in code), depth + 1)
+            return any(blocked(a, depth + 1) for a in code[:1])
+        return any(PAT.search(a) for a in args)
+    if how == "unsure":  # only the plain form: the interpreter, its options, `-`
+        k = next((k for k, w in enumerate(words) if k and is_interpreter(w)), len(words))
+        rest = [w for w in words[k + 1:] if w == "-" or not w.startswith("-")]
+        return rest[:1] == ["-"]
+    v = VARIABLE.fullmatch(words[at])
+    if not (v and (PY_VARIABLE.fullmatch(v.group(1)) or v.group(1).lower() in known) or is_interpreter(words[at])):
         return False
-    v = VARIABLE.fullmatch(words[0])
-    if not (v and (PY_VARIABLE.fullmatch(v.group(1)) or v.group(1).lower() in known)
-            or INTERPRETER.fullmatch(re.split(r"[/\\]", words[0])[-1])):
-        return False
-    args = words[1:]
     while args:
         a = args.pop(0)
-        if a == "-":
+        if a in STDIN_FILES:
             return True
-        if not a.startswith("-") or a.startswith("--") or re.fullmatch(r"-[A-Za-z]*[cmVh].*", a) and a[1] not in "WX":
-            return False  # a script, --version, -c, -m, -V, -h
+        if not a.startswith("-") or a.startswith("--") or re.fullmatch(r"-0p?|-[A-Za-z]*[cmVh?].*", a) and a[1] not in "WX":
+            return False  # a script, --version, -c, -m, -V, -h, the py launcher's -0p
         if a in ("-W", "-X") and args:
             args.pop(0)
     return True
 
 
-def blocked(cmd: str) -> bool:
-    text, known = strip_heredoc_bodies(cmd or ""), set()
-    if PAT.search(text):
-        return True
-    try:
-        return any([reads_stdin(w, known) for w in simple_commands(text)])
-    except (IndexError, TypeError):  # a text no shell would read either: PAT has had its say
+def blocked(cmd: str, depth: int = 0) -> bool:
+    if not isinstance(cmd, str):
         return False
+    text, known = strip_heredoc_bodies(cmd), set()
+    try:
+        commands, closed = read_commands(text)
+        if any([reads_stdin(w, known, depth) for w in commands]):
+            return True
+    except (IndexError, TypeError):  # a text no shell would read either
+        closed = False
+    # quoted text is not a command; where the quotes could not be paired for sure, the raw text is searched
+    return (not closed or bool(ODD_QUOTE.search(text))) and bool(PAT.search(text))
+
+
+def decide(raw: str, err=None) -> int:
+    """2 with the reason on stderr for a call to refuse, else 0. What is not a tool call with a command is let run."""
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return 0
+    inp = data.get("tool_input") if isinstance(data, dict) else None
+    if isinstance(inp, dict) and blocked(inp.get("command")):
+        print(REASON, file=err or sys.stderr)
+        return 2
+    return 0
+
+
+run = decide  # what pre_tool.py calls
 
 
 def selftest() -> int:
-    bad = ["python - <<'EOF'\nprint(1)\nEOF", "cd x && python -", "python3 - < a.py", "py -", "python -I - <<EOF",
-           "C:/Python312/python.exe - <<EOF", "echo hi | python -", "(python -)"]
-    good = ["python -m pytest", "python -c 'print(1)'", "python tools/office.py roster", "python -I x.py",
-            "git log -- a.py", "python script.py -", "pip install x", "python3 -V", "grep 'python -' notes.md",
-            "python tools/board.py note --by X \"a hook refusing python - in a shell\"",
-            "git commit -m \"hook: no python - in a shell\"",
-            # heredoc data is not a command
-            "cat > cases.txt <<'EOF'\npython - <<X\npy -\nEOF", "cat > a.md <<-EOF\n\tpython -\n\tEOF\nls",
-            "git commit -F - <<'EOF'\nfix\n\npython - hung here\nEOF"]
-    bad += ["cat > a <<EOF\nx\nEOF\npython - <<EOF\nprint(1)\nEOF",  # a command after a heredoc's end still counts
-            "python - <<'EOF'\npython -\nEOF", "cat <<A <<B\na\nA\nb\nB\npython -"]
-    bad += OPEN_BAD
-    good += ["cat <<EOF\r\nx\r\nEOF\r\nls\r"]  # a CRLF heredoc ends at `EOF\r`; its data is still data
-    bad += FAKE_BAD + WORD_BAD + JOIN_BAD
-    # still heredocs: inside "$( )", in $( ) and backticks, a redirect after the word, a `#` mid-word
-    good += ["git commit -m \"$(cat <<'EOF'\nfix\npython - hung\nEOF\n)\"", "x=$(cat <<EOF\npython -\nEOF\n)",
-             "cat <<EOF>f\npython -\nEOF", "echo a#b; cat <<EOF\npython -\nEOF", "echo \"#\" 'x' <<<s; cat <<EOF\npy -\nEOF"]
-    # the interpreter by its path, in quotes, in a variable; no `-` at all; anywhere in a command of several lines
-    bad += ['"$PY" -', "$PYTHON - <<'EOF'\nx\nEOF", "${py} -I -", '"C:/Program Files/Python312/python.exe" -',
-            "P=/usr/bin/python3; $P - < a.py", "A=1 python3 -", "ls\ncd x\npython.exe - <<EOF\nx\nEOF\nls",
-            "python <<'EOF'\nprint(1)\nEOF", "python3 < /dev/null", "cat a.py | python", "python", "ls; python -I < a.py",
-            "x=$(python <<EOF\nprint(1)\nEOF\n)", "echo \"$(cat a | python3)\"", "timeout 5 python -", "env python <a.py",
-            "if true; then python -; fi", "$py = \"C:/Python312/python.exe\"; & $py -", "python 2>&1 | head", "python -X utf8 -",
-            "/usr/bin/python3.12 -W ignore < x"]
-    good += ['"$PY" x.py -', "$PYTHON -m pytest -q", '"C:/Program Files/Python312/python.exe" a.py < in.txt',
-             "python -m json.tool < a.json", "cat a.json | python -c 'import sys'", "cat a | python x.py", "which python",
-             "command -v python", "python --version", "python -V 2>&1", "python -VV", "$EDITOR -", "tar -xf - ",
-             "board.py log add --done \"a | python | b\"", "echo 'x; python'", "python \\\n  x.py", "python -Ic 'x'",
-             "for f in *.py; do python \"$f\"; done", "FOO=python bar", "python -X utf8 x.py", "(cd a && python x.py)",
-             "echo \"$(python x.py) | python\"", "python -W ignore -m x", "# python\nls", "echo it\\'s | cat", "python x.py &> log",
-             "git commit -m 'one\ntwo | python\nthree'"]
-    fails = [c for c in bad if not blocked(c)] + [c for c in good if blocked(c)]
-    for c in fails:
-        print("FAIL", repr(c))
-    print(f"no_python_stdin selftest: {len(bad) + len(good) - len(fails)} ok, {len(fails)} failed")
-    return 1 if fails else 0
+    if not os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_no_python_stdin.py")):
+        print("no_python_stdin selftest: not run, its cases are in hooks/test_no_python_stdin.py of the Foundry repository")
+        return 2
+    from test_no_python_stdin import cases
+    return cases()
 
 
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "selftest":
         return selftest()
-    try:
-        data = json.load(sys.stdin)
-    except Exception:
-        return 0
-    cmd = (data.get("tool_input") or {}).get("command", "")
-    if blocked(cmd):
-        print(REASON, file=sys.stderr)
-        return 2
-    return 0
+    return decide(sys.stdin.buffer.read().decode("utf-8", "replace"))
 
 
 if __name__ == "__main__":

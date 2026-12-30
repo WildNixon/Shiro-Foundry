@@ -74,6 +74,10 @@ def plan(project, skills, tools_rel, hooks):
         add("skills", under("skills"), ".claude/skills" if skills == "project" else fp.USER_SKILLS)
     if hooks:
         add("hooks", [f for f in sorted((HERE / "hooks").glob("*.py")) if not f.name.startswith("test_")], ".claude/hooks")
+        # python keeps its compiled copies beside the hooks: untracked, they would stop a counted run
+        src, dst = HERE / "hooks" / ".gitignore", project / ".claude" / "hooks" / ".gitignore"
+        if src.is_file() and (not dst.exists() or fp.file_digest(dst) == fp.file_digest(src)):  # your own is left alone
+            add("hooks", [src], ".claude/hooks")
     return steps
 
 

@@ -1,13 +1,20 @@
 # Hooks
 
 Two Claude Code `PreToolUse` hooks. Each reads the tool call as JSON on stdin; exit 2 with a reason on stderr
-refuses the call, exit 0 lets it run. Both are standard library Python and neither one writes anything.
+refuses the call, exit 0 lets it run. Both are standard library Python and neither one writes a file of its own.
+
+| File | What it is |
+|---|---|
+| `pre_tool.py` | The entry the settings name. It looks at the call's text and loads a hook only when the text could matter to it. With names after it (`pre_tool.py graph_readonly`) it runs only those hooks |
+| `no_python_stdin.py`, `graph_readonly.py` | The hooks. Each still runs by its own name, for settings from an earlier version |
+| `_shell.py` | How both read a shell command: heredocs, quotes, wrappers. Each hook needs it beside it |
 
 ## no_python_stdin.py
 
 Refuses a shell command that feeds python its script on stdin (`python -`, `python3 - <<EOF`, `... | py -`), a
 python with no script at all (`python <<EOF`, `python < file`, `... | python`), and either with the interpreter
-given by a quoted full path or a shell variable (`"$PY" -`). `docs/hooks.md` lists what it cannot see.
+given by a quoted full path or a shell variable (`"$PY" -`), behind a wrapper with its options (`env -i`, `sudo -u x`,
+`time -p`), or in the text handed to a shell (`bash -c "python -"`). Quoted prose passes. `docs/hooks.md` lists what it cannot see.
 In some harness shells such a python never sees the end of its input and the call hangs until it times out.
 The refusal tells the agent to write the script to a file and run that. Heredoc data is not a command: a
 `python -` line inside the body of `cat > f <<EOF` passes.
@@ -53,11 +60,17 @@ How a shell command is matched to a protected file:
 
 `Edit`, `Write` and `NotebookEdit` are always matched by the whole path.
 
-What counts as a write of a named file. The line is cut into commands (`;`, `&&`, `||`, a new line) and each
-command into the stages of its pipe; a writer counts only in the stage that names the file:
+What counts as a write of a named file. The line is cut into commands (`;`, `&`, `&&`, `||`, a new line
+that no backslash joins to the next; not the `&` of `2>&1`, `&>` or `|&`) and each command into the stages of its pipe; a writer counts only in the stage that
+names the file, and only as the command that runs there: `grep -c move <file>`, `echo rm <file>` and
+`cat <file> # rm it later` run. The command is the first word, past `VAR=value`, a redirect that comes first, and
+`sudo`, `env`, `time`, `nice`, `nohup`, `timeout`, `xargs`, `if`, `then`, `do` and the like with their options.
+Where the hook cannot tell which word runs, a writer anywhere in the stage counts: a block or a loop (`for`,
+`case`, `{ ... }` after a PowerShell `if`), a shell, a program that runs its arguments (`ssh`, `docker`,
+`busybox`, `find -exec`), a variable as the command, a wrapper's option it does not know.
 
 - A redirect onto the file, anywhere on the line.
-- A writer word in the same stage as the file: `tee`, `rm`, `mv`, `del`, `erase`, `ren`, `rename`, `move`,
+- One of these commands in the same stage as the file: `tee`, `rm`, `mv`, `del`, `erase`, `ren`, `rename`, `move`,
   `truncate`, `shred`, `unlink`, `dd`, `install`, `patch`, `touch`, `Set-Content`, `Add-Content`,
   `Clear-Content`, `Out-File`, `Remove-Item`, `Move-Item`, `Rename-Item`, `New-Item` and their aliases; `sed`
   or `perl` in place (`-i`, `-i.bak`, `-pi.bak`, `--in-place`). So `cat a | tee <file>` is refused and
@@ -69,7 +82,7 @@ command into the stages of its pipe; a writer counts only in the stage that name
 - `git checkout`, `restore`, `clean`, `stash`, `rm`, `mv` and `apply` with the file as an argument, behind any
   of git's own options (`--no-pager`, `-c k=v`, `--git-dir=`, `--work-tree=`, `-C x`). The forms that touch
   the index alone run: `git reset <file>`, `git restore --staged <file>`, `git rm --cached <file>`. So do
-  `git add`, `commit`, `diff`, `log`, `show`.
+  `git add`, `commit`, `diff`, `log`, `show`, and `git clean` with `-n` or `--dry-run`, which only lists.
 - A quoted text with a space is prose, not a command, and is dropped before all of this: a commit message, on
   one line or many (`git commit -m "..."`), an `echo`. `\"` inside double quotes does not end them. Two kinds
   of quoted text are kept and read: a path with a space into a protected file or folder, and the command
@@ -95,8 +108,9 @@ a target: `docs/flow/*.md`, and for git `'*.py'`, `'*.md'`, `docs/*.md`.
   -- docs` are refused in a project that has this hook, in every checkout. An option's value is not a
   pathspec (`git stash push -m docs`, `git restore -s docs x`), and `git stash save` takes only a message.
   `git checkout <one word>` with no `--` runs when the word is the folder or a folder above it, since it may
-  be a branch of that name (see below); with `.`, a wildcard or the file's own name it is refused. The forms
-  that touch the index alone run: `git reset` with any pathspec, `git restore --staged`, `git rm --cached`.
+  be a branch of that name (see below); with `.`, a wildcard or the file's own name it is refused. With
+  two or more words and no `--` (`git checkout HEAD~1 docs`) each is read as a path; before a `--`, the word is a
+  branch or a commit. The forms that touch the index alone run: `git reset` with any pathspec, `git restore --staged`, `git rm --cached`.
   So do `git stash list`, `show`, `pop`, `apply` and `drop`.
 - After `cd`, `pushd` or `Set-Location` into the folder in the same command, or `git -C` on it, `.` is the
   folder and a bare wildcard is read there: `cd docs/flow && rm *`, `cd docs/flow && rm *.json`,
@@ -123,8 +137,8 @@ The hook reads the text of one tool call and nothing else. It does not see:
   both are seen.
 - A command inside a quoted text that is not handed to a shell by name: a substitution in a message or an
   echo (`git commit -m "$(rm docs/flow/road.graph.json)"`, `echo "$(rm -rf docs/flow) done"`), a text piped
-  to a shell (`echo 'rm -rf docs/flow' | bash`), a shell named through a variable (`$SHELL -c "..."`), a
-  command run on another host or in another program (`ssh host "..."`, `python -c "..."`, `node -e "..."`).
+  to a shell (`echo 'rm -rf docs/flow' | bash`), a text given to `trap`, `su -c` or `env -S`, a shell
+  named through a variable (`$SHELL -c "..."`), a command run on another host or in another program (`ssh host "..."`, `python -c "..."`, `node -e "..."`).
 - A folder above the protected one in a command other than git: `rm -rf docs`, `mv docs elsewhere`,
   `Remove-Item -Recurse .`, `rm -rf *` at the top of the checkout.
 - A folder reached step by step or in an earlier tool call: `cd docs && rm -rf flow`, or `cd docs/flow` in
@@ -138,6 +152,8 @@ The hook reads the text of one tool call and nothing else. It does not see:
 - A program that opens the file itself: a script (`python fix.py`, `bash fix.sh`), an editor, an archive
   unpacked into the folder (`tar -x -C docs/flow`, `unzip -d`, `Expand-Archive`), a link made over the file
   (`ln -sf`), and any other command that is not one of the writers named above.
+- A writer behind a program the hook does not know as one that runs its arguments (`mywrap rm <file>`): the hook
+  takes `mywrap` for the command.
 - A tool the settings entry does not match: an MCP file tool, or a subagent in a harness that does not run
   hooks for it.
 
@@ -152,12 +168,16 @@ A project wants it once it keeps a road graph and more than one agent works in t
 Changing the harness's configuration is the user's own step: an agent does not edit `.claude/settings.json`,
 its permissions or its hooks. The user does this, or tells an agent in plain words to do it:
 
-1. Copy `no_python_stdin.py` and `graph_readonly.py` (either or both) to `<project>/.claude/hooks/`. Keep
-   `no_python_stdin.py` beside `graph_readonly.py`: the second uses the first to read heredocs.
-2. Paste the `hooks` block of `settings.example.json` into `<project>/.claude/settings.json`, keeping only the
-   entries for the hooks installed, and put the Python interpreter in place of each `<python>`: a full path, or
-   a name the hook shell finds on its PATH. Python 3.11 or newer.
-3. Start a new session, since hooks are read at session start.
+1. Copy `pre_tool.py`, `_shell.py` and the hooks wanted (either or both) to `<project>/.claude/hooks/`;
+   `install.py --hooks` copies all four and a `.gitignore` for the `__pycache__` python keeps there (`--force` too when
+   hooks from an earlier version lie there).
+2. Paste the `hooks` block of `settings.example.json` into `<project>/.claude/settings.json`, and put the Python
+   interpreter in place of `<python>`: a full path, or a name the hook shell finds on its PATH. Python 3.11 or
+   newer. A hook that lies there and is not wanted: name the other one after the last `"$F"` in the command.
+3. Start a new session, since hooks are read at session start. `founder.py doctor` then tries each hook once.
+
+Settings that name `no_python_stdin.py` and `graph_readonly.py` in entries of their own still work, once
+`_shell.py` lies beside them. Keep one form or the other, not both.
 
 The command in the example is guarded two ways. If the hook file is missing (a worktree made before the hook
 was added), every call runs. If the interpreter is missing, the hook says it is inactive and the call runs.
@@ -165,11 +185,11 @@ A bare `<python> <file>` command would exit 2 on a missing file and refuse every
 
 ## Tests
 
-    <python> hooks/no_python_stdin.py selftest
-    <python> hooks/graph_readonly.py selftest
     <python> hooks/test_no_python_stdin.py
     <python> hooks/test_graph_readonly.py
+    <python> hooks/test_pre_tool.py
 
-The two `test_` files run the command from `settings.example.json` (or from the project's own
+Each hook's table of cases lies in its `test_` file; `<python> hooks/<hook>.py selftest` runs only that. The first
+two files run the command from `settings.example.json` (or from the project's own
 `.claude/settings.json` when they lie in `.claude/hooks`) in the hook shell, on scratch folders in the temp
 directory.

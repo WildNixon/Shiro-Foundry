@@ -14,8 +14,11 @@ is refused when it names a protected file together with a form that writes: a re
 rm/mv/del/truncate, cp onto it, the PowerShell content and item cmdlets, git checkout/restore/rm/mv/apply/stash
 of it.
 
-A writer counts only in the stage of a pipe that names the file (cat <file> | tee /tmp/copy runs; cat a | tee <file>
-does not), a copy when the file is any plain argument but the first, and git behind any of its own options. The
+A writer counts only as the command that runs, not as a word it is given (grep -c move <file> runs): the first word
+of a stage, or the word after sudo, env, xargs, `then` and the like. Where the hook cannot tell which word runs (a
+block, a loop, a shell, a runner such as ssh, a variable as the command, a wrapper's option it does not know), a
+writer anywhere in the stage counts. It counts only in the stage of a pipe that names the file (cat <file> | tee
+/tmp/copy runs; cat a | tee <file> does not), a copy when the file is any plain argument but the first, and git behind any of its own options. The
 forms that touch git's index alone run (git reset <file>, git restore --staged, git rm --cached). A quoted text
 with a space is prose and is dropped first (a commit message on one line or many), but for a path into a
 protected file or folder, and for the command handed to a shell (bash -c "...", powershell -Command "...", cmd /c
@@ -47,7 +50,8 @@ named for it, so it does not ask git). Without it, the hook goes by what the tom
 never crash the session, so when neither can be read, the built-in defaults stand.
 
 Reads the hook's JSON on stdin; exit 2 with a reason on stderr blocks the call; exit 0 lets it run.
-Selftest: <python> graph_readonly.py selftest
+It needs _shell.py beside it. Settings may run this file, or pre_tool.py, which runs it only when the call can matter.
+Selftest: <python> graph_readonly.py selftest (its cases are in test_graph_readonly.py, which is not installed)
 """
 import bisect
 import contextlib
@@ -60,6 +64,14 @@ import re
 import sys
 from pathlib import Path
 
+try:
+    from _shell import ASSIGN, REDIR_WORD, base_name, lead, strip_heredoc_bodies
+except ImportError:
+    if __name__ != "__main__":
+        raise
+    print("graph_readonly hook inactive: _shell.py is missing beside it", file=sys.stderr)
+    sys.exit(1)
+
 DEFAULT_FLOW = "docs/flow"
 GRAPH_FILES = ("road.graph.json", "road.edits.jsonl")  # under paths.flow
 DEFAULT_PROTECT = [f"{DEFAULT_FLOW}/{n}" for n in GRAPH_FILES]
@@ -70,10 +82,10 @@ TAIL_START = r"(?<![A-Za-z0-9_.-])"
 TOKEN = r"[^\s\"'|;&<>()]*"  # the rest of one shell word
 # a quoted string that is a path: no space before its first slash (D:/..., /c/..., $DIR/..., ./...)
 PATHLIKE = re.compile(r"[^\s\\/]*[\\/]")
-# a word that writes its argument, anywhere in one stage of a pipe (git, and sed or perl with a suffix after -i, are
-# read word by word: git_writes, in_place)
+# a word that writes its argument, anywhere in one stage of a pipe that cannot be read further (git, and sed or perl with a
+# suffix after -i, are read word by word: git_writes, in_place)
 WRITERS = re.compile(
-    r"(?:^|[\s;&|(`/\\])(?:tee|rm|mv|del|erase|ren|rename|move|truncate|shred|unlink|dd|install|patch|touch"
+    r"(?:^|[\s;&|(`/\\{])(?:tee|rm|mv|del|erase|ren|rename|move|truncate|shred|unlink|dd|install|patch|touch"
     r"|sed\s+(?:-[a-z]*\s+)*-[a-z]*i|perl\s+(?:-[a-z]*\s+)*-[a-z]*i"
     r"|set-content|add-content|clear-content|out-file|remove-item|move-item|rename-item|new-item|ri|sc|ac|mi|rni|ni"
     r")(?=\s|$|\.exe)", re.I)
@@ -82,13 +94,15 @@ WRITERS = re.compile(
 # one shell word: quoted parts and bare characters run together; a quote left open is a word of its own
 WORD = re.compile(r"(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"'])+|[\"']")
 OPERATOR = re.compile(r"[0-9&]*>[>|]?|\|")  # a redirect or a pipe: set apart as a word of its own
-SUBSHELL = re.compile(r"\$\(|`")  # a command substitution starts a command of its own
-REDIR_WORD = re.compile(r"[0-9&]*>[>|]?$")
+SUBSHELL = re.compile(r"[$<>]\(|`")  # a command (or process) substitution starts a command of its own
+SUBST = "$()"  # what stands in the outer command where one started
+# a command ends at ; a new line, && || and a lone & (not the & of 2>&1, &>, |&, nor \&)
+SEPARATOR = re.compile(r"[;\n]|&&|\|\||(?<![<>|\\])&(?!>)")
+SEPARATOR_ALL = re.compile(r"[;\n]|&&|\|\||(?<![<>|])&(?!>)")  # and \&, where the backslash is a path's (cmd, PowerShell)
+JOINED = re.compile(r"(?<!\\)(?:\\\\)*\\\r?\n[ \t]*")  # a backslash at the end of a line
+HIDE, SHOW = str.maketrans("&;", "\ue000\ue001"), str.maketrans("\ue000\ue001", "&;")  # an & or ; inside a quoted word
 GLOB = re.compile(r"[*?\[{]")
 MAGIC = re.compile(r":(?:\(([^)]*)\)|([!^/]+))?")  # git pathspec magic: :/ :! :^ :(top) :(exclude)
-ASSIGN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")  # VAR=value before a command
-WRAPPERS = {"sudo", "doas", "env", "command", "builtin", "exec", "time", "nice", "nohup", "xargs", "call", "start",
-            "%", "foreach", "foreach-object", "if", "then", "else", "elif", "do", "while", "until", "!"}
 CD = {"cd", "chdir", "pushd", "set-location", "sl", "push-location"}
 REMOVERS = {"rm", "rmdir", "rd", "del", "erase", "unlink", "shred", "mv", "move", "ren", "rename",
             "remove-item", "ri", "move-item", "mi", "rename-item", "rni"}
@@ -96,7 +110,10 @@ COPIERS = {"cp", "copy", "copy-item", "cpi", "xcopy", "robocopy", "rsync", "inst
 DEST_OPT = re.compile(r"-(?:dest\w*|t|-target-directory)$", re.I)  # -Destination (-Dest...), cp -t
 FILE_WRITERS = {"tee", "truncate", "dd", "patch", "touch", "set-content", "add-content", "clear-content", "out-file",
                 "new-item", "sc", "ac", "ni", "sed", "gsed", "perl"}
-KNOWN = REMOVERS | COPIERS | CD | FILE_WRITERS | {"git", "find"}  # what command_of looks for past a wrapper
+KNOWN = REMOVERS | COPIERS | CD | FILE_WRITERS | {"git", "find"}  # what command_of looks for where it cannot be sure
+IN_PLACE = {"sed", "gsed", "perl"}  # they write only with -i
+NAME_WRITERS = (REMOVERS - {"rmdir", "rd"}) | (FILE_WRITERS - IN_PLACE) | {"install"}  # each writes a file it is given
+FIND_RUNS = ("-exec", "-execdir", "-ok", "-okdir")
 # git verbs that write the working tree from a pathspec. reset is not one: given a path it only unstages
 GIT_PATH_VERBS = {"checkout", "restore", "clean", "stash", "rm", "mv", "apply"}
 GIT_OPTS_WITH_VALUE = {"-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}  # -C is read for its folder
@@ -415,7 +432,8 @@ def strip_messages(cmd: str, depth: int = 0) -> str:
     path, it is the end after all: a Windows path may close on a backslash); outside quotes it opens nothing. The
     message of git's -m or --message may run over lines and is always dropped. The text handed to a shell (bash
     -c "...", sh -c, powershell -Command, cmd /c, eval, Invoke-Expression) is a command: it is kept, without its
-    quotes, as a command of its own, and read the same way.
+    quotes, as a command of its own, and read the same way. In quoted text that is kept, `&` and `;` are swapped for
+    stand-ins (HIDE), since they end no command there.
 
     One pass: the next quote and newline positions are cached, so each is searched for once: linear in the command."""
     out, i, n = [], 0, len(cmd)
@@ -488,25 +506,13 @@ def strip_messages(cmd: str, depth: int = 0) -> str:
             inner = body.replace('\\"', '"') if c == '"' else body
             out.append(" ; " + (strip_messages(inner, depth + 1) if depth < 3 else "") + " ; ")
         elif is_guarded_path(body):
-            out.append(cmd[i:close + 1])
+            out.append(cmd[i:close + 1].translate(HIDE))
         elif message or any(ch.isspace() for ch in body):
             out.append('""')
         else:
-            out.append(cmd[i:close + 1])
+            out.append(cmd[i:close + 1].translate(HIDE))
         i = close + 1
     return "".join(out)
-
-
-def strip_heredocs(cmd: str) -> str:
-    """Heredoc data is not a command (the no_python_stdin hook's reader, when it is beside this file)."""
-    try:
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from no_python_stdin import strip_heredoc_bodies
-        return strip_heredoc_bodies(cmd)
-    except Exception:
-        return cmd
-    finally:
-        sys.path.pop(0)
 
 
 def unquote(word: str) -> str:
@@ -514,27 +520,40 @@ def unquote(word: str) -> str:
     return word.replace('"', "").replace("'", "").lstrip("({&`$").rstrip(")`;,")
 
 
-def base_name(word: str) -> str:
-    base = re.split(r"[\\/]", word)[-1].lower()
-    return base[:-4] if base.endswith(".exe") else base
-
-
-def command_of(words):
-    """(the command's name in lower case without its folder and .exe, its arguments) for one pipeline stage. Past
-    VAR=value; and past sudo, env, xargs, `then` and the like, where the command is the first word after them that
-    this hook knows (their own options and values are not told apart from it otherwise)."""
+def program_at(raws, words) -> int:
+    """Where to start reading a stage: past NAME=$(...), whose inside is read as a command of its own."""
     i = 0
-    while i < len(words) and ASSIGN.match(words[i]):
-        i += 1
-    if i >= len(words):
-        return "", []
-    if base_name(words[i]) not in WRAPPERS:
-        return base_name(words[i]), words[i + 1:]
-    for j in range(i + 1, len(words)):
+    while i + 1 < len(words) and ASSIGN.fullmatch(words[i]) and words[i + 1] == SUBST:
+        i += 2
+        while i < len(words) and words[i] != SUBST:
+            i += 1
+            if raws[i - 1].endswith(")"):
+                break
+        else:
+            i += 1 if i < len(words) else 0  # the closing backtick
+    return i
+
+
+def command_of(raws, words):
+    """(the command's name in lower case without its folder and .exe, its arguments, whether that is sure) for one
+    pipeline stage. Past VAR=value, a redirect that comes first, and sudo, env, `then` and the like. Where the
+    command cannot be told for sure (a block, a loop, a shell, a runner such as ssh, a variable, an option of a
+    wrapper that is not known), it is the first word that this hook knows."""
+    start = program_at(raws, words)
+    at, how = lead(words[start:])
+    at += start
+    if at >= len(words):
+        return "", [], how == "command"
+    first = raws[at]
+    if (how == "command" and "$" not in first and "}" != first[:1] and "(" not in first.lstrip("({&")
+            and not (first.endswith(")") and at + 1 < len(words))  # a label of `case`, or `f()`
+            and not any(r.endswith("{") for r in raws[at:]) and ")" not in raws[at:-1]):
+        return base_name(words[at]), words[at + 1:], True
+    for j in range(start, len(words)):
         b = base_name(words[j])
         if b in KNOWN:
-            return b, words[j + 1:]
-    return "", []
+            return b, words[j + 1:], False
+    return "", [], False
 
 
 def git_writes(args, inside: bool) -> bool:
@@ -557,6 +576,8 @@ def git_writes(args, inside: bool) -> bool:
         return False  # list, show, pop and the like take no pathspec; save takes a message
     if verb == "rm" and "--cached" in rest:
         return False  # the index only
+    if verb == "clean" and dry_run(rest):
+        return False  # it only lists
     if verb == "restore" and ("--staged" in rest or "-S" in rest) and "--worktree" not in rest and "-W" not in rest:
         return False  # the index only
     paths, dashed, skip = [], False, False  # (word, whether it stands after `--`)
@@ -574,6 +595,8 @@ def git_writes(args, inside: bool) -> bool:
     # a wildcard, none of which is a branch
     one_word = verb == "checkout" and not dashed and len(paths) == 1
     for w, after in paths:
+        if verb == "checkout" and dashed and not after:
+            continue  # the branch or commit before `--`
         if names_file(w):
             return True
         n = pathspec(w)
@@ -585,15 +608,34 @@ def git_writes(args, inside: bool) -> bool:
         elif one_word:
             if n == "." and (DIRS or TOP):
                 return True
-        elif dir_target(w, inside, True) or (covers(w) and (verb != "checkout" or after or n == ".")):
+        elif dir_target(w, inside, True) or covers(w):  # `git checkout HEAD~1 docs` restores docs, with no `--`
             return True
     return False
+
+
+def dry_run(args) -> bool:
+    """Whether `git clean` was asked only to list: -n or --dry-run among its options (-fdn too), not a pattern of -e."""
+    listed = skip = False
+    for w in args:
+        if skip:
+            skip = False
+        elif w == "--":
+            break
+        elif w.startswith("--no-d"):
+            return False
+        elif w in GIT_VALUE_OPTS:
+            skip = True
+        elif w == "--dry-run" or re.fullmatch(r"-[dfiqxX]*n[dfiqxXn]*", w):
+            listed = True
+        elif re.fullmatch(r"-[dfiqxXn]+e", w):
+            skip = True
+    return listed
 
 
 def in_place(words) -> bool:
     """sed or perl editing in place: -i, -i.bak, -pi, -pi.bak, --in-place, --in-place=.bak."""
     for i, w in enumerate(words):
-        if base_name(w) in ("sed", "gsed", "perl"):
+        if base_name(w) in IN_PLACE:
             return any(INPLACE.match(a) for a in words[i + 1:])
     return False
 
@@ -620,23 +662,27 @@ def copy_args(args):
     return plain, dest
 
 
-def stage_writes(raw: str, words, inside: bool, fed_dir: bool, fed_file: bool) -> bool:
-    """One pipeline stage: its text and its unquoted words. `fed_dir`, `fed_file`: an earlier stage of the pipe
+def stage_writes(raws, words, inside: bool, fed_dir: bool, fed_file: bool) -> bool:
+    """One pipeline stage: its words as written and without quotes. `fed_dir`, `fed_file`: an earlier stage of the pipe
     named the folder, or the file. A writer writes the protected file only when the file (or its folder) is an
     argument of that writer's own stage, or the writer takes its arguments from the pipe (xargs, or a remover
     with none of its own)."""
-    verb, args = command_of(words)
+    verb, args, sure = command_of(raws, words)
     if verb == "git":
         return git_writes(args, inside)
     named = any(names_file(w) for w in words)
-    if named and (in_place(words) or WRITERS.search(raw)):
+    if sure and not (verb == "find" and any(a in FIND_RUNS for a in args)):
+        writer = verb in NAME_WRITERS or (verb in IN_PLACE and in_place([verb] + args))
+        copied = args if verb in COPIERS else None
+    else:  # which word runs is not known: a writer anywhere in the stage counts
+        writer = in_place(words) or bool(WRITERS.search(" ".join(raws)))
+        ci = next((k for k, w in enumerate(words) if base_name(w) in COPIERS), None)
+        copied = None if ci is None else words[ci + 1:]
+    piped = any(base_name(w) == "xargs" for w in words[:len(words) - len(args)])
+    if writer and (named or (fed_file and piped)):
         return True
-    piped = bool(words) and base_name(words[0]) == "xargs"
-    if fed_file and piped and (in_place(words) or WRITERS.search(raw)):
-        return True
-    ci = next((k for k, w in enumerate(words) if base_name(w) in COPIERS), None)
-    if ci is not None:  # copying it away is a read; copying onto it, or into its folder, is a write
-        plain, dest = copy_args(words[ci + 1:])
+    if copied is not None:  # copying it away is a read; copying onto it, or into its folder, is a write
+        plain, dest = copy_args(copied)
         if any(names_file(w) or dir_target(w, inside) for w in (dest if dest else plain[1:])):
             return True
     if verb in REMOVERS:
@@ -647,14 +693,14 @@ def stage_writes(raw: str, words, inside: bool, fed_dir: bool, fed_file: bool) -
         if "-delete" in args:
             return True
         for a, b in zip(args, args[1:]):
-            if a in ("-exec", "-execdir", "-ok", "-okdir") and command_of([b])[0] in REMOVERS:
+            if a in FIND_RUNS and base_name(b) in REMOVERS:
                 return True
     return False
 
 
 def line_writes(seg: str, inside: bool):
     """(whether one command writes a protected file, `inside` after it). The command is cut into the stages of its pipe."""
-    pairs = [(r, u) for r, u in ((t, unquote(t)) for t in WORD.findall(OPERATOR.sub(lambda m: " " + m.group(0) + " ", seg))) if u]
+    pairs = [(r, u) for r, u in ((t, t if t in (SUBST, "{", ")") else unquote(t)) for t in WORD.findall(OPERATOR.sub(lambda m: " " + m.group(0) + " ", seg))) if u]
     for (_, a), (_, b) in zip(pairs, pairs[1:]):
         if REDIR_WORD.match(a) and is_file(b):  # a redirect onto the file under another spelling
             return True, inside
@@ -665,10 +711,10 @@ def line_writes(seg: str, inside: bool):
             raws.append(r)
             words.append(u)
             continue
-        verb, args = command_of(words)
+        verb, args, _ = command_of(raws, words)
         if verb in CD:
             inside = any(dir_target(a, False) for a in args)
-        elif stage_writes(" ".join(raws), words, inside, fed_dir, fed_file):
+        elif stage_writes(raws, words, inside, fed_dir, fed_file):
             return True, inside
         fed_dir = fed_dir or any(dir_target(x, inside) for x in words)
         fed_file = fed_file or any(names_file(x) for x in words)
@@ -679,7 +725,7 @@ def line_writes(seg: str, inside: bool):
 def segment_writes(seg: str, inside: bool):
     """One command of the line, and each command substitution in it ($(...), `...`) as a command of its own."""
     pieces = SUBSHELL.split(seg)
-    hit, inside = line_writes(" ".join(pieces), inside)
+    hit, inside = line_writes(f" {SUBST} ".join(pieces), inside)
     if hit:
         return True, inside
     for piece in pieces[1:]:
@@ -690,321 +736,68 @@ def segment_writes(seg: str, inside: bool):
 
 
 def shell_writes(cmd: str) -> bool:
-    cmd = cmd or ""
-    if HINT is None or not HINT.search(cmd):  # the cheap check first; most commands stop here
+    if HINT is None or not HINT.search(cmd or ""):  # the cheap check first; most commands stop here
         return False
-    cmd = strip_messages(strip_heredocs(cmd))
+    text = strip_heredoc_bodies(cmd)
+    joined = JOINED.sub(" ", text)  # bash reads `rm \` and the next line as one command, PowerShell (and bash in a comment) as two
+    return text_writes(text) or (joined != text and text_writes(joined))
+
+
+def text_writes(text: str) -> bool:
+    hidden = strip_messages(text)
+    cmd = hidden.translate(SHOW)
     if not HINT.search(cmd):
         return False
     if NAMED.search(cmd) and REDIRECT.search(cmd):
         return True
-    inside = False
-    for seg in re.split(r"[;\n]|&&|\|\|", cmd):
-        if not HINT.search(seg) and not inside:
-            continue
-        hit, inside = segment_writes(seg, inside)
-        if hit:
-            return True
+    for separator in (SEPARATOR, SEPARATOR_ALL) if "\\&" in hidden else (SEPARATOR,):
+        inside = False
+        for seg in separator.split(hidden):
+            seg = seg.translate(SHOW)
+            if not HINT.search(seg) and not inside:
+                continue
+            hit, inside = segment_writes(seg, inside)
+            if hit:
+                return True
     return False
 
 
 def blocked(data: dict) -> bool:
+    """Whether to refuse a call. A call of an odd shape raises TypeError: decide() then refuses it when it names a
+    protected file."""
     if PATH is None:
         return False
-    tool = data.get("tool_name") or ""
-    inp = data.get("tool_input") or {}
-    if tool in ("Bash", "PowerShell"):
-        return shell_writes(inp.get("command", ""))
-    if tool not in ("Edit", "Write", "NotebookEdit", "MultiEdit"):
+    tool = typed(typed(data, dict).get("tool_name") or "", str)
+    if tool not in ("Bash", "PowerShell", "Edit", "Write", "NotebookEdit", "MultiEdit"):
         return False  # Read, Grep and the rest only read
-    path = inp.get("file_path") or inp.get("notebook_path") or ""
-    return is_file(path)
+    inp = typed(data.get("tool_input") or {}, dict)
+    if tool in ("Bash", "PowerShell"):
+        return shell_writes(typed(inp.get("command") or "", str))
+    return is_file(typed(inp.get("file_path") or inp.get("notebook_path") or "", str))
+
+
+def typed(value, kind):
+    if not isinstance(value, kind):
+        raise TypeError(f"{type(value).__name__} where {kind.__name__} belongs")
+    return value
 
 
 def selftest() -> int:
-    """On the default protected files, whatever the project's profile says; then on a list of its own."""
-    configure(DEFAULT_PROTECT, DEFAULT_PREFIX)
-    g, l = "docs/flow/road.graph.json", "docs/flow/road.edits.jsonl"
-    bad_paths = [g, l, "D:\\my project\\docs\\flow\\road.graph.json",
-                 "D:/x/.claude/worktrees/w/docs/flow/road.edits.jsonl", "/repo/docs/flow/ROAD.GRAPH.JSON", g + ".tmp"]
-    good_paths = ["docs/flow/readme.md", "docs/flow/road.graph.json.md", "tools/flow_graph.py", "out/flow/graph.json",
-                  "notes/road.graph.json", "docs/flow2/road.graph.json", ""]
-    bad_cmds = [f"echo x > {g}", f"echo x >> \"{l}\"", f"jq . a.json >{g}", f"cat a | tee {g}", f"sed -i 's/a/b/' {g}",
-                f"rm {g}", f"rm -f {g} {l}", f"mv {g} /tmp/x", f"cp /tmp/x {g}", f"git checkout -- {g}",
-                f"git restore {l}", f"git -C . checkout main -- {g}", f"Set-Content -Path {g} -Value x",
-                f"'x' | Out-File {g}", f"Add-Content {l} 'x'", f"Remove-Item {g}", f"Copy-Item x.json {g}",
-                "cd docs/flow && rm road.graph.json", f"truncate -s 0 {l}", f"ls; echo x 2> {g}",
-                f"git stash push {g}", f"perl -pi -e 's/a/b/' {g}", f"cat <<EOF > {g}\n{{}}\nEOF"]
-    good_cmds = [f"cat {g}", f"git show main:{g}", f"git log -- {g} {l}", f"git diff {g}", f"git add {g} {l}",
-                 f"git commit -m \"Map: graph edit 12 (M2 after M1)\" {g} {l}", f"grep -n M2 {g}", f"cp {g} /tmp/copy.json",
-                 f"python tools/flow.py graph link M1 M2 --by \"{DEFAULT_PREFIX} ID:MGR-1 SIG:X\"",
-                 "python tools/flow.py graph verify",
-                 f"git commit -m \"do not rm {g} by hand\"", f"wc -l {l}", f"Get-Content {g}", f"head -3 {l} | cut -c1-80",
-                 "rm out/flow/graph.json", "echo x > out/flow/brief.json", f"sha256sum {g} > /tmp/sum.txt",
-                 f"cat > notes.md <<'EOF'\nnever rm {g}\nEOF", f"Copy-Item {g} C:/tmp/copy.json"]
-    # a quoted path with spaces, each writer, bash and PowerShell forms
-    mg, ml = "D:/my project/" + g, "D:\\my project\\docs\\flow\\road.edits.jsonl"
-    for p in (mg, ml, "/d/my project/" + g):
-        for q in ('"', "'"):
-            s = q + p + q
-            bad_cmds += [f"rm {s}", f"rm -f {s}", f"echo x > {s}", f"echo x >> {s}", f"cp x.json {s}", f"mv x.json {s}",
-                         f"sed -i 's/a/b/' {s}", f"cat a | tee {s}", f"git checkout main -- {s}", f"truncate -s 0 {s}",
-                         f"Set-Content -Path {s} -Value x", f"Set-Content {s} 'x'", f"Add-Content {s} 'x'",
-                         f"'x' | Out-File {s}", f"'x' | Out-File -FilePath {s}", f"Remove-Item {s}",
-                         f"Remove-Item -LiteralPath {s} -Force", f"Copy-Item x.json {s}", f"Move-Item x.json {s}",
-                         f"Clear-Content {s}", f"New-Item -Force {s}", f"del {s}"]
-        good_cmds += [f"cat \"{p}\"", f"Get-Content \"{p}\"", f"cp \"{p}\" /tmp/copy.json",
-                      f"Copy-Item \"{p}\" C:/tmp/copy.json", f"git log -- \"{p}\""]
-    good_cmds += [f"git commit -m \"never rm {g} by hand\"", f"echo \"don't rm {g}\" > notes.md"]
-    # the same file under another spelling: `.` and `..`, trailing dots and spaces, an NTFS stream, any case
-    bad_paths += ["docs/progress/../flow/road.graph.json", "docs/flow/./road.graph.json", "docs/flow/road.graph.json.",
-                  "docs/flow/road.graph.json::$DATA", "docs\\flow\\road.graph.json . .", "docs/flow/road.graph.json:s",
-                  "D:\\repo\\docs\\x\\..\\flow\\ROAD.GRAPH.JSON", "docs/flow./road.edits.jsonl", "docs//flow//road.graph.json",
-                  "\\\\?\\D:\\repo\\docs\\flow\\road.graph.json", "docs/flow/road.graph.json.tmp.", "docs/flow/x/../road.graph.json"]
-    good_paths += ["docs/flow/../road.graph.json", "docs/flow/road.graph.json/../notes.md", "docs/flow/road.graph.jsonx",
-                   "docs/flow/notes.md", "docs/flow", "main:x"]
-    # the file replaced through its folder, by a command that never names it
-    bad_cmds += ["cp /tmp/road.graph.json docs/flow/", "Copy-Item x docs/flow/", "git checkout main -- docs/flow", "git restore docs/flow",
-                 "rm -rf docs/flow", "mv docs/flow elsewhere", "rm -rf ./docs/flow/", "rm -rf docs/flow/*", "rm -rf DOCS\\Flow",
-                 "rmdir /s /q docs\\flow", "Remove-Item -Recurse -Force .\\docs\\flow\\", "Move-Item docs/flow C:/tmp/x",
-                 "git checkout .", "git checkout -- docs", "git checkout HEAD~1 -- .", "git restore .", "git restore --source=HEAD~2 docs",
-                 "git stash push -- docs", "git stash -- docs/flow", "git stash push docs/flow", "git clean -fd docs/flow",
-                 "git clean -fdx .", "git rm -r docs/flow", "git mv docs/flow plan", "git reset docs/flow", "git reset -- docs/flow/",
-                 "git restore --staged --worktree .", "git checkout main -- :/docs/flow", "git checkout main -- ':(top)docs/flow'",
-                 "git checkout main -- 'docs/flow/*.json'", "git -C docs/flow checkout .", "cd docs/flow && rm *",
-                 "cd docs/flow && cp /tmp/road.graph.json .", "cd docs/flow && git checkout main -- .", "(cd docs/flow && rm *)",
-                 "ls docs/flow | xargs rm", "ls|xargs rm -rf docs/flow", "xargs -n 1 rm -rf docs/flow", "Get-ChildItem docs/flow | Remove-Item",
-                 "find docs/flow -delete", "find docs/flow -name '*.json' -exec rm {} +", "sudo rm -rf docs/flow", "env A=1 rm -rf docs/flow",
-                 "if true; then rm -rf docs/flow; fi", "x=$(rm -rf docs/flow)", "rm -rf \"D:/my project/docs/flow\"",
-                 "Remove-Item -Recurse 'D:\\my project\\docs\\flow'", "robocopy src docs\\flow /E", "rsync -a src/ docs/flow/",
-                 "Copy-Item -Destination docs/flow -Path x", "cp -t docs/flow a b", "rm -rf docs/progress/../flow", "rm -rf docs/flow.",
-                 # and the file itself under another spelling, in a shell command
-                 "echo x > docs/progress/../flow/road.graph.json", "rm docs/flow/./road.graph.json", "rm docs/flow/road.graph.json.",
-                 "Set-Content docs/flow/road.graph.json::$DATA x"]
-    # reading the folder, committing it, and the everyday git commands that name no path
-    good_cmds += ["ls docs/flow", "git status", "git status docs/flow", "git add docs/flow", "git add .", "git diff -- docs/flow",
-                  "git diff .", "git log -- docs/flow", "git log -- .", "git show main:docs/flow", "cp -r docs/flow /tmp/backup",
-                  "Copy-Item docs/flow/* C:/tmp", "Copy-Item -Recurse docs/flow C:/tmp/b", "robocopy docs\\flow backup /MIR",
-                  "git stash", "git stash list", "git stash pop", "git stash show -p", "git stash push -m \"wip on the flow page\"",
-                  "git checkout main", "git checkout -b docs", "git checkout docs", "git checkout feature/docs", "git reset --hard",
-                  "git reset --hard origin/main", "git reset .", "git restore --staged .", "git restore --staged docs/flow",
-                  "git rm --cached -r docs/flow", "git clean -fd", "git checkout main -- docs/ROADMAP.md",
-                  "git checkout main -- ':!docs/flow'", "git mv docs/flow/a.md docs/flow/b.md", "grep -r rm docs/flow",
-                  "find docs/flow -name '*.json'", "tar czf x.tgz docs/flow", "du -sh docs/flow", "mkdir -p docs/flow",
-                  "rm out/flow/x", "rm -rf out/flow", "rm -rf docs/flowers", "rm -rf docs/flow2", "rm docs/flow/notes.md", "rm *",
-                  "cd docs/flow && ls", "cd docs/flow && git status", "cd docs/flow && rm notes.md", "cd docs/flow; cd ../..; rm -rf *",
-                  "ls docs/flow | grep rm", "cat docs/flow/demo.plan.toml | tee /tmp/x", "git diff --stat docs/flow | cat",
-                  "git commit -m \"rm -rf docs/flow is refused now\"", "cp notes.md docs/ROADMAP.md"]
-    # --- the second review: forms that got past, and ordinary commands that were refused
-    # a copy onto the file is a write wherever the file stands after the source
-    bad_cmds += [f"cp /tmp/x {g} 2>/dev/null", f"cp /tmp/x {g} --force", f"cp /tmp/x {g} | cat", f"cp /tmp/x {g} # note",
-                 f"Copy-Item x.json {g} -Force", "copy x docs\\flow\\road.graph.json /Y", f"cp -f /tmp/x {g} -v",
-                 f"Copy-Item -Destination {g} -Path x.json -Force", f"cp a b {g} 2>&1 | tee log.txt",
-                 # sed and perl in place, with a suffix or the long option
-                 f"sed -i.bak 's/a/b/' {g}", f"sed --in-place 's/a/b/' {g}", f"sed -i'' 's/a/b/' {g}",
-                 f"sed --in-place=.bak s/a/b/ {g}", f"perl -pi.bak -e 's/a/b/' {g}", f"sed -E -i.orig s/a/b/ {g}",
-                 # git with its own options before the verb
-                 f"git --no-pager checkout main -- {g}", f"git -c core.autocrlf=false checkout -- {g}",
-                 f"git --git-dir=.git --work-tree=. checkout -- {g}", f"git --no-pager -C . restore {l}",
-                 "git --no-pager restore docs/flow", "git -c a.b=c --no-pager checkout main -- docs/flow",
-                 # a shell inside a shell
-                 f"bash -c \"rm {g}\"", f"sh -c 'rm {g}'", f"powershell -Command \"Remove-Item {g}\"",
-                 "cmd /c \"del docs\\flow\\road.graph.json\"", "powershell -NoProfile -Command \"Remove-Item -Recurse docs/flow\"",
-                 "bash -lc \"cd docs/flow && rm *\"", f"eval \"rm {g}\"", f"pwsh -NoLogo -NonInteractive -c \"Set-Content {g} x\"",
-                 f"sudo sh -c 'echo x > {g}'", f"bash -c \"sh -c 'rm {g}'\"", "wsl bash -c \"rm -rf docs/flow\"",
-                 f"Invoke-Expression \"Remove-Item {g}\"", f"bash --noprofile --norc -e -u -x -v -o pipefail -c \"rm {g}\"",
-                 # an escaped quote does not turn the rest of the line into a message
-                 f"echo \"5\\\" pipe\"; rm {g}; echo \"x y\"", f"echo 5\\\" pipe; rm {g}; echo \"x y\"",
-                 "echo \"a \\\"b\\\" c\" && rm -rf docs/flow && echo \"d e\"",
-                 # a wildcard that can match a protected name, or its folder's
-                 "git checkout -- '*.json'", "git restore 'docs/*'", "git restore '*'", "git clean -fdx 'docs/fl*'",
-                 "rm -rf docs/fl*", "rm docs/*/road.*", "rm docs/flow/road.graph.jso?", "rm docs/flow/*.jsonl",
-                 "cd docs/flow && rm *.json", "git rm 'docs/flow/road.*'",
-                 # still refused: the file by name, a tree and a path, a writer fed by the pipe
-                 f"git checkout {g}", "git checkout main docs/flow", f"ls {g} | xargs rm", f"Get-Item {g} | Remove-Item",
-                 "find . -name road.graph.json | xargs sed -i s/a/b/", "find docs/flow -name road.graph.json -delete",
-                 f"rm $(echo {g})", f"cat a | tee -a {g}", f"git diff | tee {g}", f"Get-Content a | Set-Content {g}",
-                 f"git apply --include={g} fix.patch", f"git stash push -m wip -- {g}"]
-    for was in ("git reset docs/flow", "git reset -- docs/flow/"):  # the index only, like the same on the file
-        bad_cmds.remove(was)
-    good_cmds += [
-        # a wildcard that can match no protected name is not the folder
-        "git restore '*.py'", "git rm *.pyc", "git checkout -- '*.md'", "git clean -fd '*.o'", "git checkout main -- docs/*.md",
-        "rm docs/flow/*.md", "cd docs/flow && rm *.md", "git restore 'tools/*'", "rm -rf out/fl*", "git checkout -- 'docs/*.md'",
-        # an option's value is no pathspec; one word after checkout may be a branch
-        "git stash push -m docs", "git stash save docs", "git stash push --message docs/flow", "git checkout docs/flow",
-        "git checkout docs", "git checkout -b docs/flow", "git restore -s docs tools/x.py", "git checkout -B docs",
-        # reading the graph into a pipe whose writer has another target
-        f"cat {g} | tee /tmp/copy.json", f"git diff {g} | tee x", f"Get-Content {g} | Set-Content C:/tmp/copy.json",
-        f"git log -- {g} | tee /tmp/log.txt", f"jq . {g} | Out-File C:/tmp/pretty.json", f"cat {g} | sed -i s/a/b/ other.txt",
-        f"grep -c M1 {g} | xargs echo", f"cat {g} | xargs -n 1 echo",
-        # the index only
-        f"git restore --staged {g}", f"git reset {g}", f"git rm --cached {g}", "git reset docs/flow", "git reset -- docs/flow/",
-        f"git reset -q -- {g} {l}", f"git restore -S {l}",
-        # a commit message is never a command, on one line or many
-        f"git commit -m \"Map: graph edit 12\n\nnever rm {g} by hand\nsecond line\"",
-        "git commit -am 'first line\n\nrm -rf docs/flow would be refused\n' && git status",
-        f"git commit --message=\"do not\nrm {g}\" {g}", f"git commit -m \"rm {g}\"", f"git tag -a v1 -m \"cp x {g}\"",
-        # a quoted text after -c that is no shell's command
-        "grep -c \"rm docs/flow\" notes.md", "bash run.sh | grep -c \"rm docs/flow\"", f"python -c \"print('rm {g}')\"", "git -c \"user.name=rm docs/flow\" status",
-        # the copy the other way round, with the same trailing words
-        f"cp {g} /tmp/copy.json 2>/dev/null", f"cp {g} /tmp/copy.json --force", f"Copy-Item {g} C:/tmp/copy.json -Force",
-        "copy docs\\flow\\road.graph.json C:\\tmp\\copy.json /Y", f"cp {g} /tmp/copy.json # keep a copy",
-        f"sed -n 1,5p {g}", f"sed -e s/a/b/ {g} | head", f"perl -ne 'print' {g}", f"git --no-pager diff {g}",
-        f"git --no-pager log -- {g}", f"bash -c \"cat {g}\"", f"powershell -Command \"Get-Content {g}\"",
-        "bash -c \"ls docs/flow\"", f"echo \"5\\\" pipe\"; cat {g}; echo \"x y\""]
-    fails = [("path", p) for p in bad_paths if not blocked({"tool_name": "Edit", "tool_input": {"file_path": p}})]
-    fails += [("path", p) for p in good_paths if blocked({"tool_name": "Write", "tool_input": {"file_path": p}})]
-    fails += [("cmd", c) for c in bad_cmds if not blocked({"tool_name": "Bash", "tool_input": {"command": c}})]
-    fails += [("cmd", c) for c in good_cmds if blocked({"tool_name": "PowerShell", "tool_input": {"command": c}})]
-    if not blocked({"tool_name": "NotebookEdit", "tool_input": {"notebook_path": g}}):
-        fails.append(("path", "NotebookEdit"))
-    # what the hook cannot read is refused only when it names a guarded file
-    raws = [("{not json " + g, 2), ("{not json", 0), ("", 0),
-            (json.dumps({"tool_name": "Bash", "tool_input": f"rm {g}"}), 2),  # tool_input a string
-            (json.dumps({"tool_name": "Bash", "tool_input": {"command": 7}, "x": g}), 2),  # command a number
-            (json.dumps({"tool_name": "Bash", "tool_input": "ls"}), 0),
-            (json.dumps({"tool_name": "Bash", "tool_input": "rm -rf docs/flow"}), 2),  # unreadable, and names the folder
-            (json.dumps({"tool_name": "Bash", "tool_input": "rm -rf docs/flowers"}), 0),
-            (json.dumps({"tool_name": "Bash", "tool_input": {"command": "rm -rf docs/flow"}}).replace("flow", "f\\u006cow"), 2),
-            (json.dumps({"tool_name": "Edit", "tool_input": {"file_path": g}}).replace("road", "\\u0072oad"), 2),
-            (json.dumps({"tool_name": "Bash", "tool_input": {"command": "ls x"}}), 0)]
-    fails += [("raw", r) for r, want in raws if decide(r, io.StringIO()) != want]
-    n = len(bad_paths) + len(good_paths) + len(bad_cmds) + len(good_cmds) + 1 + len(raws)
-
-    # a profile's own list: another file is protected, the road graph is not; an empty list protects nothing
-    def edit(p):
-        return blocked({"tool_name": "Edit", "tool_input": {"file_path": p}})
-
-    def bash(c):
-        return blocked({"tool_name": "Bash", "tool_input": {"command": c}})
-    configure(["data\\ledger.v1.json", "./LOCKFILE"], "XB2")
-    own = [("own list: Edit of the listed file is blocked", edit("C:/repo/data/ledger.v1.json")),
-           ("own list: a file at the top of the repo is blocked", edit("LOCKFILE") and edit("/repo/LOCKFILE")),
-           ("own list: the road graph is no longer protected", not edit(g) and not bash(f"rm {g}")),
-           ("own list: a dot in the name is not a wildcard", not edit("data/ledgerXv1.json")),
-           ("own list: a shell write of the listed file is blocked", bash("rm data/ledger.v1.json") and bash("echo x > LOCKFILE")),
-           ("own list: a shell read of it runs", not bash("cat data/ledger.v1.json")),
-           ("own list: the reason names the files and the profile's badge prefix",
-            "data/ledger.v1.json and LOCKFILE are written only" in REASON and "XB2 ID:MGR-" in REASON),
-           ("own list: unreadable input naming the file is refused", decide("{not json LOCKFILE", io.StringIO()) == 2)]
-    own += [("own list: the folder of a listed file is a target, and reading it runs",
-             bash("rm -rf data") and bash("git checkout main -- data") and bash("cp x.json data/") and not bash("ls data")
-             and not bash("git add data") and not bash("cp -r data /tmp/copy")),
-            ("own list: a file at the top is covered by `git checkout .`, and no folder stands for it",
-             bash("git checkout .") and bash("git restore .") and not bash("rm -rf docs/flow") and not bash("git status")),
-            ("own list: another spelling of the listed file is blocked",
-             edit("data/x/../ledger.v1.json") and edit("data/ledger.v1.json.") and edit("LOCKFILE::$DATA") and not edit("data/../ledger.v1.json"))]
-    configure([], "XB2")
-    own += [("an empty list protects nothing", not edit(g) and not bash(f"rm {g}") and not bash("rm -rf docs/flow")
-             and not bash("git checkout .") and decide("{not json " + g, io.StringIO()) == 0)]
-    configure(["docs/flow/road.graph.json"], None, "Ask the manager.")
-    own += [("hooks.protect_reason replaces the refusal text", REASON == "Ask the manager." and edit(g) and not edit(l))]
-    # a name that is not distinctive is matched in a shell command by its last two path parts
-    s = "docs/progress/state.json"
-    configure([s, "config.toml"], "XB2")
-    own += [("distinctive: two dots or 16 characters; state.json and config.toml are not",
-             distinctive("road.graph.json") and distinctive("a-long-ledger.json") and not distinctive("state.json")
-             and not distinctive("config.toml")),
-            ("generic name: Edit of the file is blocked by path, another state.json is not",
-             edit(s) and edit("D:\\repo\\docs\\progress\\state.json") and not edit("out/state.json")),
-            ("generic name: a shell write naming its path tail is blocked",
-             bash(f"rm {s}") and bash(f"echo x > D:/repo/{s}") and bash("Set-Content docs\\progress\\state.json x")
-             and bash("cd docs && sed -i s/a/b/ progress/state.json") and bash(f"rm \"D:/my project/{s}\"")),
-            ("generic name: a command that writes some other state.json runs",
-             not bash("rm out/state.json") and not bash("echo x > state.json")
-             and not bash("rm myprogress/state.json") and not bash("cp a.json build/cache/state.json")),
-            ("generic name: reading it runs", not bash(f"cat {s}") and not bash(f"git diff {s}")),
-            ("generic name: another spelling of its path is blocked, in Edit and in a shell write",
-             edit("docs/progress/./state.json") and edit("docs/x/../progress/state.json.") and bash("rm docs/progress/./state.json")
-             and bash("echo x > docs/x/../progress/state.json") and bash("Set-Content docs/progress/state.json::$DATA x")
-             and not bash("cat docs/progress/./state.json") and not bash("rm docs/progress/../state.json")),
-            ("generic name: its folder is a target too", bash("rm -rf docs/progress") and bash("git restore docs/progress")
-             and not bash("ls docs/progress") and not bash("rm -rf out/progress2")),
-            ("generic name: unreadable input is refused only when it names the path tail",
-             decide("{not json progress/state.json", io.StringIO()) == 2 and decide("{not json state.json", io.StringIO()) == 0
-             and decide(json.dumps({"tool_name": "Edit", "tool_input": {"file_path": "D:\\repo\\docs\\progress\\state.json"}}),
-                        io.StringIO()) == 2),
-            ("a generic name at the top of the repository has only its name, so it is matched at any depth",
-             bash("rm config.toml") and bash("echo x > sub/config.toml") and edit("config.toml") and edit("/repo/config.toml"))]
-    # what the profile's toml file alone says
-    own += [("protect_of: hooks.protect in the file wins", protect_of({"hooks": {"protect": ["a/b.json"]}}, "plan/flow") == ["a/b.json"]),
-            ("protect_of: without it, the road graph files under paths.flow",
-             protect_of({}, "plan\\flow/") == ["plan/flow/road.graph.json", "plan/flow/road.edits.jsonl"]),
-            ("protect_of: a hooks.protect that is no list of paths, or no paths.flow, leaves the defaults",
-             protect_of({"hooks": {"protect": "docs"}}, None) == DEFAULT_PROTECT and protect_of({"hooks": 7}, 3) == DEFAULT_PROTECT),
-            ("read_toml of a missing file is empty", read_toml("no/such/file.toml") == {})]
-    configure_from({"badge_prefix": "kb1", "paths": {"flow": "plan/flow", "tools": "tools/fdy"}})
-    own += [("from the toml file alone: paths.flow moves the protection, the reason has the prefix and paths.tools",
-             edit("plan/flow/road.graph.json") and not edit(g) and "KB1 ID:MGR-" in REASON and "`tools/fdy/flow.py graph" in REASON)]
-    configure_from({"paths": "odd", "hooks": {"protect_reason": 5}, "badge_prefix": 9})
-    own += [("from an odd toml file: the defaults", edit(g) and edit(l) and f"{DEFAULT_PREFIX} ID:MGR-" in REASON)]
-    # the profile module: a strict load (SystemExit and a line on stderr), one from before `strict`, and one that raises
-    class Strict:
-        @staticmethod
-        def load(start, strict=True):
-            if strict:
-                print("the profile cannot be read", file=sys.stderr)
-                raise SystemExit(2)
-            return "lenient"
-
-    class Older:
-        @staticmethod
-        def load(start):
-            return "older"
-
-    class Exits:
-        @staticmethod
-        def load(start, strict=True):
-            print("the profile cannot be read", file=sys.stderr)
-            raise SystemExit(2)
-
-    class Raises:
-        @staticmethod
-        def load(start, strict=True):
-            raise RuntimeError("broken")
-
-    was, sys.stderr = sys.stderr, io.StringIO()
-    try:
-        got = [load_quietly(m, ".") for m in (Strict, Older, Exits, Raises)]
-        said = sys.stderr.getvalue()
-    finally:
-        sys.stderr = was
-    own += [("the profile is loaded with strict=False; a module from before it by load(start); a load that exits or "
-             "raises gives None and prints nothing into the tool call", got == ["lenient", "older", None, None] and said == "")]
-    configure(DEFAULT_PROTECT, DEFAULT_PREFIX)
-    # a line built to be slow is still decided at once (each is 100 KB or more)
-    import time
-    slow = ["git checkout ' " * 20000 + "docs/flow", "rm \"a\" 'b' \" " * 15000 + "docs/flow", "rm -rf " + "a/../" * 30000 + "docs/flow",
-            "cp " + "docs/flow " * 20000, "ls docs/flow " + "| x " * 30000 + "| rm", "git status; " * 15000 + "rm -rf docs/flow",
-            "rm -rf " + "docs/flow/" * 20000, "git x " + "> a " * 30000 + "docs/flow", "git checkout -- " + ":" * 100000 + "docs/flow",
-            "git checkout -- " + ":(" * 50000 + "docs/flow", "rm -rf docs" + "/" * 100000 + "flow", "rm -rf docs/flow" + "." * 100000,
-            "$(" * 50000 + "rm -rf docs/flow", "git " + "-C x " * 30000 + "checkout .",
-            "echo \"" + "\\\" " * 40000 + f"\"; rm {g}", "echo " + "\\\" " * 40000 + f"; rm {g}", "echo \"" + "\\" * 100001 + f"\" ; rm {g}",
-            ("echo \" \\\" \\\" \\\"\n" * 10000) + f"rm {g}", "bash -c \"" * 20000 + f"rm {g}", "bash " + "-x " * 40000 + f"-c \"rm {g}\"",
-            "rm docs/flow/" + "*?" * 40000, "git restore " + "'*.py' " * 20000 + "docs", "git commit " + "-m \"a b\" " * 15000 + g,
-            "git commit -m \"" + "line\n" * 30000 + f"\" ; rm {g}", "cp " + f"{g} " * 15000, "rm docs/flow/" + "{a,b}" * 20000,
-            "x \"a\\\"\" " * 20000 + f"; rm {g}", "git checkout -- '" + "*a" * 300 + "' docs/flow"]
-    t0 = time.perf_counter()
-    for c in slow:
-        bash(c)
-    edit("a/../" * 40000 + g)
-    took = time.perf_counter() - t0
-    own += [(f"{len(slow) + 1} lines built to be slow are decided in under 10 s together (took {took:.2f} s)", took < 10.0)]
-    own += [("the default reason names both files and the default prefix",
-             f"{g} and {l} are written only" in REASON and f"{DEFAULT_PREFIX} ID:MGR-" in REASON)]
-    fails += [("profile", name) for name, cond in own if not cond]
-    n += len(own)
-    for kind, c in fails:
-        print("FAIL", kind, repr(c))
-    print(f"graph_readonly selftest: {n - len(fails)} ok, {len(fails)} failed")
-    return 1 if fails else 0
+    if not (Path(__file__).resolve().parent / "test_graph_readonly.py").is_file():
+        print("graph_readonly selftest: not run, its cases are in hooks/test_graph_readonly.py of the Foundry repository")
+        return 2
+    from test_graph_readonly import cases
+    return cases()
 
 
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "selftest":
         return selftest()
-    raw = sys.stdin.buffer.read().decode("utf-8", "replace")
+    return run(sys.stdin.buffer.read().decode("utf-8", "replace"))
+
+
+def run(raw: str) -> int:
+    """One tool call, as the harness sent it: what pre_tool.py calls too."""
     load_profile()
     return decide(raw)
 
@@ -1019,7 +812,7 @@ def decide(raw: str, err=None) -> int:
     err, data = err or sys.stderr, None
     try:
         data = json.loads(raw)
-        stop = isinstance(data, dict) and blocked(data)
+        stop = blocked(data)
     except Exception as e:
         decoded = "" if data is None else json.dumps(data, ensure_ascii=False, default=str)
         if not any(rx.search(t) for rx in (NAMED, DIRTAIL) if rx is not None for t in (raw, decoded)):

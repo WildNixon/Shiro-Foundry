@@ -62,9 +62,6 @@ def main(argv):
     runs = [(f"tools/{t} selftest", [str(ROOT / "tools" / t), "selftest"]) for t in SELFTESTS if (ROOT / "tools" / t).is_file()]
     if (ROOT / "tools" / "flow.py").is_file():
         runs.append(("tools/flow.py selftest --logic", [str(ROOT / "tools" / "flow.py"), "selftest", "--logic"]))
-    for h in ("no_python_stdin.py", "graph_readonly.py"):
-        if (ROOT / "hooks" / h).is_file():
-            runs.append((f"hooks/{h} selftest", [str(ROOT / "hooks" / h), "selftest"]))
     for f in sorted((ROOT / "tests").glob("*.py")):
         if f.name != "run_all.py":
             runs.append((f"tests/{f.name}", [str(f)]))
