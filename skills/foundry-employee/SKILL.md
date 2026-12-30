@@ -25,7 +25,7 @@ The levels above you:
 | Manager (`MGR-n`) | the current shift; answers to the G.M. | Hired you; your blocker, question and hand-in go to it |
 | You (`EMP-n`, `TMP-n`) | one job, by badge | |
 
-**How commands are written here.** Tools are run as `<py> <tools>/office.py ...`, where `<py>` is the interpreter the project's profile names (`commands.python`) and `<tools>` is `paths.tools` (default `scripts/foundry`) in the main checkout. Your brief, printed by `office.py hire`, already carries both resolved: copy the interpreter and the tool paths from your brief, exactly. After this line the skill writes commands short: `office.py progress ...`, `rq.py run ...`, `journal.py add ...`. The tools reach the shared crew office from any worktree.
+**How commands are written here.** Tools are run as `<py> <tools>/office.py ...`, where `<py>` is the interpreter the project's profile names (`commands.python`) and `<tools>` is `paths.tools` (default `scripts/foundry`) in the main checkout. Your brief, printed by `office.py hire`, already carries both resolved: copy the interpreter and the tool paths from your brief, exactly. One exception: `gym_init.py` and `lanes_for.py` work on the checkout their own file lies in, so in your worktree you run its own copy, by the relative path (`references/grader.md`). After this line the skill writes commands short: `office.py progress ...`, `rq.py run ...`, `journal.py add ...`. The tools reach the shared crew office from any worktree.
 
 **Read first, in this order:**
 
@@ -74,6 +74,7 @@ office.py progress --badge "<line>" --pct 40 --eta 50m --note "what you are on n
 
 **Turns and messages**
 
+- **You are a temp:** the end of your turn is your hand-back and ends your run, and you cannot message the manager. Wherever this skill says to end your turn or to message the manager, follow the "Temp" part of `references/reviewer-scout.md` instead.
 - A message to you arrives only when your turn ends. End your turn after each run, each part of the job, and each question you send.
 - Start a long command in the background and end your turn. Its end wakes you. Never loop on `sleep` to poll it.
 - Send the manager what it must act on: a blocker, a question, the hand-in. Progress goes through `office.py`, not messages.
@@ -126,11 +127,11 @@ In your worktree, with your work committed (a temp with no worktree of its own a
 office.py handin --badge "<line>" --file <your report file>
 ```
 
-- The report file is one you committed (a review or research report), or one kept under your worktree's git-ignored output folder.
+- The report file is one you committed (a review or research report), or one kept in your own worktree's `<paths.office>/` (default `out/foundry/`), which is git-ignored.
 - A temp in its own worktree whose brief names no report file does not try to write one: it passes the report itself with `--text` in place of `--file`. The tool stores it with your hand-in, and every other check runs the same. Write it in single quotes, with no apostrophe in the text, and describe commands in words: the shell reads the whole line, and so do the hooks. If a write your brief did ask for was refused, stop and report it as for any refusal.
 - The report says: what is done, what is not, the checks you ran with their results, verdicts with run ids, the commits by sha, the branch, the next step. State only what you ran and saw. Name the journal ids (such as J12) of the entries you logged (section 5); `journal.py mine --badge "<line>"` lists them.
 - `handin` checks your branch against your badge (and the grader's files, the records and the road graph always against the main branch too, whatever `--base` you give): a clean tree, only files you own, no path under the profile's `measure.grader_owned` unless you are a grader, no run's record (`measure.records`) unless you are a grader (both whatever your badge's files say), the trailer on every commit if your title is flagged, where the main branch is now, no git identity written by a test, the road graph untouched, and the profile's hand-in check (`measure.handin_check`) when your branch changes files it covers. The grader's files, the records and the road graph are checked in your branch's whole tree against the base, not only in the commits you name: a merge that kept one side counts. It writes `<office>/handins/<your id>.md` with your report's text, which you cannot write yourself from a worktree.
-- Fix each PROBLEM and run it again. Say in the report what each warning means for the merge.
+- Fix each PROBLEM in your branch and run it again. One that is not yours to fix (an identity in the repo's own git config, a file your badge should own) goes to the manager with its exact words: wait for the answer, then run it again. Say in the report what each warning means for the merge.
 
 ```
 office.py clock-out --badge "<line>" --result done --note "one line" --commits abc1234,def5678
@@ -143,7 +144,7 @@ office.py clock-out --badge "<line>" --result done --note "one line" --commits a
 - `failed`: none of it, and why is in a fail report.
 - `handed-off`: someone else continues.
 
-Read each sha from its commit's own output; clock-out refuses one the repo does not hold. Then write your final reply as the report the manager reads, message the manager that the hand-in is filed, and stop. Do not try to clear your own session: the app refuses it, and the user clears a bench. The manager checks your commits before marking a block done. If the manager may still need you (a fix round, a question), say so and wait; do not clock out early.
+Read each sha from its commit's own output; clock-out refuses one the repo does not hold. Then write your final reply as the report the manager reads, message the manager that the hand-in is filed, and stop. Do not try to clear your own session: the app refuses it, and the user clears a bench. The manager checks your commits before marking a block done. Do not wait for the review: a fix round comes to this session under a new badge. Stay clocked in only when your brief's job says to wait, or while a question of yours is open; a line from `handin` that tells a builder to stay clocked in holds only then.
 
 ## 5. Log what would help the next crew
 
@@ -171,4 +172,4 @@ journal.py add --badge "<line>" --kind hole --what "what happened, in a sentence
 - Try another route after a refusal. The form the refusal's own message names is not another route: you may use that form, and only that form, and you say so in the hand-in. A message that names no form means stop.
 - Write, copy, date, change or restore a line that stands for the user's own sign-off (a signature, an approval, an acceptance), by hand or through a tool, or edit a file the user has signed. You draft it without the line and report "drafted; waits for the user to read it and sign"; a correction to a signed file goes in your hand-in as text (`.foundry/rules.md`, "Saying a thing is done").
 
-If you are blocked, send a message to the manager on the clock, and post `progress` with a note saying what blocks you. Managers change every slot: `office.py me` names the current one and its session. The session that started you may have retired.
+If you are blocked, send a message to the manager on the clock (a temp: put it in the hand-back), and post `progress` with a note saying what blocks you. Managers change every slot: `office.py me` names the current one and its session. The session that started you may have retired.

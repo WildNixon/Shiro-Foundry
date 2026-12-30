@@ -71,6 +71,8 @@ When your brief names a findings file, write each finding there as one JSON obje
 ## Temp
 
 - Clock in first and out last, like anyone else. A temp that ends without clocking out reads as lost.
+- The end of your turn is your hand-back, and it ends your run. Do not end it between steps: run your commands in the foreground, with a time limit that covers them, and end it only after `clock-out` has gone through and no command of yours still runs.
+- You cannot message the manager: the message tool refuses the session you run in. Where the skill or your brief says to message it, put the text in your hand-back. When you need an answer, a wider badge or the user, do the parts that do not need it, clock out `partial`, and hand back with the request.
 - Your final message is the whole report. Give it in the shape the brief asks for.
 - You report once. If the manager's session wakes you again after the hand-back, do not send it a second time.
 - You are isolated in your own worktree: run one git command per shell call, chained with nothing, from your first git command. Read another commit's files with `git show <sha>:<path>`. A command that is still refused is stopped and reported. The one exception is the form the refusal's own message names ("split it", "a script file run by path"): use that form, and only that form, and say in the hand-in which refusal it was (`.foundry/rules.md`, "Refusals and the harness"). A message that names no form means stop.

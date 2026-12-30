@@ -606,7 +606,7 @@ Starts a gym: the smallest one the Foundry's tools can read. See [gym.md](gym.md
 
 **Exit codes.** 0 done. 1 `check` found a problem, or `lane add` could not finish an edit. 2 a refusal of the request itself (a lane name the profile does not read, no gym to add to, no templates). 3 refused during a freeze.
 
-It works on the checkout the script lies in (`FOUNDRY_ROOT` names another) and writes only under that checkout's gym folder. The templates are the files under `templates/gym` beside the script. It commits nothing.
+It works on the checkout the script lies in (`FOUNDRY_ROOT` names another), not the one the shell stands in, so in a worktree run the worktree's own copy (the same holds for `lanes_for.py`). It writes only under that checkout's gym folder. The templates are the files under `templates/gym` beside the script. It commits nothing.
 
 The gym's own runner, `<paths.gym>/run.py`, is the project's file once scaffolded. Its commands and exit codes are in [gym.md](gym.md#the-runners-exit-codes).
 

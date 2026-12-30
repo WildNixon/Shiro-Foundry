@@ -36,7 +36,7 @@ Each line is a mistake crew sessions made more than once. The first four parts h
 
 - A message between sessions is held until the receiver's turn ends, and the app caps cross-session sends, so keep them few and short. Put a long text in a file in your worktree and send its path.
 - Address the manager by the session id `office.py me` prints, not by a title.
-- `sleep` followed by a read is blocked. Run the job in the background and end your turn; its end wakes you.
+- `sleep` followed by a read is blocked. Run the job in the background and end your turn; its end wakes you. A temp runs it in the foreground: its turn's end ends its run.
 - You cannot clear your own session, and you cannot start one.
 - If your session's model was switched mid-job, say in the hand-in which model built which commit.
 
