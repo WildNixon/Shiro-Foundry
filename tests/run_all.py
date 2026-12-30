@@ -28,7 +28,8 @@ PARTS = {"tools/office.py": ()}
 # limit. An entry that is not here counts as OTHER, so a new test starts after these and before the short ones.
 SECONDS = {"tools/office.py selftest": 120, "tools/rq.py selftest": 55, "tests/board_edits_test.py": 45,
            "tests/lock_test.py": 37, "tests/sweep_test.py": 25, "tools/sweep.py selftest": 22,
-           "tools/journal.py selftest": 21, "tools/foundry_profile.py selftest": 1, "tools/founder.py selftest": 1,
+           "tools/journal.py selftest": 21, "tests/version_help_test.py": 20, "tests/workflow_kind_test.py": 18,
+           "hooks/test_graph_readonly.py": 13, "tools/foundry_profile.py selftest": 1, "tools/founder.py selftest": 1,
            "tools/board.py selftest": 1, "tools/plan_flow.py selftest": 1, "tools/lanes_for.py selftest": 1,
            "tools/gm.py selftest": 1, "tools/flow.py selftest --logic": 1,
            "tests/py311_syntax_test.py": 1}
