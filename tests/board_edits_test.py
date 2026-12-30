@@ -191,8 +191,8 @@ def main():
     expect("rota slots --rr-min writes the windows and sets rr_since",
            rc == 0 and [s["rr"] for s in r["slots"]][0].endswith(":45") and r.get("rr_since"), o)
     rc, o = b("decide", "ask", "--by", "MGR-1", "--question", "Which key?")
-    expect("a manager's decide ask with no inbox question is refused (exit 3) and files nothing", rc == 3 and not st().get("decisions"), o)
-    b("decide", "ask", "--by", "FDR-1", "--question", "Which key?")
+    expect("with no G.M. in the project, a manager's decide ask needs no inbox question, and says so",
+           rc == 0 and len(st()["decisions"]) == 1 and "no G.M. is appointed" in o, o)
     rc, o = b("blocker", "add", "--what", "No signing key", "--owner", "the user", "--needs", "D1")
     rc2, o2 = b("check", "--no-build")
     expect("blocker add: the blocker waits on the user under Needs attention",

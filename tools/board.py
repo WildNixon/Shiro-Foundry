@@ -23,9 +23,11 @@
                              record the week's usage (percent) for the usage chart, rebuild
     python board.py block 3 done [--note "text"]   set block 3 of the current shift, rebuild
     python board.py decide ask --by FDR-1 --question "text" [--options "a | b"] [--recommend "a"]
-                             [--needed-before M12] [--brief docs/decisions/D7-x.md]
-                             file the next D<n> in state.decisions (a question only the user answers), rebuild
-    python board.py decide answer D7 --words "the user's own words"    record the answer (empty words are refused)
+                             [--needed-before M12] [--brief docs/decisions/D7-x.md] [--asked-by MGR-3]
+                             file the next D<n> in state.decisions (a question only the user answers), rebuild.
+                             --asked-by is whose question it is, when that is not who files it
+    python board.py decide answer D7 --words "the user's own words" [--said-in <session>]
+                             record the answer (empty words are refused), and the session the words were typed in
     python board.py decide withdraw D7 --note "text"                   the question no longer needs an answer
     python board.py decide adopt D2 [--by MGR-1] [--needed-before M3]
                              a register entry for a decision the roadmap's table already names, under the same
@@ -262,7 +264,7 @@ EDIT_OPTS = {"note": ("by",), "usage": ("stop", "reset"), "block": ("note",),
              "fail": ("what", "lane", "run-id", "verdict", "plan", "owner", "status", "from", "note", "commit"),
              "rr": ("kind", "by", "topic", "report", "commit", "finding", "action", "slot", "date"),
              "decide": ("by", "question", "options", "recommend", "needed-before", "brief", "words", "note", "id",
-                        "from-inbox", "exception")}
+                        "from-inbox", "exception", "asked-by", "said-in")}
 EDIT_FLAGS = {"milestone": ("force", "prune"), "decide": ("refresh",)}  # options that take no value
 FILE_OPTS = ("--file", "--crew-file")  # options whose value is a JSON file (or the JSON itself, as a held edit keeps it)
 MILESTONE_STATUSES = ("done", "partial", "in-progress", "planned")
@@ -3776,8 +3778,8 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
     keeps the file's format; the caller rebuilds (main does). Only the manager runs these. The usage lines below and
     in EDIT_FORMS (the edits of every block, done by edit_more) give each form. New notes, decisions and
     research-and-review entries go to the top of their list, new failures to the end. `decide ask` from a manager
-    (MGR-n) needs --from-inbox Q<n> the G.M. escalated (or one open while no G.M. is at the desk), or --exception
-    hook|key|usage with --from-inbox naming its copy (office.ask_refusal).
+    (MGR-n) needs --from-inbox Q<n> the G.M. escalated, or --exception hook|key|usage with --from-inbox naming its
+    copy (office.ask_refusal), while a G.M. is at the desk; with nobody there (gm_desk) it needs no inbox entry.
     Each command takes only its own options; any other is refused and nothing is written. A bare `--` ends the
     options, so a text may start with `--`: note --by MGR-1 -- "--force was wrong".
     Exit 0 written (or checked), 2 a command that cannot be read or names something unknown, 3 a rule's refusal.
@@ -3790,8 +3792,8 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
     cmd, args = argv[0], list(argv[1:])
     usage_line = {"decide": 'usage: board.py decide ask --by <badge id> --question "text" [--options "a | b"] '
                             '[--recommend "text"] [--needed-before M12] [--brief <path>] [--id <id>] [--from-inbox Q<n>] '
-                            '[--exception hook|key|usage] | decide answer D<n> --words '
-                            '"the user\'s own words" | decide withdraw D<n> --note "text" | decide adopt D<n> '
+                            '[--exception hook|key|usage] [--asked-by <badge id>] | decide answer D<n> --words '
+                            '"the user\'s own words" [--said-in <session>] | decide withdraw D<n> --note "text" | decide adopt D<n> '
                             '[--by <badge id>] [--needed-before M3] | decide adopt D<n> --refresh | decide list [--open]',
                   "note": 'usage: board.py note --by <badge id> [--] "text"',
                   "usage": "usage: board.py usage <weekly percent 0-100> [--stop <percent 0-100>] "
@@ -3834,8 +3836,9 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
         if not isinstance(decs, list):
             return refuse("state.decisions is not a list; fix it by hand first")
         verb = pos[0] if pos else ""
-        took = {"ask": ("by", "question", "options", "recommend", "needed-before", "brief", "id", "from-inbox", "exception"),
-                "answer": ("words",),
+        took = {"ask": ("by", "question", "options", "recommend", "needed-before", "brief", "id", "from-inbox", "exception",
+                        "asked-by"),
+                "answer": ("words", "said-in"),
                 "withdraw": ("note",), "adopt": ("by", "needed-before")}.get(verb)
         if took is None or any(k not in took for k in opts) or (flags and (verb != "adopt" or opts)):
             return refuse(usage_line)
@@ -3882,9 +3885,17 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
             # a manager's question goes to the G.M. first (.foundry/rules.md); a held edit was checked when it was held,
             # so neither its replay (applied) nor the held-state simulation of it (gate=False) checks it again
             qid, exc = str(opts.get("from-inbox") or "").strip(), opts.get("exception")
+            (qs, desk), free = read_inbox(), ""
+            qid = qid or same_in_inbox(opts["question"], qs, decs)  # one already in the inbox is linked, not left waiting
             if applied is None and gate:
-                qs, desk = read_inbox()
-                why = office.ask_refusal(opts["by"].strip(), qid, exc and exc.strip(), qs, desk, named=office.inbox_named({"decisions": decs}, every=True))
+                named = office.inbox_named({"decisions": decs}, every=True)
+                twin = same_decision(opts["question"], qid, decs, qs)
+                if twin and qid not in named:
+                    return refuse(f"refused: {twin} already asks the user this and is still open (board.py decide list "
+                                  f"--open); one question is one entry. Answer it there: board.py decide answer {twin}", 3)
+                why = office.ask_refusal(opts["by"].strip(), qid, exc and exc.strip(), qs, desk, named=named)
+                if why and not desk and "from-inbox" not in opts and (exc is None or exc.strip() in office.ASK_EXCEPTIONS):
+                    why, free = "", gm_desk()[1]  # nobody at the desk: the question goes straight to the user
                 if why:
                     return refuse(why, 3)
             # the next id after the highest in the register or in the roadmap's decisions table: the road graph
@@ -3909,8 +3920,11 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
                             "recommend": str(opts.get("recommend") or "").strip(),
                             "needed_before": str(opts.get("needed-before") or "").strip(), "status": "open",
                             "answer": "", "answered": "", "brief": str(opts.get("brief") or "").strip(),
+                            # whose question it is, beside who files it: the G.M. files a manager's
+                            "asked_by": (str(opts.get("asked-by") or "").strip() or str(qs.get(qid, {}).get("from") or "").strip()
+                                         or opts["by"].strip()),
                             **({"inbox": qid} if qid else {}), **({"exception": exc.strip()} if exc else {})})
-            said = f"{did} filed (open; it waits on the user)"
+            said = f"{did} filed (open; it waits on the user)" + (f"; no inbox entry needed: {free}" if free else "")
         else:
             d = next((x for x in decs if isinstance(x, dict) and x.get("id") == (pos[1] if len(pos) == 2 else None)), None)
             if len(pos) != 2 or not (dec_id_ok(pos[1]) or pos[1] in known):
@@ -3930,6 +3944,8 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
                     return refuse(f"refused: decide answer needs the user's own words (--words \"...\"); an empty "
                                   f"answer is not an answer, and {pos[1]} stays open")
                 d.update(status="answered", answer=words, answered=now.isoformat(timespec="minutes"))
+                if str(opts.get("said-in") or "").strip():  # the session the user typed the words in
+                    d["relayed_from"] = str(opts["said-in"]).strip()
                 said = f"{pos[1]} answered"
             else:
                 why = str(opts.get("note") or "").strip()
@@ -4078,8 +4094,38 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
 
 def read_inbox():
     """(the G.M.'s inbox folded, whether a G.M. is at the desk), from the crew office; the selftest swaps it."""
-    d = office.office_dir()
-    return office.inbox(d), office.gm_on(d)
+    return office.inbox(office.office_dir()), gm_desk()[0]
+
+
+def gm_desk(crew=None):
+    """(whether a G.M. is at the desk, the reason in words), by gm.py's own reading: one whose badge is on the clock but
+    has gone STALE by the profile's limit is not. With no gm.py, or an office that cannot be read, the desk is empty:
+    a question that reaches the user once too often costs less than one that waits on nobody."""
+    try:
+        import gm
+        return gm.desk_facts(office.crew(office.office_dir()) if crew is None else crew)
+    except Exception as e:
+        return False, f"the G.M.'s desk could not be read ({type(e).__name__})"
+
+
+def same_words(a, b):
+    return " ".join(str(a or "").split()).casefold() == " ".join(str(b or "").split()).casefold()
+
+
+def same_in_inbox(question, qs, decs):
+    """The inbox question (Q<n>) still waiting that asks this in the same words and that no decision names, or ""."""
+    named = office.inbox_named({"decisions": decs}, every=True)
+    return next((k for k, q in qs.items() if q.get("status") in ("open", "escalated") and k not in named
+                 and same_words(q.get("question"), question)), "")
+
+
+def same_decision(question, qid, decs, qs):
+    """The id of an open decision that asks this in the same words, its own or those of the inbox question it names, or
+    None. Two that name different inbox questions are two questions, however they read."""
+    asks = lambda d: [d.get("question"), (qs.get(d["inbox"]) or {}).get("question") if isinstance(d.get("inbox"), str) else None]
+    return next((d.get("id") for d in decs if isinstance(d, dict) and d.get("status", "open") == "open"
+                 and any(q and same_words(q, question) for q in asks(d))
+                 and not (qid and d.get("inbox") not in (None, "", qid))), None)
 
 
 def brief_warnings(warns, root=None, shift=None):
@@ -4175,7 +4221,8 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
                             "recommend": cut(d.get("recommend"), 120), "needed_before": d.get("needed_before") or None}
                            for d in open_decisions(S)],
         # the G.M.'s inbox: questions at the desk (open) or taken to the user (escalated), but one a decision names
-        "inbox": dict(zip(("open", "escalated"), office.inbox_waiting(qs, office.inbox_named(S))), gm_at_desk=desk),
+        "inbox": dict(zip(("open", "escalated"), office.inbox_waiting(qs, office.inbox_named(S))), gm_at_desk=desk,
+                      **({} if desk else {"desk": "empty: " + gm_desk(crew)[1]})),
         # `p0` counts the goal's own tier (roadmap.tiers[0], named in `tier`)
         "release": {"goal": GOAL, "tier": TOP, "roadmap": ROADMAP.is_file(),
                     "p0": dict(Counter(s for q, s in reqs.values() if q == TOP)),
@@ -4222,7 +4269,10 @@ def decide_list(args):
                 f" (withdrawn: {d.get('note', '')})" if d.get("status") == "withdrawn" else
                 (f" [recommended: {d['recommend']}]" if d.get("recommend") else "")
                 + (f" [needed before {d['needed_before']}]" if d.get("needed_before") else ""))
-        print(f"  {d.get('id')} {d.get('status', 'open')} {str(d.get('asked', ''))[:16]} {d.get('by', '')}: "
+        if d.get("status") == "answered" and d.get("relayed_from"):
+            tail += f" [typed in {d['relayed_from']}]"
+        whose = f" for {d['asked_by']}" if d.get("asked_by") and d["asked_by"] != d.get("by") else ""
+        print(f"  {d.get('id')} {d.get('status', 'open')} {str(d.get('asked', ''))[:16]} {d.get('by', '')}{whose}: "
               f"{d.get('question', '')}{tail}")
     return 0
 
@@ -4671,7 +4721,7 @@ def selftest():
         rc, said = quiet(edit_state, mq + ["--from-inbox", "Q1"])
         expect("inbox: with no G.M. at the desk, a manager asks as before, naming the question it filed", rc == 0 and "filed" in said, said)
         for who in ("GM-1", "FDR-1"):
-            rc, said = quiet(edit_state, ["decide", "ask", "--by", who, "--question", "Own question?"])
+            rc, said = quiet(edit_state, ["decide", "ask", "--by", who, "--question", f"{who}'s own question?"])
             expect(f"inbox: {who}'s own decide ask needs no inbox question", rc == 0, said)
         desk[0], filed = True, g["STATE"].read_bytes()
         g["STATE"].write_bytes(was)

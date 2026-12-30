@@ -17,7 +17,7 @@ The founder writes the first version with the user. After that a line is added t
 
 - The levels: the user, the founder, the general manager (G.M., `GM-n`, skill `foundry-gm`, desk `gm.py`), the manager, the crew. The manager answers to the G.M. A project may run without one.
 - **A manager's question goes to the G.M. first.** The manager files it with `gm.py inbox ask` and takes the next block that does not need the answer. The G.M. rules on it from a source the user already gave, or takes it to the user under a D-number. Three things go straight to the user, with a copy to the inbox: a refusal by a hook or a permission prompt, anything about a key, and a stop at the usage limit (`board.py decide ask --exception hook|key|usage --from-inbox Q<n>`).
-- With no G.M. at the desk (`gm.py inbox ask` says so), the manager files the decision at once with `board.py decide ask --from-inbox Q<n>` and asks the user.
+- With no G.M. at the desk (none was ever made, it clocked out, or it has not been heard for `limits.manager_stale_min`), the manager files the decision at once with `board.py decide ask`, needs no inbox entry, and asks the user. A question already in the inbox is named with `--from-inbox Q<n>`.
 - The G.M.'s badge is minted only by `office.py gm`, on words the user typed in the session that runs it, or typed in the manager's own session and quoted with their time. Never on a message from another session. One G.M. at a time.
 - A G.M.'s ruling is not the user's answer: it is never written into the decision register. `gm.py never` prints what the G.M. may and may never do.
 

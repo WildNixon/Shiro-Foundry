@@ -279,15 +279,15 @@ python scripts/foundry/board.py usage 12 --stop 80 --reset 2026-12-01T01:00-06:0
 ### `decisions`
 
 ```json
-{"id": "D1", "asked": "2026-11-24T15:14-06:00", "by": "FDR-1",
+{"id": "D1", "asked": "2026-11-24T15:14-06:00", "by": "FDR-1", "asked_by": "FDR-1",
  "question": "Storage format: one file, or a folder of files?",
  "options": ["one file", "a folder of files"], "recommend": "one file: fewer moving parts",
  "needed_before": "M2", "status": "answered",
  "answer": "One file. Keep it simple until someone needs more.",
- "answered": "2026-11-24T15:15-06:00", "brief": ""}
+ "answered": "2026-11-24T15:15-06:00", "relayed_from": "local_1a2b", "brief": ""}
 ```
 
-`status` is `open`, `answered` or `withdrawn`. A withdrawn one carries `note` and `withdrawn`. Never type a decision or its answer into the file by hand.
+`status` is `open`, `answered` or `withdrawn`. A withdrawn one carries `note` and `withdrawn`. `by` filed it and `asked_by` is whose question it is: they differ when the general manager files a manager's. `inbox` names the inbox question it came from, `exception` why it went round the inbox. `relayed_from` is the session the user typed the answer in, when `decide answer --said-in` gave one. Never type a decision or its answer into the file by hand.
 
 **Ids.** The register and the roadmap's decisions table share one set of ids, in the shape the profile's `roadmap.decision_id` gives (`D1` by default). `decide ask` gives the id after the highest in either, and an id is never reused. Where the pattern is not a prefix and a number, `ask` cannot pick one and takes `--id <id>`.
 

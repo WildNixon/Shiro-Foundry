@@ -2,7 +2,9 @@
 
     gm.py stand-down --by LINE                   how the G.M. leaves the desk (office.py clock-out); writes nothing
     gm.py pulse [--json] [--no-goal]             progress, alignment, size, flow: one read, with what to correct
-    gm.py size [--root DIR]                      the codebase against what was expected of it (DIR: another checkout)
+    gm.py size [--root DIR] [--with BRANCH ...]  the codebase against what was expected of it (DIR: another checkout);
+                                                 --with: the tree as it would be with those branches merged. Exit 1
+                                                 only when an area is over the most allowed: expected is not a limit
     gm.py inbox ask --from MGR-3 --question "..." [--options "a | b"] [--recommend "a"] [--blocks "Q8"]
     gm.py inbox list [--open] | show Q3
     gm.py inbox rule Q3 --by LINE --ruling "..." --source "D24: '<the user's words>'"
@@ -23,6 +25,9 @@ writes nothing else: not the state, not the queue, not the roadmap, not the rost
 through board.py and flow.py, or hands the manager the file, and logs what it did with `act`.
 Standard library only. The settings are .foundry/gm.toml (every key optional).
 
+At the desk means heard from: a G.M. on the clock that has gone STALE (not heard for limits.manager_stale_min of
+foundry.toml) is absent, and questions go straight to the user until it posts progress again.
+
 What a ruling is, and is not. A manager's question is ruled on by the G.M. only when the answer already
 stands somewhere the user put it: an answered decision, a roadmap row, a rule, the goal. `rule` refuses
 a ruling with no source. Anything that is the user's own (the goal, a cut line, a limit, money, a
@@ -39,6 +44,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 try:
@@ -71,6 +77,11 @@ NEVER = [
     "touch a key or a secret, a file that holds a hard rule, the harness config or a hook",
     "edit a prereg, a lane's bar or any grader-owned file; grade; merge; build; hire or message the crew",
 ]
+GOAL_S = 120  # how long the goal command may take when gm.toml's [goal] timeout_s names nothing
+GIT_PLACE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES")
+NOT_A_CAP = ("expected is not a limit: past it, find out why, and cut nothing to meet it; only the most is one, and a "
+             "brief says \"stays under the most\"")
 USERS_OWN = re.compile(r"\b(spend|paid|pay|budget|ceiling|cap|usd|dollar|\$\d|key|secret|goal|cut line|"
                        r"usage stop|headcount|crew_max|heavy|push to|publish|settings\.json|hook|delete|hard rule)\b", re.I)
 
@@ -148,6 +159,13 @@ class Desk:
             return {}
         return next((b for b in c["badges"] if b["id"] == c.get("gm") and b.get("role") == "GM"), {})
 
+    def at_desk(self):
+        """(whether a G.M. is at the desk, the reason in words): desk_facts of the office this desk reads."""
+        try:
+            return desk_facts(off.crew(self.badges))
+        except Exception as e:
+            return False, f"the crew office could not be read ({type(e).__name__})"
+
     def need_gm(self, by: str) -> str:
         """The id (GM-n) of the G.M. whose signed badge line --by is: the roster's current G.M., on the clock.
         Refused for anything else: an id typed alone, a changed line, a revoked or earlier G.M., anyone else's badge."""
@@ -171,10 +189,29 @@ class Desk:
             raise SystemExit(f"refused: {rec['id']} is a {str(rec.get('role', '?')).lower()}'s badge, not the G.M.'s")
         if roster.get("gm") != rec["id"] or g.get("id") != rec["id"]:
             raise SystemExit(f"refused: {rec['id']} is not the G.M. at the desk ({g.get('id')})")
+        here, why = self.at_desk()
+        if not here:  # it is back, or never punches: the badge is good, but every other tool reads the desk as empty
+            print(f"note: the desk reads empty ({why}), so questions go straight to the user. Post progress to be at it "
+                  f"again: {off.tool()} progress --badge \"<your line>\" --pct <n> --note \"<what you are on>\"")
         return rec["id"]
 
 
 # ---------------------------------------------------------------- the desk
+def desk_facts(c):
+    """(whether a G.M. is at the desk, the reason in words) from the crew facts `c` (office.crew). At the desk is on the
+    clock and heard from: a badge that reads STALE by the profile's own limit has nobody behind it, and a question left
+    with it waits on nobody. The one reading for this desk and for board.py's decide ask and brief."""
+    g = next((b for b in c.get("badges") or [] if b["id"] == c.get("gm") and b.get("role") == "GM"), None)
+    if g is None:
+        return False, "no G.M. is appointed"
+    if not g.get("on"):
+        return False, f"{g['id']} is not on the clock"
+    if g.get("status") == "STALE":
+        return False, (f"{g['id']} is on the clock but was last heard {off.ago(c['now'] - g['heard'])} ago, past the limit "
+                       f"of {off.ago(off.limit_s('manager_stale_min'))} (limits.manager_stale_min)")
+    return True, f"{g['id']} is at the desk, heard {off.hhmm(g['heard'], c['now'])}"
+
+
 def cmd_stand_down(a, d: Desk):
     """The G.M. leaves the desk by clocking out of the crew office; this only checks the line and says how."""
     gid = d.need_gm(a.by)
@@ -193,9 +230,13 @@ def goal(d: Desk) -> dict:
     cmd = g.get("command", "")
     if not cmd:
         return {"note": "no [goal] command in .foundry/gm.toml"}
+    limit = g.get("timeout_s", GOAL_S)
+    if isinstance(limit, bool) or not isinstance(limit, (int, float)) or not 0 < limit < float("inf"):
+        return {"note": f"[goal] timeout_s in .foundry/gm.toml is a number of seconds, not {limit!r}: the goal command was not run"}
     try:
-        r = subprocess.run(cmd, shell=True, cwd=d.root, capture_output=True, text=True, timeout=g.get("timeout_s", 120),
-                           encoding="utf-8", errors="replace")
+        r = off.run_tree(cmd, d.root, limit)  # the limit ends the command's whole process tree, not its shell alone
+    except subprocess.TimeoutExpired:
+        return {"note": f"the goal command was stopped after {limit:g} s ([goal] timeout_s in .foundry/gm.toml)"}
     except Exception as e:
         return {"note": f"the goal command failed: {e}"}
     lines = []
@@ -243,17 +284,50 @@ def alignment(d: Desk, st: dict, g: dict) -> dict:
     return {"unowned": sorted(open_ids - set(named)), "loose": loose, "named": named}
 
 
+def glob_hit(path: list, pat: list) -> bool:
+    """Whether a path (its parts) is one glob.glob(recursive=True) finds for the pattern (its parts): `**` alone is any
+    number of folders, every other part matches one name, and no wildcard takes a name that starts with a dot."""
+    if not pat:
+        return not path
+    if pat[0] == "**":
+        return glob_hit(path, pat[1:]) or bool(path) and not path[0].startswith(".") and glob_hit(path[1:], pat)
+    return (bool(path) and (pat[0].startswith(".") or not path[0].startswith(".")) and fnmatch.fnmatch(path[0], pat[0])
+            and glob_hit(path[1:], pat[1:]))
+
+
+def repo_files(root: Path):
+    """The checkout's files as git sees them (tracked, and new ones it does not ignore), relative, with forward slashes;
+    None outside git. git never enters an ignored folder or another worktree, where a walk of a checkout with dozens
+    of worktrees reads and counts every copy."""
+    rc, out = off.git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], root, timeout=120)
+    if rc != 0:
+        return None
+    if not out and off.git(["check-ignore", "-q", "."], root, timeout=30)[0] == 0:
+        return None  # the checkout itself lies in another repository's ignored folder
+    return sorted({x for x in out.split("\0") if x})
+
+
+def area_files(root: Path, a: dict, files) -> list:
+    """The files one area counts, each once however many of its globs name it. `files` is repo_files(root)."""
+    hits = set()
+    for pat in a.get("globs", []):
+        if files is None or Path(pat).is_absolute() or ".." in Path(pat).parts:  # no git, or outside the checkout
+            hits |= {os.path.relpath(p, root).replace("\\", "/") for p in glob.glob(str(root / pat), recursive=True)}
+        else:
+            parts = [x for x in pat.replace("\\", "/").split("/") if x not in ("", ".")]
+            hits |= {f for f in files if glob_hit(f.split("/"), parts)}
+    return sorted(f for f in hits if os.path.isfile(root / f) and not any(fnmatch.fnmatch(f, x) for x in a.get("skip", [])))
+
+
 def size(d: Desk) -> list:
-    rows = []
-    for name, a in (d.cfg.get("size") or {}).items():
+    rows, areas = [], d.cfg.get("size") or {}
+    files = repo_files(d.root) if areas else None
+    for name, a in areas.items():
         n = k = 0
-        for pat in a.get("globs", []):
-            for p in glob.glob(str(d.root / pat), recursive=True):
-                rel = os.path.relpath(p, d.root).replace("\\", "/")
-                if os.path.isfile(p) and not any(fnmatch.fnmatch(rel, x) for x in a.get("skip", [])):
-                    k += 1
-                    with open(p, encoding="utf-8", errors="replace") as f:
-                        n += sum(1 for _ in f)
+        for rel in area_files(d.root, a, files):
+            k += 1
+            with open(d.root / rel, encoding="utf-8", errors="replace") as f:
+                n += sum(1 for _ in f)
         exp, cap = a.get("expect", 0), a.get("max", 0)
         word = "over the most allowed" if cap and n > cap else "over what was expected" if exp and n > exp else "inside"
         rows.append({"area": name, "files": k, "lines": n, "expect": exp, "max": cap, "word": word, "why": a.get("why", "")})
@@ -302,7 +376,11 @@ def pulse(d: Desk, with_goal=True) -> dict:
     inbox = off.inbox(d.badges)
     waiting = [q for q in inbox.values() if q["status"] == "open"]
     todo = []
-    if waiting:
+    here, desk = d.at_desk()
+    if waiting and not here:
+        todo.append(f"the desk is empty ({desk}) and {len(waiting)} question(s) wait there: " + ", ".join(q["id"] for q in waiting)
+                    + ": the manager takes them to the user now (board.py decide ask --from-inbox)")
+    elif waiting:
         todo.append(f"{len(waiting)} question(s) from the manager wait at the desk: " + ", ".join(q["id"] for q in waiting) + " (gm.py inbox list --open)")
     esc = [q for q in inbox.values() if q["status"] == "escalated"]
     if esc:
@@ -318,7 +396,8 @@ def pulse(d: Desk, with_goal=True) -> dict:
         todo.append(f"{len(al['loose'])} block(s), {h:g} h, name no line of the goal: each needs a line it serves, the user's word that it is wanted anyway, or a cut")
     for r in sz:
         if r["word"] != "inside":
-            todo.append(f"{r['area']} is {r['lines']} lines, {r['word']} ({r['max'] if 'most' in r['word'] else r['expect']})")
+            todo.append(f"{r['area']} is {r['lines']} lines, {r['word']} "
+                        + (f"({r['max']})" if "most" in r["word"] else f"({r['expect']}): find out why; it is not a limit, and nothing is cut to meet it"))
     if fl.get("usage") is not None and fl["usage"] >= fl["usage_stop"] - d.cfg.get("flow", {}).get("usage_margin", 10):
         todo.append(f"usage {fl['usage']}% is near the stop ({fl['usage_stop']}%): start nothing that would cross it; the stop is the user's")
     lim = d.cfg.get("flow", {}).get("failures_planned_max", 0)
@@ -327,7 +406,7 @@ def pulse(d: Desk, with_goal=True) -> dict:
     if len(fl["decisions_open"]) > 0:
         todo.append(f"{len(fl['decisions_open'])} decision(s) wait on the user: " + ", ".join(fl["decisions_open"]))
     return {"at": stamp(), "goal": {k: v for k, v in g.items() if k != "lines"}, "goal_lines": g.get("lines", []),
-            "alignment": al, "flow": fl, "size": sz, "todo": todo}
+            "alignment": al, "flow": fl, "size": sz, "todo": todo, "desk": {"at_desk": here, "why": desk}}
 
 
 def cmd_pulse(a, d: Desk):
@@ -345,6 +424,7 @@ def cmd_pulse(a, d: Desk):
     print(f"  shift {f['shift']}: {f['blocks_done']} of {f['blocks']} blocks done, {f['shift_hours_left']:g} h left by the blocks' own estimates")
     print(f"  queue: {f['queued_shifts']} shift(s), {f['queue_hours']:g} h estimated")
     print("\nFLOW")
+    print("  the desk: " + ("" if p["desk"]["at_desk"] else "empty: ") + p["desk"]["why"])
     print(f"  on the clock: {f.get('on_the_clock')}; manager " + (f"{f['manager']} heard {f.get('manager_heard') or '?'}" if f.get('manager') else "none appointed"))
     if f.get("last_commit"):
         print(f"  last commit {f['last_commit']['hours_ago']} h ago: {f['last_commit']['hash']} {f['last_commit']['subject']}")
@@ -354,7 +434,7 @@ def cmd_pulse(a, d: Desk):
     print("  lines no block works toward: " + (", ".join(al["unowned"]) or "none"))
     for x in al["loose"]:
         print(f"  names no line of the goal: {x['shift']} ({x['where']}) {x['block'][:70]}")
-    print("\nSIZE (lines)")
+    print("\nSIZE (lines)" + (f"  {NOT_A_CAP}" if p["size"] else ""))
     for r in p["size"]:
         was = prev[0].get("lines", {}).get(r["area"]) if prev else None
         print(f"  {r['area']:<14} {r['lines']:>7}  expected {r['expect']:>6}  most {r['max']:>6}  {r['word']}" + (f"  ({r['lines'] - was:+d} since last pulse)" if was is not None else ""))
@@ -372,26 +452,82 @@ def cmd_size(a, d: Desk):
         d = Desk(top.resolve())  # that checkout's own files and its own gm.toml
     if not d.cfg.get("size"):
         print("no [size.<area>] in .foundry/gm.toml: nothing is measured")
+        return 0
+    if getattr(a, "with_", None):
+        rows, said = size_with(d, a.with_)
+        print(said)
+    else:
+        rows = size(d)
     bad = 0
-    for r in size(d):
-        bad += r["word"] != "inside"
+    for r in rows:
+        bad += r["word"] == "over the most allowed"
         print(f"{r['area']:<14} {r['files']:>4} files {r['lines']:>7} lines  expected {r['expect']}  most {r['max']}  {r['word']}  {r['why']}")
+    print(NOT_A_CAP)
     return 1 if bad else 0
+
+
+def size_with(d: Desk, branches: list):
+    """(size's rows, what was measured) for the tree as it would be with `branches` merged into this checkout's commit,
+    against this checkout's gm.toml (a branch does not move its own limit). The merge is made in a scratch repository
+    that borrows this one's objects, so nothing here changes: no branch, no worktree, no index. Refused when a branch
+    is unknown or does not merge cleanly: a tree with conflict marks in it has no size."""
+    def g(args, cwd, what):
+        rc, out = off.git(args, cwd, timeout=300)
+        if rc != 0:
+            raise SystemExit(f"refused: {what}")
+        return out.strip()
+    with off.fp.env_kept(), tempfile.TemporaryDirectory(prefix="foundry-size-", ignore_cleanup_errors=True) as t:
+        for k in GIT_PLACE:  # set when git itself runs this (a hook): the scratch repository must not be this one
+            os.environ.pop(k, None)
+        os.environ["GIT_LFS_SKIP_SMUDGE"] = "1"
+        shas = [g(["rev-parse", "--verify", "--quiet", x + "^{commit}"], d.root, f"no commit {x!r} in {d.root}") for x in ["HEAD", *branches]]
+        objects = Path(d.root, g(["rev-parse", "--git-path", "objects"], d.root, "git names no objects folder")).resolve()
+        inside = g(["rev-parse", "--show-prefix"], d.root, "git names no top folder")  # a project below its repository's top
+        g(["init", "-q", t], d.root, "git could not make a scratch repository")
+        info = Path(t) / ".git" / "objects" / "info"
+        info.mkdir(parents=True, exist_ok=True)
+        (info / "alternates").write_text(objects.as_posix() + "\n", encoding="utf-8", newline="\n")
+        quiet = ["-c", f"core.hooksPath={os.devnull}", "-c", "user.name=size", "-c", "user.email=size@example.invalid",
+                 "-c", "commit.gpgSign=false", "-c", "core.longpaths=true"]
+        g([*quiet, "checkout", "-q", "--detach", shas[0]], t, f"the tree at {shas[0][:8]} could not be read into a scratch folder")
+        for x, sha in zip(branches, shas[1:]):
+            g([*quiet, "merge", "-q", "--no-edit", "--no-ff", sha], t,
+              f"{x} does not merge cleanly into {shas[0][:8]}, so the size after the merge cannot be measured: have it "
+              "rebased, then measure again")
+        m = Desk(Path(t).resolve() / inside)
+        m.cfg = d.cfg
+        rows = size(m)
+    return rows, (f"as it would be: {shas[0][:8]} with " + ", ".join(f"{x} ({s[:8]})" for x, s in zip(branches, shas[1:]))
+                  + " merged (commits only: work not committed is not counted)")
 
 
 # ---------------------------------------------------------------- the inbox
 fold = off.inbox_fold  # one reading of the inbox for the desk, board.py's decide ask and office.py round
 
 
+def next_question(d: Desk) -> str:
+    """The number after the highest in the inbox, a line that no longer reads included: an id never names two questions."""
+    try:
+        text = (d.office / "inbox.jsonl").read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        text = ""
+    return "Q%d" % (max([int(n) for n in re.findall(r'"id": "Q([0-9]{1,9})"', text)] or [0]) + 1)
+
+
 def cmd_inbox(a, d: Desk):
     qs = off.inbox(d.badges)  # office.py's reader: a damaged line is skipped, as board.py and office.py round do
     if a.what == "ask":
-        qid = f"Q{len(qs) + 1}"
-        d.append("inbox.jsonl", {"ev": "ask", "id": qid, "at": stamp(), "from": a.frm, "question": a.question,
-                                 "options": [o.strip() for o in (a.options or "").split("|") if o.strip()],
-                                 "recommend": a.recommend or "", "blocks": a.blocks or ""})
+        try:
+            with off.fp.file_lock(d.office / ".inbox.lock"):  # two asks at once get two numbers
+                qid = next_question(d)
+                d.append("inbox.jsonl", {"ev": "ask", "id": qid, "at": stamp(), "from": a.frm, "question": a.question,
+                                         "options": [o.strip() for o in (a.options or "").split("|") if o.strip()],
+                                         "recommend": a.recommend or "", "blocks": a.blocks or ""})
+        except off.fp.LockTimeout as e:
+            raise SystemExit(f"refused: {e}; nothing was filed")
+        here, desk = d.at_desk()
         print(f"{qid} is at the G.M.'s desk. Do not ask the user: the G.M. rules on it or takes it to the user."
-              if d.gm().get("on") else f"{qid} is filed, but no G.M. is at the desk: file the decision at once with `"
+              if here else f"{qid} is filed, but no G.M. is at the desk ({desk}): file the decision at once with `"
               f"{off.tool('board.py')} decide ask --by {shlex.quote(a.frm)} --from-inbox {qid} --question {shlex.quote(a.question)}`, "
               "then ask the user; the next G.M. sees it here.")  # quoted for a POSIX shell
         if a.blocks:
@@ -402,6 +538,8 @@ def cmd_inbox(a, d: Desk):
         for q in rows:
             print(f"{q['id']} [{q['status']}] from {q['from']} {q['at']}: {q['question'][:110]}" + (f"  (holds {q['blocks']})" if q.get("blocks") else ""))
         print(f"{len(rows)} question(s)")
+        here, desk = d.at_desk()
+        print(desk if here else f"the desk is empty ({desk}): questions go straight to the user")
         return 0
     q = qs.get(a.id)
     if not q:
@@ -631,6 +769,8 @@ def main(argv=None, root: Path = ROOT) -> int:
     s = sub.add_parser("stand-down"); s.add_argument("--by", required=True)
     s = sub.add_parser("pulse"); s.add_argument("--json", action="store_true"); s.add_argument("--no-goal", action="store_true")
     s = sub.add_parser("size"); s.add_argument("--root", help="another checkout, e.g. a worktree about to merge")
+    s.add_argument("--with", dest="with_", action="append", metavar="BRANCH",
+                   help="measure the tree as it would be with BRANCH merged; give it once for each branch")
     sub.add_parser("never"); sub.add_parser("selftest")
     s = sub.add_parser("inbox"); s.add_argument("what", choices=["ask", "list", "show", "rule", "escalate", "close"]); s.add_argument("id", nargs="?")
     s.add_argument("--from", dest="frm"); s.add_argument("--question"); s.add_argument("--options"); s.add_argument("--recommend")
