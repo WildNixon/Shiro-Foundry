@@ -64,7 +64,7 @@ A fix to a skill or a tool of the foundry itself is the founder's and the user's
    - Your proposals for the founder (the roadmap, the queue, the profile), by file path (`<paths.handoff>/<date>-proposal-<topic>.md`; the founder's audit lists them).
    - A note (`board.py note`) for anything that is not a block result.
 5. Write the next slot's rota entry: `board.py rota set --date <YYYY-MM-DD> --slot <slot> --shift <shift id> --note "<the carry-over crew>"`. Leave `--manager` out until one is appointed.
-6. `board.py check`, commit the state file and the map, and `office.py clock-out --badge "<your line>" --result handed-off`.
+6. `board.py check`, commit the state file and the map (with `progress-map-older.html` beside it, when there is one), and `office.py clock-out --badge "<your line>" --result handed-off`.
 7. If the next manager is not running yet: "The next manager", below. Then delete your slot timers. Do no further work in the session, except to pass on a background job's result.
 
 ## The next manager

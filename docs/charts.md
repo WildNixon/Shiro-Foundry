@@ -53,7 +53,7 @@ A project with no gym folder, no roadmap or no state yet still gets a map: each 
 
 The map prints tool commands relative to the checkout. `board.absolute_commands = true` in the profile prints the host's absolute paths.
 
-`board.py brief` gives the same facts as one compact JSON, for an agent. The manager commits the state file and the map together.
+`board.py brief` gives the same facts as one compact JSON, for an agent. The manager commits the state file and the map together, with the page of older entries (`progress-map-older.html`) when the map has one.
 
 ## The workflow page and the road graph
 

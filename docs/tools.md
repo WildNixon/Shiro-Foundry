@@ -320,7 +320,7 @@ The progress map: where the project is, kept by hand and checked against the gym
 
 **Reads.** The state (`paths.state`), the gym's series, prereg, contract and grade files (`paths.gym`), the office (the roster, the time clock, the queue, the freeze), the roadmap's tables (`paths.roadmap`), git.
 
-**Writes.** The state and the map (`paths.map`), and `pending-state.jsonl` in the office for held edits. In a linked worktree every writing form is refused (exit 3): the state and the map are written in the main checkout only.
+**Writes.** The state, the map (`paths.map`) and, once there is something to put on it, the page of older entries beside the map (`progress-map-older.html`), and `pending-state.jsonl` in the office for held edits. In a linked worktree every writing form is refused (exit 3): the state and the map are written in the main checkout only.
 
 ### Reading
 
@@ -338,6 +338,10 @@ The progress map: where the project is, kept by hand and checked against the gym
 | `board.py selftest` | Anyone | Checks on made-up inputs, in a temp folder |
 
 The brief's keys: `warnings`, `at`, `tree`, `now`, `slot`, `shift`, `blocks`, `next_block`, `queue`, `crew`, `attention`, `recent_runs`, `usage`, `checkpoints`, `checkpoints_passed_earlier`, `failures_open`, `untriaged`, `research_review`, `blockers`, `decisions_open`, `release`, `held_edits`. Only in a project with a shared resource: `resource`, `counted_sweep`, `counted_unmarked`, `dev_not_counted`.
+
+**The page of older entries.** The map shows the latest `board.page_entries` (default 50) log entries, notes and closed failures. Older ones move to `progress-map-older.html` in the map's folder, and the map links it. The state keeps every entry. The page is rewritten only when what it says changes; commit it with the map. The latest closed failure is the one closed last, not the one filed last.
+
+**Damaged input.** A key of the wrong kind in the state, a gym file cut short or a file that is not UTF-8 is a warning that names the part. The map is drawn without it, and nothing on disk is repaired. A lane whose newest run cannot be read has no verdict: an older PASS does not stand in for it. See [troubleshooting.md](troubleshooting.md#parts-of-the-state-cannot-be-read).
 
 ### State edits
 

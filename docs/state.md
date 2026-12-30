@@ -16,7 +16,7 @@ Two places hold what the crew keeps:
 
 **Where.** In the main checkout only. In a linked worktree every writing form of `board.py` is refused (exit 3).
 
-**From a script.** For an edit no command covers, load the JSON, change it, and save it with `board.write_state(state)` (put the tools folder on `sys.path`, then `import board`). `write_state` refuses a `notes` item without `at`, `by` and `text`, a `log` item without `date` and `title`, and a `decisions` item without `id`, `question` and `status`. Take the time from `board.py stamp`.
+**From a script.** For an edit no command covers, load the JSON, change it, and save it with `board.write_state(state)` (put the tools folder on `sys.path`, then `import board`). `write_state` refuses a `notes` item without `at`, `by` and `text`, a `log` item without `date` and `title`, and a `decisions` item without `id`, `question` and `status`. It also refuses a value of the wrong kind in any key listed here (a block whose `time` is a number), a write over a state file that cannot be read, and the copy `board.read_state()` returns by default, whose damaged parts are left out. What was wrong in the file before your edit is not refused: it is kept as it is. Take the time from `board.py stamp`.
 
 **During a freeze** an edit is held, not written: see [concepts.md](concepts.md#the-freeze-during-a-counted-run).
 
