@@ -10,7 +10,9 @@
                                  is the foundry installed and whole: the interpreter, the profile, every tool,
                                  the files install.py wrote (.foundry/installed.json) against those on the disk,
                                  every skill, the office ignored by git, the state, the roadmap, the hooks.
-                                 --selftest also runs each tool's selftest. Exit 1 when a PROBLEM line printed
+                                 --selftest also runs each tool's selftest that is here: in a project the checks
+                                 of its roadmap and its plans (flow.py, plan_flow.py), in the Shiro Foundry
+                                 repository the tools' own too. Exit 1 when a PROBLEM line printed
     python founder.py audit [--json]
                                  the roadmap audit in one read: requirements nobody works toward, the queue's
                                  gaps, decisions that gate what is queued, failures with no plan, usage against
@@ -18,7 +20,7 @@
     python founder.py push new NAME [--title TEXT] [--by FDR-1]
                                  a push plan's starter file under paths.handoff, with the usage budget, the
                                  shared resource's seats and the open decisions filled in from the state
-    python founder.py selftest
+    python founder.py selftest   this tool's own cases (in the Shiro Foundry repository only)
 
 The founder writes what the manager runs (the roadmap, the profile, the queue of shifts, the decision register);
 this tool only scaffolds and reads. The roadmap's own checks are flow.py selftest's, the state's are board.py
@@ -39,8 +41,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import foundry_profile as fp  # noqa: E402
 
+# every file of tools/ and folder of skills/ stands in one of the lists below: doctor judges an install by them, one with
+# no manifest too, so they are written out (tests/founder_lists_test.py fails when one is missing)
 TOOLS = ("foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py", "journal.py", "flow.py",
-         "flow_graph.py", "flow_page.py", "plan_flow.py", "lanes_for.py", "sweep.py", "gym_init.py")
+         "flow_graph.py", "flow_page.py", "plan_flow.py", "lanes_for.py", "sweep.py", "gym_init.py", "findings.py")
 # tools and skills a project may run without: doctor names one that is missing as a note, not a PROBLEM
 OPTIONAL_TOOLS = ("gm.py",)          # the general manager's desk; its badge is office.py gm's
 SELFTESTS = ("foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py", "journal.py", "plan_flow.py",
@@ -374,6 +378,29 @@ def hook_lines(P, root):
     return lines
 
 
+def selftest_lines():
+    """Doctor's lines on the selftests. A project has no tests/ of the tools' own cases (fp.run_selftest says so, exit
+    3): that is one note, and what can be judged there is, the project's roadmap (flow.py) and plans (plan_flow.py)."""
+    def tried(t, *more):
+        code, so, se = run([sys.executable, str(HERE / t), "selftest", *more], HERE, timeout=900)
+        last = ((so.strip().splitlines() or [""])[-1] or (se.strip().splitlines() or [""])[-1])[:160]
+        return code == 3 and "not installed here" in last, ("ok" if code == 0 else "PROBLEM", f"selftest {t}: {last}")
+    lines, absent = [], []
+    for t in SELFTESTS:
+        if not (HERE / t).is_file():
+            continue
+        away, line = tried(t, *(["--logic"] if t == "flow.py" else []))  # --logic: no project's roadmap is judged
+        if away:
+            absent.append(t)
+            line = tried(t)[1] if t == "flow.py" else None
+        lines += [line] if line else []
+    if absent:
+        lines.append(("note", f"the tools' own cases are not installed in a project, so they were not run: {', '.join(absent)}. "
+                              "They run in the Shiro Foundry repository (`python tests/run_all.py` there); the selftest "
+                              "lines above are the checks of this project's files"))
+    return lines
+
+
 def cmd_doctor(argv):
     P = fp.load(strict=False)
     root, lines = P.main, []
@@ -488,12 +515,8 @@ def cmd_doctor(argv):
     except ImportError:
         say("note", "segno is not installed: badges work, their QR plates are not drawn (`pip install segno`)")
     if "--selftest" in argv:
-        for t in SELFTESTS:
-            if (HERE / t).is_file():
-                more = ["--logic"] if t == "flow.py" else []  # without it, flow.py judges the project's own roadmap
-                code, so, se = run([sys.executable, str(HERE / t), "selftest", *more], HERE, timeout=900)
-                last = ((so.strip().splitlines() or [""])[-1] or (se.strip().splitlines() or [""])[-1])[:160]
-                say("ok" if code == 0 else "PROBLEM", f"selftest {t}: {last}")
+        for kind, text in selftest_lines():
+            say(kind, text)
     for kind, text in lines:
         print(f"{kind:<8}{text}")
     bad = sum(1 for k, _ in lines if k == "PROBLEM")
