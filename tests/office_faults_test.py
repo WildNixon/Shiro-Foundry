@@ -180,7 +180,18 @@ def merged_as_copies(p):
           and f"the temp {tid} runs in it and ends with it" in row.get("why", []), row)
     rc, out = p.office("retire", "MGR-1", "--by", p.mgr, "--archived", "--words", "yes")
     check("... and cannot be retired", rc == 3 and tid in out, out)
+    # one hired there that has not clocked in yet holds it too
     p.office("clock-out", "--badge", tline, "--result", "done")
+    _, out = p.office("hire", "--by", p.mgr, "--name", "late", "--kind", "temp", "--role", "scout", "--job", "j", "--eta", "1h")
+    late = p.badge(out)
+    lid = late.partition("ID:")[2].split(" ")[0]
+    old, p.mgr = p.mgr, p.badge(p.office("appoint", "--name", "third", "--session", "local_o", "--relieve")[1])
+    p.office("clock-in", "--badge", p.mgr)
+    row = rows().get("MGR-2", {})
+    check("... and so does a temp that is hired and not clocked in yet", f"the temp {lid} runs in it and ends with it" in row.get("why", []), row)
+    p.office("clock-out", "--by", p.mgr, "--id", lid, "--result", "lost")
+    row = rows().get("MGR-2", {})
+    check("... until it is clocked out", row.get("why") == ["no hand-off written"], row)
     row = rows().get("MGR-1", {})
     check("... and is SPENT once the temp clocked out", row.get("word") == "SPENT", row)
 
@@ -241,7 +252,7 @@ def another_model(p):
         check(f"amend --other-model refuses {what}", rc == 3 and "other_model" not in p.roster(bid), out)
     rc, out = allow("--other-model", other[:8], "--why", "x", by=line)
     check("... and the employee's own line", rc == 3 and "other_model" not in p.roster(bid), out)
-    rc, out = allow("--other-model", other[:8], "--why", "the first turn ran on model-two")
+    rc, out = allow("--other-model", other[:8], "--why", "the first turn\nran on  model-two")
     kept = p.roster(bid).get("other_model", {})
     check("the manager's allowance is on the roster with its reason", rc == 0 and list(kept) == [other]
           and kept[other]["why"] == "the first turn ran on model-two" and kept[other]["by"] == "MGR-1", out)
@@ -254,6 +265,11 @@ def another_model(p):
     check("without it the hand-in is READY, and the filed hand-in gives the commit, the model and the reason", rc == 0
           and all(x in filed for x in (other[:8], "Built-by: model-two", "the first turn ran on model-two", "MGR-1 lets it pass")), out)
     check("a READY hand-in tells a builder's session to clock out", "clock out now" in out and "stay clocked in" not in out, out)
+    p.git("commit", "-q", "--amend", "-m", "again\n\nbuilt-by: Model-One", cwd=at)
+    rc, out = handin()
+    rc2, out2 = allow("--other-model", p.git("rev-parse", "HEAD", cwd=at), "--why", "x")
+    check("the title's own trailer in other letters names no other model: reword it", rc == 1 and "lack the trailer line" in out
+          and rc2 == 3 and "names no other model" in out2, out + out2)
     p.git("commit", "-q", "--amend", "-m", "again\n\nBuilt-by: model-two", cwd=at)
     rc, out = handin()
     check("the allowance is for that sha alone", rc == 1 and "name another model" in out, out)
@@ -279,8 +295,31 @@ def series_file(p):
         rc, out = p.office("handin", "--badge", badge, cwd=at)
         if who == "grader":
             check("a grader's badge owns the lane's series file", rc == 0, out)
+            for what, text in (("a point written by hand", '{"points": [{"verdict": "PASS"}]}\n'), ("a file that does not read", "{\n")):
+                p.put("gym/series/G7.json", text, at)
+                p.commit(what, at)
+                rc, out = p.office("handin", "--badge", badge, cwd=at)
+                check(f"... but not {what} in it", rc == 1 and "changes the points of gym/series/G7.json" in out, out)
+            p.office("amend", badge.partition("ID:")[2].split(" ")[0], "--by", p.mgr, "--add-files", "gym/series/G7.json", "--force-files")
+            rc, out = p.office("handin", "--badge", badge, cwd=at)
+            check("... unless the manager names the file on the badge", rc == 0, out)
         else:
             check("the lane's builder is refused it, whatever its files say", rc == 1 and "changes lane G7's grader files (gym/series/G7.json" in out, out)
+
+
+    # a grader who empties, or takes away, a series that holds points
+    p.put("gym/series/G8.json", '{"points": [{"verdict": "FAIL"}]}\n')
+    p.commit("a counted run's records")
+    _, line, _ = p.hire("gr8", "--role", "grader", "--lane", "G8")
+    at = p.tree("g8")
+    p.put("gym/series/G8.json", '{"points": []}\n', at)
+    p.commit("emptied", at)
+    rc, out = p.office("handin", "--badge", line, cwd=at)
+    check("a grader's branch that empties the series is a PROBLEM", rc == 1 and "changes the points of" in out, out)
+    p.git("rm", "-q", "gym/series/G8.json", cwd=at)
+    p.commit("taken away", at)
+    rc, out = p.office("handin", "--badge", line, cwd=at)
+    check("... and so is one that takes it away", rc == 1 and "changes the points of" in out, out)
 
 
 def temp_brief(p):
@@ -313,7 +352,7 @@ def inbox(p):
     rc, out = p.tool("gm.py", "inbox", "list")
     check("gm.py inbox list: the other lines are there, and the lost one is said", rc == 0 and "the first?" in out and "the third?" in out and said in out, out)
     rc, out = p.tool("gm.py", "pulse", "--no-goal")
-    check("gm.py pulse: the same", "Q1, Q3" in out and said in out, out)
+    check("gm.py pulse: the same, with what ends it", "Q1, Q3" in out and said in out and "take the line out of the file" in out, out)
     rc, out = p.office("round")
     check("office.py round: the same", rc == 0 and "Q1 waits" in out and "Q3 waits" in out and f"note: {said}" in out, out)
     r = subprocess.run([sys.executable, str(TOOLS / "gm.py"), "inbox", "show", "Q1"], cwd=str(p.root), env=p.env, capture_output=True,

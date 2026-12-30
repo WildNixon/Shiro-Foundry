@@ -142,7 +142,7 @@ The register and the roadmap's decisions table share their ids, in the shape the
           "points": [{"at": "2026-03-03T08:07-06:00", "weekly": 12}]}
 ```
 
-The week's plan usage as the manager's rounds read it (percent, all models). Write it with `board.py usage 12 [--stop 80] [--reset <ISO time>]`: it appends a point, and a new `reset` starts a new line. `stop` is the percent at which the user said to stop and ask (the profile's `limits.usage_stop` until the user sets another). The map draws the points against the stop; at or past it, Needs attention says so. A point with `--badge WFL-01 --when before|after` is the reading around that badge's run; with both, `usage.runs` in the brief has the difference.
+The week's plan usage as the manager's rounds read it (percent, all models). Write it with `board.py usage 12 [--stop 80] [--reset <ISO time>]`: it appends a point, and a new `reset` starts a new line. `stop` is the percent at which the user said to stop and ask (`board.py init` copies the profile's `limits.usage_stop`; from then on this value holds, so a change goes in with `--stop`). The map draws the points against the stop; at or past it, Needs attention says so. A point with `--badge WFL-01 --when before|after` is the reading around that badge's run; with both, `usage.runs` in the brief has the difference.
 
 ## `notes`
 

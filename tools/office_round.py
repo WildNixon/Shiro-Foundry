@@ -575,7 +575,8 @@ def rotate_facts(d, state, now, quick=False, c=None, only=None):
             continue
         why = []
         for kind, what in (("WORKFLOW", "the workflow"), ("TEMP", "the temp")):
-            hosted = [x["id"] for x in c["badges"] if x["kind"] == kind and x["on"] and x.get("host_session") == sess]
+            # one hired and not clocked in yet is about to start there: archiving the session would end it too
+            hosted = [x["id"] for x in c["badges"] if x["kind"] == kind and x["status"] in LIVE and x.get("host_session") == sess]
             if hosted:
                 why.append(f"{what} {', '.join(hosted)} runs in it and ends with it")
         if b["status"] in LIVE:

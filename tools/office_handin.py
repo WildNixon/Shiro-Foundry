@@ -21,7 +21,7 @@ from office_core import (
     tool, verify_line)
 from office_brief import (
     flagged_of, grader_lane_files, grader_walls, gym_rel, lane_line_changes, lane_table_rel, other_trailer,
-    owned_patterns, owns, path_fold, title_of, title_text, workflow_text)
+    owned_patterns, owns, path_fold, series_entry, title_of, title_text, workflow_text)
 from office_hire import limit_lines
 
 RUN_LINES = (("Run", "the run's id"), ("Agents", "how many agents ran"),
@@ -583,6 +583,28 @@ def handin_checks(rec, repo, base, commits, c, report=None):
                                 f"({'; '.join(other[:2])}{' …' if len(other) > 2 else ''}): the file is shared by every lane; say in the hand-in who "
                                 "allowed it (the manager) or take it out")
                     break
+    # A grader's badge holds its lane's series file as `lane add` writes it, empty. Points decide what the map shows as
+    # PASS, so a branch that brings some, or drops some, needs the manager's word: a --files that names the file itself
+    if rec.get("role") == "GRADER" and lane and grader_lane_files(lane, top):
+        series = f"{gym_rel()}/series/{lane}.json"
+        given = owned_patterns(str(rec.get("files") or "").replace(series_entry(lane), ""))[0]
+
+        def points(rev):
+            """How many points the file holds at `rev`: 0 for no file or an empty series, -1 when it does not read."""
+            if not blob(rev, series):
+                return 0
+            try:
+                return len(json.loads(git(["show", f"{rev}:{series}"], top)[1])["points"])
+            except (ValueError, KeyError, TypeError, RecursionError):
+                return -1
+
+        if (any(fold(f) == fold(series) for f in [*changed, *facts["tree_files"]]) and series_entry(lane) in str(rec.get("files"))
+                and not owns(given, series) and blob("HEAD", series) != blob(mainb, series)
+                and (points("HEAD") or any(points(m) for m in views[0][1][3]))):
+            bad.append(f"your branch changes the points of {series}: your badge owns that file only as `gym_init.py lane add` "
+                       "writes it, empty. A counted run writes the points, and whoever queued it commits them as the run's own "
+                       "commit. Take the change out; when the manager means you to commit them, ask for the file by name "
+                       f"(office.py amend --add-files {series})")
     # a run's records decide what the map shows as PASS: the run writes them, whoever queued it commits them
     if rec.get("role") not in ("GRADER", "MANAGER"):
         recs, how = named(prof_list("measure.records"))

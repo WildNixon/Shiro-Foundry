@@ -523,7 +523,7 @@ def cmd_assign(a, d, now):
 def other_model_commits(a):
     """{full sha: the commit's message} for amend --other-model: commits whose trailer names the model that built them,
     which the manager lets pass one by one, with a reason. {} when it is not given."""
-    why, names = (a.why or "").strip(), re.findall(r"[^\s,]+", a.other_model or "")
+    why, names = " ".join((a.why or "").split()), re.findall(r"[^\s,]+", a.other_model or "")
     if a.other_model is None:
         if a.why is not None:
             raise Refused("--why goes with --other-model: the reason a commit built on another model is let pass")
@@ -614,7 +614,7 @@ def cmd_amend(a, d, now):
             was["vmdir"], rec["vmdir"] = rec.get("vmdir", ""), seat
         if other:
             was["other_model"], rec["other_model"] = (rec.get("other_model") or {},
-                                                      allow_other_model(rec, other, a.why.strip(), mgr["id"], now))
+                                                      allow_other_model(rec, other, " ".join(a.why.split()), mgr["id"], now))
         append_event(d, {"at": now, "id": mgr["id"], "ev": "amend", "for": a.id, "was": was,
                          "now": {k: rec[k] for k in was}})
         write_roster(d, roster)

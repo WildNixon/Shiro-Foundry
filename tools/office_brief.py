@@ -154,10 +154,10 @@ def flagged_of(title):
 
 def other_trailer(message, trailer):
     """The line of a commit's message that names another model than the flagged `trailer` does (the same key, another
-    value), or '' when there is none."""
+    value), or '' when there is none. The trailer in other letters is a slip of the pen, not another model."""
     key = re.match(r"([A-Za-z0-9][A-Za-z0-9-]*)\s*:", trailer)
     lines = [ln.strip() for ln in message.splitlines()]
-    return next((ln for ln in reversed(lines) if key and ln != trailer
+    return next((ln for ln in reversed(lines) if key and ln.casefold() != trailer.casefold()
                  and re.match(re.escape(key.group(1)) + r"\s*:\s*\S", ln, re.I)), "")
 
 
@@ -739,6 +739,11 @@ def lane_collectors(lane, root=None):
     return own + sorted(x for x in alone if not owns(own, x))
 
 
+def series_entry(lane):
+    """The lane's series file as a grader's badge holds it: the empty one only, for its points are a run's record."""
+    return f"{gym_rel()}/series/{lane}.json (empty as `lane add` writes it)"
+
+
 def grader_lane_files(lane, root=None):
     """The files a grader hired with --lane owns, as --files text entries (each note in brackets is stripped by
     owned_patterns): the lane's contract, prereg, series file (`gym_init.py lane add` writes it empty) and lane file,
@@ -747,7 +752,7 @@ def grader_lane_files(lane, root=None):
     if not lane or not re.fullmatch(r"[A-Za-z0-9]+", lane):
         return []
     g, lo = gym_rel(), lane.lower()
-    return ([f"{g}/contracts/{lane}-*", f"{g}/prereg/{lane}.json", f"{g}/series/{lane}.json", f"{g}/lanes/{lo}_*.py", f"{g}/lanes/{lo}.py",
+    return ([f"{g}/contracts/{lane}-*", f"{g}/prereg/{lane}.json", series_entry(lane), f"{g}/lanes/{lo}_*.py", f"{g}/lanes/{lo}.py",
              f"{g}/run.py (its {lane} line in LANES only)", f"{lane_table_rel()} (its [lanes.{lane}] row only)"]
             + lane_collectors(lane, root))
 

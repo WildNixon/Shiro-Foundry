@@ -401,7 +401,8 @@ def pulse(d: Desk, with_goal=True) -> dict:
     fl, sz = flow(d, st), size(d)
     inbox = off.inbox(d.badges)
     waiting = [q for q in inbox.values() if q["status"] == "open"]
-    todo = [said] if (said := off.inbox_note(d.badges)) else []
+    said = off.inbox_note(d.badges)
+    todo = [said + (". Have a question lost that way asked again, then take the line out of the file" if "damaged" in said else "")] if said else []
     here, desk = d.at_desk()
     if waiting and not here:
         todo.append(f"the desk is empty ({desk}) and {len(waiting)} question(s) wait there: " + ", ".join(q["id"] for q in waiting)
