@@ -51,19 +51,19 @@ A fix to a skill or a tool of the foundry itself is the founder's and the user's
 
 0. An hour before the end: the journal's plan (above). The hand-off entry names the plan file, the approved J ids and what still waits.
 1. Finish or pause the running block. A paused block's status is `partial`, with a `note` saying exactly where it stopped. Write its log entry.
-2. `office.py end-shift --by "<your line>" --out <scratchpad>/crew.json`. A temp that never came in or went silent is clocked out as `lost`; one still working carries over. A workflow is treated the same, but it ends with your session: let it hand in first, or clock it out as `lost` and say so in the hand-off. Sessions still on the clock carry over: they keep working under the next manager. Tell them by message that the manager changes.
-3. `office.py handoff --by "<your line>"` writes the next manager's brief and prints its path (`<office>/briefs/handoff-<slot>-<YYYYMMDD>.md`; `--out FILE` for another place; it never overwrites). The office and the state fill what they know: Now, the shift's blocks, who is on the clock, open failures and decisions, a freeze or counted run, the journal, usage. You fill the rest by hand:
+2. `office.py end-shift --by "<your line>" --out <scratchpad>/crew.json`. A temp that never clocked in goes out as `lost`; one that did carries over, a silent one too. When you know a temp is dead, clock it out yourself: `office.py clock-out --by "<your line>" --id TMP-03 --result lost`. A workflow is treated the same, but it ends with your session: let it hand in first, or clock it out as `lost` and say so in the hand-off. Sessions still on the clock carry over: they keep working under the next manager. Tell them by message that the manager changes.
+3. When every block is done or skipped, promote first (`references/commands.md`, shift-change step 3), so the brief shows the shift that runs next. `office.py handoff --by "<your line>"` writes the next manager's brief and prints its path (`<office>/briefs/handoff-<slot>-<YYYYMMDD>.md`; `--out FILE` for another place; it never overwrites). The office and the state fill what they know: Now, the shift's blocks, who is on the clock, open failures and decisions, a freeze or counted run, the journal, usage. You fill the rest by hand:
    - The benches line: each bench's number, session id, worktree and state.
    - The user's words this slot, quoted, each with its time.
    - What you promised the crew, by badge id.
    - Every background job this session started, and that the session stays open until it ends.
 4. Run the flow check first (`references/commands.md`, shift-change step 5): the entry carries their result. Write the hand-off log entry: `board.py log add --by <your badge id> --title "Hand-off: <slot>" --done "a | b" --not-done "a | b" --verdicts "G1 PASS" --commits a,b --next "..." --crew-file <scratchpad>/crew.json` (the date, the time and the slot come from the clock).
    - `--not-done`: every open thread. `--next`: the first thing the next manager does, and the brief's path.
-   - Each open question cites its D-number or F-number. Before you copy one forward, read that entry: a question whose D-entry is answered or whose F-entry is fixed is closed, not open. A question with no number gets one first (`board.py decide ask` for the user's, `board.py fail` for a defect).
+   - Each open question cites its D-number or F-number. Before you copy one forward, read that entry: a question whose D-entry is answered or whose F-entry is fixed is closed, not open. A question with no number gets one first (`crew-work.md`, "Decisions", for the user's: a Q-number while a G.M. is at the desk; `board.py fail` for a defect).
    - `--commits`: the slot's commits, for the next slot's reviewer; name the open questions for its researcher.
    - Your proposals for the founder (the roadmap, the queue, the profile), by file path (`<paths.handoff>/<date>-proposal-<topic>.md`; the founder's audit lists them).
    - A note (`board.py note`) for anything that is not a block result.
-5. Write the next slot's rota entry: `board.py rota set --date <YYYY-MM-DD> --slot <slot> --shift <shift id> --note "<the carry-over crew>"`. Leave `--manager` out until one is appointed.
+5. Write the next slot's rota entry: `board.py rota set --date <YYYY-MM-DD> --slot <slot> --shift <shift id> --note "<the carry-over crew>"`. Leave `--manager` out: the next manager adds itself at its start.
 6. `board.py check`, commit the state file and the map (with `progress-map-older.html` beside it, when there is one), and `office.py clock-out --badge "<your line>" --result handed-off`.
 7. If the next manager is not running yet: "The next manager", below. Then delete your slot timers. Do no further work in the session, except to pass on a background job's result.
 
@@ -87,7 +87,7 @@ Night work runs on what the user decided before the slot:
 
 - **Heavy work:** only if the shift's `heavy_ok` is true. Otherwise the night crew does work that needs no approval (contracts, preregs, docs, reviews, code that is checked later), and the heavy work waits for a slot the user is in.
 - **Starting sessions:** the app starts a session from a card only when the user clicks it. You may start one yourself only when the user told you in words to start that shift's crew. Before a night slot, ask the user at the previous slot's hand-off whether to start the night crew. Record the answer in a note.
-- **Problems:** a problem that needs the user becomes a D-number and a blocker with the owner "the user" (`board.py blocker add --what "..." --owner "the user" --needs D7`), and work moves to the next block that does not need them.
+- **Problems:** a problem that needs the user is filed as a question (`crew-work.md`, "Decisions") and becomes a blocker with the owner "the user" (`board.py blocker add --what "..." --owner "the user"`, with `--needs D7` when it has its D-number), and work moves to the next block that does not need them.
 
 ## Running slots back to back in one session (only on the user's words)
 
@@ -95,7 +95,7 @@ When the user tells the manager to keep running the slots, one session can manag
 
 ## Starting a slot automatically (optional, only on the user's yes)
 
-Desktop scheduled tasks at the slot starts, each opening a session with `/foundry-manager shift-change` (the outgoing manager, if one is still on the clock) or `/foundry-manager start`. Create them only when the user asks. They are the user's standing instruction to run the slot, and they still respect `heavy_ok` and `workflow_ok`.
+Desktop scheduled tasks at the slot starts, each opening a session with `/foundry-manager start`. Schedule no `shift-change`: it needs the outgoing manager's signed line, so it comes from that session's own hand-off timer. Create them only when the user asks. They are the user's standing instruction to run the slot, and they still respect `heavy_ok` and `workflow_ok`.
 
 ## Closing a shift of work
 

@@ -39,7 +39,7 @@ The app's tools named here (`start_session`, `get_session`, `get_usage`, `list_s
 - A temp that drafts journal plans returns them as text; you enter them with `journal.py plan` under your badge.
 - A temp that waits on a queued job wakes you at every wait, and each wake-up is a full-context turn. Work that waits on the shared resource goes to a session that hands in by file.
 - A background temp may send its hand-back again each time it wakes. Answer only to stop it.
-- Ending the slot with a temp still running: `end-shift` keeps a temp that is still working on the clock (`--lose-temps` clocks every temp out as lost). Wait for it, or leave it running and say so in the hand-off.
+- Ending the slot with a temp still running: `end-shift` keeps every temp that clocked in on the clock, a silent one too (`--lose-temps` clocks them all out as lost). Wait for it, or leave it running and say so in the hand-off.
 
 ## Messaging
 
@@ -65,7 +65,7 @@ A bench is an idle session kept open across shifts, waiting for a badge. It is n
 - Keep three or four benches open, across shifts. The user opens them in the desktop app as new sessions, not forks, titled exactly `Bench <n> (waits for a badge)`. A fork carries the manager's conversation and believes it is the manager; the user must `/clear` it before any badge.
 - Each bench works in its own worktree cut from the main branch. A bench opened in the main checkout makes its worktree first (step 1 of the bench lines below).
 - Between jobs a bench is cleared, never compacted: a compacted summary carries the last job's badge, branch and rules into the next one. A cleared bench starts from the new brief alone.
-- When a job ends, retitle the bench `Bench <n> (needs /clear, then waits for a badge)` and ask the user to type `/clear`, then `/foundry-bench`, in it. The `needs /clear` title is your ask to the user; a clear keeps the title, so it stays until it is changed.
+- When a job ends, retire the bench if the user's word for archiving covers it (`rotation.md`, "Retiring one"). If not, it is used again: retitle it `Bench <n> (needs /clear, then waits for a badge)` and ask the user to type `/clear`, then `/foundry-bench`, in it. The `needs /clear` title is your ask to the user; a clear keeps the title, so it stays until it is changed.
 - A bench titled `(needs /clear, ...)` does not count as idle until it is cleared.
 - What survives a clear: the worktree, the branch checked out, the model, the effort, the permission mode, the title. What is lost: the conversation, and Remote Control.
 - The hand-off entry lists the pool: each bench's number, session id, worktree, and whether it is idle, holds a badge, or needs `/clear`.
@@ -84,7 +84,8 @@ A bench is an idle session kept open across shifts, waiting for a badge. It is n
 
 ```
 You are on a bench, badge <ID> (<name>, <role>); the manager <MGR-n> is session <id>. In this order, before the job:
-1. If you are in a worktree (<worktree path>), cut your own branch with `git switch -c claude/<job> <main branch>`.
+1. This step replaces the printed `Branch:` line, unless the brief says to keep the branch you are on.
+   If you are in a worktree (<worktree path>), cut your own branch with `git switch -c claude/<job> <main branch>`.
    If you are in the main checkout, never switch its branch: make a worktree first and work only there:
    `git worktree add "<the profile's git.worktrees>/<job>" -b claude/<job> <main branch>`.
    Either way, check `git status` is clean and `git log -1` is the main branch's tip.
@@ -96,7 +97,7 @@ You are on a bench, badge <ID> (<name>, <role>); the manager <MGR-n> is session 
 
 The brief names the new branch the bench cuts, or says it keeps the bench's.
 
-**Release:** after a bench clocks out, check its branch and hand-in, then retitle it `(needs /clear, then waits for a badge)` and ask the user to type `/clear`, then `/foundry-bench`, in it. The bench flags you with `BENCH-READY`, and re-badge step 3 confirms the clear.
+**Release:** after a bench clocks out, check its branch and hand-in, then retire it (`rotation.md`) when the user's word for archiving covers it. If not, retitle it `(needs /clear, then waits for a badge)` and ask the user to type `/clear`, then `/foundry-bench`, in it. The bench flags you with `BENCH-READY`, and re-badge step 3 confirms the clear.
 
 ## Hand-ins by file
 
@@ -105,7 +106,7 @@ A session writes its report in its own worktree and files it with `office.py han
 ## Timers
 
 - The list of the manager's timers is `<office>/manager-timers.json`. `office.py timers init --by "<your line>"` writes it when the project has none, from the rota's slots: the round every `slots.round_every`, and for each slot a hand-off 40 minutes before its end and a start. It never overwrites a file that is there. `office.py timers show` prints the list and checks its shape (exit 1: a bad entry, or no file).
-- The tool creates no timer. You create them in your session from the file: `CronList` first, then `CronCreate` only the ones this session lacks. Timers can survive a restart, and a second copy fires twice.
+- The tool creates no timer. You create them in your session from the file: `CronList` first, then `CronCreate` only what this session lacks: the round and a one-shot hand-off for its own slot (below). The recurring starts and hand-offs are for a session the user told to run slot after slot. Timers can survive a restart, and a second copy fires twice.
 - Each entry has `name`, `recurring`, `every` (a duration) or `at` (`HH:MM`), and `prompt`. `"recurring": true` (slot start, hand-off, round) runs every slot. `"recurring": false` (a dated one-shot, such as a push's freeze or close) runs once, on its date: add such an entry to the file by hand, with its date in the name and the prompt, then run `timers show`.
 - A recurring timer can fire up to 30 minutes late. Put the hand-off at least 40 minutes before the slot ends, so a late fire still lands inside the slot. When the time matters (today's hand-off, the next slot's start, the journal plan's due time), read the timer's next run and make a one-shot timer for that time instead: a one-shot is late only by a little.
 - Those per-slot one-shots are not in the file: the session makes them for its own slot. A session that runs only one slot makes the one-shot hand-off (and slot start, if it runs the next start) and not the recurring copy too, or both fire. The round stays recurring (`slots.round_every` in the profile).

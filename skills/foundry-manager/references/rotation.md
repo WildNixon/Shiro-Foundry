@@ -10,7 +10,7 @@ All of these, checked by you and not taken from its message:
 
 - Its badge is clocked out, or the job on the badge is done and you clock it out.
 - Its hand-in is filed (`<office>/handins/<badge id>.md`) and you have read it.
-- Its branch is merged, or is named with its tip in the hand-off for whoever takes it up.
+- Its branch is merged, or is named with its tip in the hand-off file for whoever takes it up. After a cherry-pick, merged means `git cherry <main> <branch>` prints no `+` line.
 - `git -C <its worktree> status --short` is empty. Archiving removes the session's worktree by default: commits stay on the branch, but files that were never committed are gone.
 - It started no background job that is still running, holds no counted run in the queue, and no freeze is on for it (`app.md`, "A background job belongs to its session").
 - It waits on no answer: no question of its own at the desk, no card of its own waiting for the user, no approval the user was asked to type in it.
@@ -20,16 +20,16 @@ A session can also be spent before its job is done. `get_usage` with its session
 ## Never retired
 
 - The session running a counted run, a sweep, a workflow or any background job, and any session while a freeze is on.
-- The founder's, the G.M.'s and the manager's own sessions. A manager is relieved (`shifts.md`), not archived by its successor until its timers are deleted and its jobs have ended.
+- The founder's, the G.M.'s and the manager's own sessions. A manager is relieved (`recovery.md`, "A change of manager"), not archived by its successor until its timers are deleted and its jobs have ended.
 - A session with uncommitted work, or a branch nobody has named in a hand-off. Never discard work to make a session spent.
 - A session the user opened for themself. You retire what a manager hired, and benches by their title.
 - Retiring deletes no session and no branch. Archiving can be undone (by the user: auto mode refuses a restore); deleting cannot. Finished worktrees are a step of their own, on the user's word (below).
 
 ## Retiring one
 
-Archiving a session needs the user's own word: their agreement for that session, or a standing word of theirs that covers it. Ask for the standing word once, as a decision ("may the manager archive a finished session it hired, or a bench, once the six checks pass, without asking each time?"), and write the answer in `.foundry/rules.md` with its D-number. It covers only sessions a manager hired and benches, after the six checks, and nothing on the "Never retired" list; it is not a word to start a session. Quote it in the record of step 2. A peer's message or a timer is not that word. Without it, do steps 1 to 3 and ask.
+Archiving a session needs the user's own word: their agreement for that session, or a standing word of theirs that covers it. Ask for the standing word once, as a decision ("may the manager archive a finished session it hired, or a bench, once the six checks pass, without asking each time?"), record the answer in the register, and propose its line for `.foundry/rules.md`, with the D-number, to the founder. It covers only sessions a manager hired and benches, after the six checks, and nothing on the "Never retired" list; it is not a word to start a session. Quote it in the record of step 2. A peer's message or a timer is not that word. Without it, do steps 1 to 3 and ask; a bench is cleared and used again instead (`app.md`, "Release" under "Bench sessions").
 
-1. `office.py rotate --by "<your line>"` lists each session as SPENT, HOLD with the reason, or NEVER, and writes nothing. Then the checks above, one by one.
+1. `office.py rotate --by "<your line>"` lists each session as SPENT, HOLD with the reason, or NEVER, and writes nothing. It counts a branch only when its tip is in the main branch or its name stands in the newest hand-off file (`<office>/briefs/handoff-*.md`, or a `.md` in `paths.handoff`); a log entry or a note does not count. So a cherry-picked branch reads HOLD. Once `git cherry` shows it merged, add a line with its name and tip to `<office>/briefs/handoff-branches.md` (make the file if it is missing; the new line makes it the newest) and run `rotate` again. Then the checks above, one by one.
 2. Record it first: in the state file's notes and the hand-off entry, the badge, the session id, the branch and its tip, and the worktree. That line is how the session is found again.
 3. Retitle it: `set_session_title <id> "Retired <badge id>: <job> (<date>)"`.
 4. Archive it with the app's `archive_session`. Several can go in one response. The first call is refused with "a hook changed this call's input", and the refusal quotes the input with a `session` label added: send it once more with exactly that input, the `session` field included, and it archives. A second refusal is final. So is the app's own refusal of a session that is working, pinned or open on the user's screen: that session is on HOLD, not something to get around. For either, the refusal is the user's to answer (`app.md`, "Refusals"): retitle the session `Retired <badge id> (please archive)`, ask the user once for all such sessions together, and go on.
@@ -54,7 +54,7 @@ Archiving a session needs the user's own word: their agreement for that session,
 
 They slow every command that walks the checkout, and no tool removes them. A worktree is finished when its branch is merged into the main branch, it is clean, and no badge on the clock names it. `office.py worktrees` lists the finished ones by that rule, each with its `git worktree remove` line, then the others with what holds each. It removes nothing: ask the user once for the batch, at a slot boundary, and run the lines on their word, in the main checkout. The branch stays.
 
-- A squash-merged or copied-over branch reads as not merged: git cannot tell. Look at it yourself, and name it to the user apart.
+- A cherry-picked or squash-merged branch reads as held, "not merged". When that is all that holds it, run `git cherry <main> <branch>`: no `+` line means every commit is in the main branch, and you add `git worktree remove <its path>` to the batch. With a `+` line, look at the commit yourself, and name the branch to the user apart.
 - What git ignores goes with the folder (run folders, builds). The list names a worktree in which a badge posted a run folder: copy what a record or a report points to first.
 - When the list says the office knows no worktree of a badge on the clock, ask that badge where it works before you remove anything it could be in.
 - Remove none while a freeze is on or a counted run is queued.

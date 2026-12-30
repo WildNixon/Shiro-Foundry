@@ -362,7 +362,7 @@ Everything here is in `paths.office` of the main checkout. Every worktree reache
 | [`pending-state.jsonl`](#pending-statejsonl) | State edits held during a freeze, one a line | `board.py` |
 | [`rq.*`](#the-queues-files) | The resource queue | `rq.py` |
 | [`journal.jsonl`, `journal/`](#the-journal) | The shift journal | `journal.py` |
-| `sweep-STOP` | An empty file someone creates to pause a sweep before its next lane | by hand |
+| `sweep-STOP` | An empty file someone creates to pause a sweep before its next lane, and deletes before the next sweep | by hand |
 | `sweep.lock` | Present while a sweep runs: `{"id", "out", "alive", "at"}` (who, its folder, its `alive` file). A second sweep is refused while the first still touches its `alive` file; a stale lock is a killed sweep's and is written over | `sweep.py` |
 | `sweep.claim` | Present while a sweep makes its start checks, until its lock is written: its process id and the time. A second start is refused while it is fresh; one older than 5 minutes was left by a killed start and is taken over | `sweep.py` |
 | `.lock`, `.state.lock`, `.key.lock` | Lock files, each there only while a command holds it: `.lock` for the office's own files (the roster, the time clock, the journal, the road graph's edit log, the freeze), `.state.lock` for `state.json` and the map (held by `board.py` from reading the state to writing the page, and by `freeze on`), `.key.lock` while the badge key is first made. Each holds `<process id> <host> <time> <token>`. One whose process is gone is taken over at once; one whose process still runs is never taken from it. `.state.lock` is always taken before `.lock` | every tool, through `foundry_profile.file_lock` |
@@ -492,7 +492,7 @@ Each hand-in file's name with the time stamp it had when the round listed it, th
 }
 ```
 
-Each entry has `name`, `recurring`, `every` or `at`, and `prompt`. `office.py timers init` writes the round and, for each slot of the rota, a hand-off 40 minutes before its end and a start. The tool creates no timer: the manager creates them in its session from this list, and `office.py timers show` checks the file's shape.
+Each entry has `name`, `recurring`, `every` or `at`, and `prompt`. `office.py timers init` writes the round and, for each slot of the rota, a hand-off 40 minutes before its end and a start. The tool creates no timer: the manager creates the ones its session needs from this list, and `office.py timers show` checks the file's shape.
 
 ### The queue's files
 
