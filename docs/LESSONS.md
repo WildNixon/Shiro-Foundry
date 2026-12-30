@@ -44,11 +44,11 @@ The marks: **done** (changed here, with a test where it is a tool), **written** 
 
 | Lesson | What happened | Now |
 |---|---|---|
-| The user answers in whichever session is at hand | With three lead sessions open, the same question was asked two or three times and answered differently | **written**: whoever files the D-number asks; relayed words count once the board holds them exactly, with where they were said. One register entry with "asked by" and "relayed from" fields is **open** |
+| The user answers in whichever session is at hand | With three lead sessions open, the same question was asked two or three times and answered differently | **written**: whoever files the D-number asks; relayed words count once the board holds them exactly, with where they were said. **Done** (0.4.0): one register entry says who asked and where relayed words were said (`board.py decide ask --asked-by`, `decide answer --said-in`) |
 | A blocking question froze a lead for nine hours | A question tool waiting for a click, left open at a slot change | **written**: no blocking question across a slot change |
 | Timers die with the session | A crashed manager session lost a night's timers; another night sat idle three hours | **written**: arm every round timer at clock-in and again after any temp dies ([known hole](HOLES.md) 18 stands) |
 | Other sessions switch the main checkout's branch | A lead's commit landed on the wrong branch | **written**: nobody switches the main checkout's branch; a session there makes a worktree of its own. `office.py round` and `board.py brief` warn (0.3.0) |
-| Sessions and worktrees pile up | 33 sessions archived at once; 164 finished worktrees removed in two batches, which had slowed every check | **written**: `references/rotation.md`, with the checks before a session is retired. **Done** (0.3.0): `office.py rotate` and `retire`. A list of finished worktrees is **open** (plan 12) |
+| Sessions and worktrees pile up | 33 sessions archived at once; 164 finished worktrees removed in two batches, which had slowed every check | **written**: `references/rotation.md`, with the checks before a session is retired. **Done** (0.3.0): `office.py rotate` and `retire`. **Done** (0.4.0): the list of finished worktrees, `office.py worktrees` |
 | The founder edited rules in place | Crew in worktrees read unreviewed rules as live; the review then found a fault in nearly every one | **written**: patch first, in the founder skill |
 | The usage stop lives in two places | The profile and the state; the state wins; a skill had the figure typed in as well | **written**: change both in one commit. One source is **open** |
 | A session opened in the wrong folder loaded no skills | | **written**: a user-started session's brief is a file whose first line names the project folder |
@@ -66,7 +66,7 @@ The marks: **done** (changed here, with a test where it is a tool), **written** 
 
 ## What the project built
 
-The first three and the rotation tools came with 0.3.0; what plans 10 and 12 still leave is said there.
+The first three and the rotation tools came with 0.3.0, and the rest of plans 10 and 12 with 0.4.0.
 
 - **A general manager**, between the founder and the manager: it orders the queue, watches progress against the goal, the size of each part of the codebase against a budget and the week's usage, and takes the manager's questions before the user sees them. It has its own badge, tool and skill. It answered a real need (most slots run with the user away) and had real faults (a stale one still counted as present; "expected size" was read as a cap). Plan 10.
 - **Size budgets** per area of the code, checked before a merge and at a hire. Plan 10.

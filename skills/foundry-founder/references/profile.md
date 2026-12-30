@@ -1,6 +1,6 @@
 # The profile and the rules file
 
-Two files in `.foundry/` make the shared skills and tools fit this project. `founder.py init` writes starters of both. You fill them in with the user; the manager and the crew read them and never edit them.
+Two files in `.foundry/` make the shared skills and tools fit this project. `founder.py init` writes starters of both, and of a third, `.foundry/gm.toml` (what the G.M.'s desk measures; a project with no G.M. leaves it as it is). You fill them in with the user; the manager and the crew read them and never edit them.
 
 ## `.foundry/foundry.toml`
 

@@ -58,7 +58,7 @@ It reads `.claude/settings.json` and `.claude/settings.local.json`, and runs eac
 
 ## `graph_readonly.py`
 
-The road graph is edited only through `flow.py graph ...`, which takes the manager's or the founder's badge and logs the edit ([charts.md](charts.md#the-road-graph-asset)). This hook refuses a direct write of its two files, in any checkout or worktree. It refuses everyone, the manager too: the manager's way in is the tool.
+The road graph is edited only through `flow.py graph ...`, which takes the badge of the manager, the founder or the current G.M. and logs the edit ([charts.md](charts.md#the-road-graph-asset)). This hook refuses a direct write of its two files, in any checkout or worktree. It refuses everyone, the manager too: the manager's way in is the tool.
 
 **What it refuses.**
 

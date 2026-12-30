@@ -647,7 +647,7 @@ Exit 2. Give a new name under `out/`. A `--check-only` run uses its folder up as
 | `the project's hand-in check ... exited N` | The command in `measure.handin_check` failed | Fix what it names and run `handin` again |
 | `commit X does not exist in this repo` | A sha passed with `--commits` is wrong or ambiguous | Read the sha from the commit's own output |
 
-The last three name each path with where it was seen: `(in a commit)`, or `(the branch's tree differs from main)`. The second means the path is in no commit that was checked: a merge that kept one side (`git merge -s ours`), or a commit left out of `--commits`. `git diff --name-only main HEAD` lists it. Merging the branch would put your copy in place of the main branch's, so bring the file back to the base's copy.
+The rows for the measure's files, a run's records and the road graph name each path with where it was seen: `(in a commit)`, or `(the branch's tree differs from main)`. The second means the path is in no commit that was checked: a merge that kept one side (`git merge -s ours`), or a commit left out of `--commits`. `git diff --name-only main HEAD` lists it. Merging the branch would put your copy in place of the main branch's, so bring the file back to the base's copy.
 
 `handin` itself is refused (exit 3) when run outside a git checkout, when `--file` names no file, or when `--base` names no branch.
 
@@ -678,10 +678,10 @@ A message `... hook inactive: interpreter ... is missing` means the settings blo
 ## The charts
 
 ```
-plan_flow: new would write into the main checkout (~/myproject/docs/flow), which takes the manager's badge: --by "<FB1 line>" ... Anyone else: run it from your own worktree.
+plan_flow: new would write into the main checkout (~/myproject/docs/flow), which takes the manager's badge (or the founder's, or the current G.M.'s): --by "<FB1 line>" ... Anyone else: run it from your own worktree.
 ```
 
-Exit 2. In the main checkout, `plan_flow.py new` and `build` take the manager's badge or the founder's. An employee runs them in its own worktree, or builds with `--out` pointing outside the main checkout.
+Exit 2. In the main checkout, `plan_flow.py new` and `build` take the badge of the manager, the founder or the current G.M. An employee runs them in its own worktree, or builds with `--out` pointing outside the main checkout.
 
 ```
 plan_flow: new would change the main checkout during a freeze (the manager's freeze by MGR-1 since 15:16, lane G1, limit 60 min (to 16:16): counted G1). Wait until the counted run ends, its records are committed and the freeze is lifted.
@@ -707,7 +707,7 @@ NOTE the road graph is not seeded yet, so its links are guessed from the roadmap
 
 Not a problem. The founder or the manager seeds it once: `flow.py graph seed --by "<line>"`.
 
-A `flow.py graph` edit with a crew badge is refused: only the manager on the clock and the founder edit the graph. During a freeze it is refused for them too ([above](#a-graph-edit-or-gym_initpy-refused-during-a-freeze)). When `flow.py graph verify` or the page says the graph was changed by hand, stop editing, find who changed the file (`git log -- docs/flow`), file a failure, then run `flow.py graph repair --by "<line>"`: it writes the graph again from its signed log. When it refuses because the log itself is broken, ask the user to restore the two files ([below](#a-damaged-line-or-an-error-a-tool-did-not-expect)).
+A `flow.py graph` edit with a crew badge is refused: only the manager, the founder and the current G.M. (while on the clock) edit the graph. During a freeze it is refused for them too ([above](#a-graph-edit-gym_initpy-or-push-new-refused-during-a-freeze)). When `flow.py graph verify` or the page says the graph was changed by hand, stop editing, find who changed the file (`git log -- docs/flow`), file a failure, then run `flow.py graph repair --by "<line>"`: it writes the graph again from its signed log. When it refuses because the log itself is broken, ask the user to restore the two files ([below](#a-damaged-line-or-an-error-a-tool-did-not-expect)).
 
 ## A damaged line, or an error a tool did not expect
 

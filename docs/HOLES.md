@@ -29,7 +29,7 @@ What is not verified, not enforced or still missing at 0.4.0, most important fir
 17. **A system graph reader.** The canvas can draw the system as built; the reader that makes that graph from a project's code is the project's own to write.
 18. **Timers are a list, not timers.** `office.py timers init` writes what the manager should create in its session; the tool creates none, and they end with the session. A timer that must survive a restart is a scheduled task the user sets.
 19. **Another harness.** `foundry-bench` and the manager's `references/app.md` describe the Claude desktop app's session tools by name. Another harness needs its own version of those two files.
-20. **Hand-in of joined work.** `handin` has no form for a badge that joins several branches: a commit already on main as a copy, or a reviewer stacked on a grader's unmerged commit, needs `--base` or `--commits` chosen by hand.
+20. **Hand-in of joined work.** `handin` has no form for a badge that joins several branches: a commit already on main as a copy, or a reviewer stacked on a grader's unmerged commit, needs `--base` or `--commits` chosen by hand. The commits already on main are named and left out of the `--commits` line it prints.
 21. **One queue for long checks.** Two full test runs at once can time each other out. Without a shared resource in the profile nothing makes them take turns.
 22. **A squash-merged branch reads as not merged.** `office.py worktrees` says so and does not guess. It knows a badge's worktree only from a hand-in, a posted run folder, the job's text or its notes; a live badge with none of these is named in a note.
 23. **A restarted host is not noticed.** The roster shows a crew silent all at once; reading the last start time is a rule.
@@ -48,7 +48,7 @@ What is not verified, not enforced or still missing at 0.4.0, most important fir
 33. The defaults of `measure.grader_owned` and `measure.records` are written as `gym/...`. A project that moves `paths.gym` must change those two lists with it.
 34. On Windows, when Git's `bash` is not first on the PATH, the queue can find the WSL launcher's `bash.exe` instead (it fails with "no installed distributions"). Set `resource.shell` to the shell you mean.
 35. `board.py init` and `check` ignore the starter roadmap, but two commands do not: `decide ask` numbers past the starter's example decisions, and `milestone set` on an id the starter names still takes that milestone from the starter. `milestone sync` refreshes the planned ones after the founder writes the real roadmap; one already in progress keeps its starter title until it is renamed by hand.
-36. Three reviews and one trial have gone through the tools and the skills. The third review's 60 defects and the trial's 62 are closed in 0.4.0 ([the action plans](ACTION-PLAN.md), [the trial](WORKFLOWS.md#the-trial)). Each of the four found faults the ones before had missed, so a fifth will find more.
+36. Three reviews and one trial have gone through the tools and the skills. The third review's 60 defects and the trial's 62 are closed in 0.4.0 ([the action plans](ACTION-PLAN.md), [the trial](WORKFLOWS.md#the-trial)). A last review of 0.4.0 as a whole found 36 more, two of them high and both older than it; they are closed too. Each of the five found faults the ones before had missed, so a sixth will find more.
 
 ## New with 0.4.0
 
@@ -69,6 +69,10 @@ What is not verified, not enforced or still missing at 0.4.0, most important fir
 51. **`amend --other-model` rests on the manager's reason.** Nothing proves which model built a commit.
 52. **`<main>/gym/run.py` started from another worktree** works on the main checkout's gym without saying so. `gym_init.py` and `lanes_for.py` do say so.
 53. **The audit reads only the ends of a range** in a decision's Needed before: `M1-M3` with only M2 planned is not counted as gating.
+54. **Where a moved bar is not seen.** Under the same `prereg_id` once the series has been moved aside; in a shallow clone that holds neither the point's commit nor an older series; in a project whose own runner shares one prereg among lettered lanes. A bar in a field whose name says nothing of a bar is only a warning at the hand-in.
+55. **`rotate` does not see commits an earlier badge left without a hand-in.** The office knows no branch of such a badge.
+56. **An answer held in a freeze** whose question cannot be found again afterwards, because its roadmap row was written in other words, stays in `board.py pending` and is entered by hand.
+57. **No tool names an old `gym/run.py`** that keeps the sweep to one lane. The upgrade notes do.
 
 ## The source projects
 

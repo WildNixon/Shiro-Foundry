@@ -87,7 +87,7 @@ A badge's status on the roster:
 | `UP` | A punch inside the limit. Not proof that the session is running |
 | `STALE` | Silent longer than `limits.stale_min` (a manager or founder: `limits.manager_stale_min`) |
 | `OVERDUE` | Past its own finish by more than `limits.overdue_min` |
-| `OUT` | Clocked out: `done`, `partial`, `failed`, `handed-off`, `lost` or `relieved` |
+| `OUT` | Clocked out: `done`, `partial`, `failed`, `handed-off`, `lost`, `relieved` or `cancelled` (a badge hired by mistake) |
 | `REVOKED` | Replaced by a newer manager or founder badge |
 
 Only `progress` counts as being heard. An employee whose job waits in the resource queue, or holds a seat, stays `UP` by that fact.
@@ -209,7 +209,7 @@ A `freeze.json` that cannot be read counts as a freeze that is on, by "unknown":
 - `board.py` and `board.py check` print but do not rewrite the map.
 - `board.py init` and `promote` are refused.
 - Every `board.py` edit command is checked, then **held**: written to `pending-state.jsonl` in the office with its own time, and applied by the next writing command run in the main checkout after the freeze ends. `board.py pending` lists what is held. An edit that names an item by its number (`blocker rm 2`) is held by the item's text, so it finds the same item at the replay; one whose item is gone by then stays in the file with the reason, and the others are still applied.
-- `flow.py graph` edits (`seed`, `link`, `unlink`, `confirm`, `node`, `undo`), `gym_init.py init` and `lane add`, and `plan_flow.py new` are refused there (exit 3). Reading commands and `gym_init.py check` are not, and a `plan_flow.py` build may write only under the git-ignored output folder.
+- `flow.py graph` edits (`seed`, `link`, `unlink`, `confirm`, `node`, `undo`, `repair`), `gym_init.py init` and `lane add`, `plan_flow.py new` and `founder.py push new` are refused there (exit 3). Reading commands and `gym_init.py check` are not, and a `plan_flow.py` build may write only under the git-ignored output folder.
 - The roster and every `office.py me` say FREEZE, and `office.py handin` adds a warning.
 
 Employees keep working: they commit in their own worktrees, and the manager merges after the run's records are committed.

@@ -230,13 +230,42 @@ Tool faults that the same trial found.
 - `gym_kit.Series(fresh=True)` never writes over an archive: a second fresh start in the same second gets a name of its own, and an interrupt after the move does not remove it.
 - The refusals and the prereg templates tell the grader what the runner accepts for a changed contract: the new sha256 in `contract.sha256` in place, the old value in a dated amendment.
 
+Faults that a last review of the whole update found, most of them older than it.
+
+- A prereg's bar can no longer be moved once its series holds a counted point: `office.py handin` makes it a PROBLEM, `gym_init.py check` names it, and `gym/run.py counted` and `regrade` refuse it before the collect, with an amendment or without. Points from older versions are held to it too, through the commit they name. Before any point, for a re-pin of `contract.sha256`, and under a new `prereg_id` nothing changes. A gym made before needs the new `run.py` for the runner's own refusal; `handin` and `check` work without it.
+- `office.py rotate` and `retire` look at every badge a session held, not only the one hired last, so a session at work or with unmerged work no longer reads SPENT. A branch must be named whole in the hand-off.
+- A branch that merged main after its first commit was cherry-picked reads as merged in `rotate` and `worktrees`, and `handin` leaves commits already on main out of the `--commits` line it prints.
+- `handin` looks for a grader's series points against main as well as `--base`.
+- `assign` refuses a grader's badge to a session that was a manager's.
+- `rq.py leave` and a new `run` within the poll: the old process ends and the new job runs.
+- `sweep.py run --queued-at` does not start (exit 5) when main moved and a lane of the sweep has no row in `lane-inputs.toml`.
+- `office.py round` names a counted run that did not pass and has no failure entry, does not ask again for an answer held in a freeze, and prints `freeze off` with `--by`.
+- The first grader's pin gets no warning about rewriting one, and the re-pin warnings describe the way the runner takes.
+- `hire` accepts files in the profile's reviews and research folders before they exist.
+- `office.py ... | head` no longer says that a finished hire failed.
+- A question asked during a freeze keeps the number it was given, and an answer given during a freeze keeps the question it answers. Before, a roadmap row added while the question was held moved the numbers, and the answer could be recorded on another question. An answer whose question cannot be found again stays in `board.py pending` with the reason.
+- When another question took the number of a held one, an answer given to that number is refused once, with the held question's number in the message.
+- Edits still held by an earlier version get their numbers and questions worked out again. Where that is not certain, the questions are filed and the answer is kept and named, to be given by hand.
+- `decide list --open`, `check` and `brief` mark a decision whose answer is held as `answered, held until the freeze ends`; it no longer reads as waiting on the user.
+- A held edit whose text has a Unicode line separator (U+2028, U+2029, U+0085) is applied after the freeze.
+- `usage --badge` with an unknown badge is refused during a freeze too.
+- A queued shift whose blocks have no status is `pending` once promoted; `check` and `brief` name its first block.
+- `founder.py audit`, `founder.py push new` and `gm.py pulse` no longer stop on a damaged state entry or a null text. They read it as the map does and name each damaged place; the audit then ends with a PROBLEM.
+- The check names the first of two roadmap rows with one id as the one that is read, which is what the tools do.
+- Committing the road graph's two files with the map no longer brings the warning that work was committed after Now.
+- `founder.py doctor` in a repository with no commit asks for the first commit, not for another main_branch.
+- Printed `freeze off` (board tools) and `plan_flow.py build` commands carry `--by`.
+- The walkthrough in docs/getting-started.md runs as printed in a new project: the first hire passes `--force-files` for a folder the job creates, and the blocks file and the crew list go under `out/foundry/`, so they no longer stop a counted run as untracked files.
+- The documents name the current G.M. where the chart tools take its badge, `cancelled` among the clock-out results, `graph repair` and `founder.py push new` among what a freeze refuses, and `.foundry/gm.toml` among what `founder.py init` writes.
+- `tests/doc_links_test.py` checks every relative link and anchor of the documents and the skills.
+
 Upgrading from 0.3.0.
 
 - Run `install.py` once with `--force`: with no list of what an older version installed, it cannot tell your changes from old files. Each file that differs is kept beside the new one as `.bak`. Give the same `--hooks`, `--skills` and `--tools-dir` as before.
 - With hooks: put the new block of `docs/hooks.md` in the settings. The two old scripts still work, at their old speed.
 - `founder.py doctor` calls a project that does not git-ignore `__pycache__/` a PROBLEM; `founder.py init` adds the line.
 - `board.py check` now exits 1 for wrong types in a state edited by hand, for an open decision of the register with no row in the roadmap, and for a usage stop or slot hours that differ between the profile and the state. Each line names the command that settles it.
-- A gym made before keeps its own `run.py` and `gym_kit.py`. A grader takes over what it wants from `profile/gym/`.
+- A gym made before keeps its own `run.py` and `gym_kit.py`. A sweep of more than one lane, and the runner's own refusal of a moved bar, need the new `run.py`: copy `templates/gym/run.py` from the tools' folder over `gym/run.py`, put back your `LANES` lines and any change of your own, run `python gym/run.py selftest` and commit. With the old runner every lane after the first is refused (exit 2) until the records before it are committed.
 
 ## 0.3.0 (2026-12-23)
 

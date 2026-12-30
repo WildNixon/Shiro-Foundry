@@ -62,7 +62,7 @@ The charts (the road graph and the plan charts), who may edit each and when to r
 ## What only you edit
 
 - **The state file** (`paths.state`): the shift's blocks, the rota, checkpoints, failures, notes, the log. Edit it with the `board.py` edit commands (`references/state-schema.md` lists them beside the keys; one typed wrongly prints its usage line). A larger edit still goes through a script that saves with `board.write_state`.
-- **The road graph** (`<paths.flow>/road.graph.json` and its signed log `road.edits.jsonl`): only through `flow.py graph ... --by "<your badge line>"`. The founder's badge may edit it too; a crew badge is refused. A hook refuses any direct edit of the two files (yours too), and a hand edit shows as TAMPERED in `flow.py selftest` and on the page. The founder decides the graph's shape; you keep it true during the shift (a decision answered, a block reordered). The edit table is in the `foundry-flow` skill. Commit the two files with the map; the tool commits nothing.
+- **The road graph** (`<paths.flow>/road.graph.json` and its signed log `road.edits.jsonl`): only through `flow.py graph ... --by "<your badge line>"`. The founder's badge and the current G.M.'s may edit it too; a crew badge is refused. A hook refuses any direct edit of the two files (yours too), and a hand edit shows as TAMPERED in `flow.py selftest` and on the page. The founder decides the graph's shape; you keep it true during the shift (a decision answered, a block reordered). The edit table is in the `foundry-flow` skill. Commit the two files with the map; the tool commits nothing.
 
 ## Standing rules (they bind the whole crew)
 

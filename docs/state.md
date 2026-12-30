@@ -102,7 +102,7 @@ python scripts/foundry/board.py now --headline "M1 skeleton in work" --position 
 
 ```
 python scripts/foundry/board.py shift set --crew-max 4 --by MGR-2 --words "Four is fine."
-python scripts/foundry/board.py shift blocks --file blocks.json
+python scripts/foundry/board.py shift blocks --file out/foundry/blocks.json
 python scripts/foundry/board.py block 1 partial --note "the contract is not written yet"
 ```
 
@@ -155,7 +155,7 @@ python scripts/foundry/board.py checklist done 1
 Newest first. The newest entry is the hand-off. `--verdicts` items must each name a verdict word; `--commits` takes hashes of 7 to 40 hex digits; `crew` is the list `office.py end-shift --out` writes.
 
 ```
-python scripts/foundry/board.py log add --by MGR-1 --title "Swing: M1 skeleton started" --slot swing --done "the app starts (d1b7df33) | D1 answered" --next "start the grader; write the contract" --crew-file crew.json
+python scripts/foundry/board.py log add --by MGR-1 --title "Swing: M1 skeleton started" --slot swing --done "the app starts (d1b7df33) | D1 answered" --next "start the grader; write the contract" --crew-file out/foundry/crew.json
 ```
 
 ### `milestones` and `lanes`

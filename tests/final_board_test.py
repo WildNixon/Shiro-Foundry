@@ -17,7 +17,6 @@ written outside the temp folder.
 import datetime as dt
 import itertools
 import json
-import os
 import re
 import sys
 import tempfile
