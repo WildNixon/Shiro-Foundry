@@ -33,7 +33,7 @@ The top-level keys:
 | [`log`](#log) | list, newest first | `board.py log add` |
 | [`milestones`](#milestones-and-lanes) | list | `board.py milestone set`, `milestone sync`, `init` |
 | [`lanes`](#milestones-and-lanes) | object | `board.py checkpoint add` |
-| [`rota`](#rota) | object | `board.py rota set`, `rota slots` |
+| [`rota`](#rota) | object | `board.py rota set`, `rota slots [--from-profile]` |
 | [`checkpoints`](#checkpoints) | list | `board.py checkpoint add`, `set` |
 | [`rounds`](#rounds) | list | `board.py rounds open`, `add`, `cap`, `close` |
 | [`failures`](#failures) | list | `board.py fail`, and `rounds add` at a STOP |
@@ -203,7 +203,7 @@ python scripts/foundry/board.py milestone set M2 --status planned --lane G9 --fo
 ```
 
 - `slots`: a slot runs from its start to the next slot's start; the last wraps past midnight. `rr` is the slot's research-and-review window.
-- `rr_since`: the first time from which the check holds a slot to its window. A starter state has the `rr` windows and no `rr_since`, so no window is checked until `board.py rota slots` sets it.
+- `rr_since`: the first time from which the check holds a slot to its window. A starter state has the `rr` windows and no `rr_since`, so no window is checked until `board.py rota slots` sets it. `rota slots --from-profile` takes the slots' ids and start times from the profile and leaves `rr_since` as it is.
 - `days`: one entry a date, one object a slot: the work shift it runs, its manager's badge id, an optional `ends` (the end the user set for that manager, local `HH:MM`) and `note`. A night slot's entry is dated by the slot's start.
 
 ```
@@ -310,7 +310,7 @@ python scripts/foundry/board.py usage 14 --badge WFL-01 --when after
  "answered": "2026-11-24T15:15-06:00", "relayed_from": "local_1a2b", "brief": ""}
 ```
 
-`status` is `open`, `answered` or `withdrawn`. A withdrawn one carries `note` and `withdrawn`. `by` filed it and `asked_by` is whose question it is: they differ when the general manager files a manager's. The map's register shows both when they differ, and `relayed_from` (the session the user's words came from) when it is there; `board.py brief` has both keys under `decisions_open`. `inbox` names the inbox question it came from, `exception` why it went round the inbox. `relayed_from` is the session the user typed the answer in, when `decide answer --said-in` gave one. Never type a decision or its answer into the file by hand.
+`status` is `open`, `answered` or `withdrawn`. A withdrawn one carries `note` and `withdrawn`. One the user took back after answering keeps its `answer` and carries the user's words in `taken_back`. `by` filed it and `asked_by` is whose question it is: they differ when the general manager files a manager's. The map's register shows both when they differ, and `relayed_from` (the session the user's words came from) when it is there; `board.py brief` has both keys under `decisions_open`. `inbox` names the inbox question it came from, `exception` why it went round the inbox. `relayed_from` is the session the user typed the answer in, when `decide answer --said-in` gave one. Never type a decision or its answer into the file by hand.
 
 **Ids.** The register and the roadmap's decisions table share one set of ids, in the shape the profile's `roadmap.decision_id` gives (`D1` by default). `decide ask` gives the id after the highest in either, and an id is never reused. Where the pattern is not a prefix and a number, `ask` cannot pick one and takes `--id <id>`.
 
@@ -320,12 +320,13 @@ python scripts/foundry/board.py usage 14 --badge WFL-01 --when after
 - An entry answered or withdrawn through the register carries `"settled": "register"`: a person settled it, and `--refresh` leaves it alone from then on.
 - `decide withdraw <id> --note "text"` also takes an answered entry that was adopted from a roadmap that no longer names it. Nothing else takes an old roadmap's answer out of the register.
 
-The check warns while the two disagree on whether a decision is answered, when the roadmap names an open decision the register lacks, when a decisions row opens like a row and was not read, and when one id stands in more than one row.
+The check warns while the two disagree on whether a decision is answered, when the roadmap names an open decision the register lacks, when the register has an open one the roadmap has no row for, when a decisions row opens like a row and was not read, and when one id stands in more than one row.
 
 ```
 python scripts/foundry/board.py decide ask --by FDR-1 --question "Storage format: one file, or a folder of files?" --options "one file | a folder of files" --recommend "one file: fewer moving parts" --needed-before M2
 python scripts/foundry/board.py decide answer D1 --words "One file. Keep it simple until someone needs more."
 python scripts/foundry/board.py decide withdraw D2 --note "the format was fixed by D1"
+python scripts/foundry/board.py decide withdraw D1 --words "No, I take that back. Folders after all."
 python scripts/foundry/board.py decide adopt D4 --by MGR-1 --needed-before M4
 python scripts/foundry/board.py decide adopt D2 --refresh
 ```

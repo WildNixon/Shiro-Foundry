@@ -286,6 +286,8 @@ step A2: Save and load (to build · M)
   what: The app writes the file on save and reads it at start.
   comes in: A1  (needs; must be done first)
   goes out: B1  (needs; must be done first)
+  stage: S1  (Write and read one file)
+  before its stage: Q1  (decision; the user's to answer)
 ```
 
 ```
@@ -293,7 +295,7 @@ python scripts/foundry/plan_flow.py trace store B1 --up
 ```
 
 ```
-before B1 (2): A2, A1
+before B1 (4): A2, A1, S1, Q1
 ```
 
 ```
@@ -347,7 +349,7 @@ The id shapes (`APP-01`, `P0`, `R0`, `M1`, `D1`, the goal `1.0`) are the default
 
 Once the road graph is seeded, the links are read from the graph, and the roadmap's prose is only compared against it.
 
-The roadmap's decisions table and the decision register are two records with one set of numbers. The table is the founder's record in the roadmap. The register is `state.decisions`, written by `board.py decide`. `board.py decide adopt D<n>` gives a decision the roadmap names its register entry under the same id, and `decide adopt D<n> --refresh` reads it again after its row was rewritten. `board.py decide ask` gives a new question the id after the highest of both. The ids follow the profile's `roadmap.decision_id`. `board.py check` warns when the roadmap names an open decision the register lacks, when the two disagree on whether one is answered, when a decisions row opens like a row and was not read, and when one id stands in two rows.
+The roadmap's decisions table and the decision register are two records with one set of numbers. The table is the founder's record in the roadmap. The register is `state.decisions`, written by `board.py decide`. `board.py decide adopt D<n>` gives a decision the roadmap names its register entry under the same id, and `decide adopt D<n> --refresh` reads it again after its row was rewritten. `board.py decide ask` gives a new question the id after the highest of both. The ids follow the profile's `roadmap.decision_id`. `board.py check` warns when the roadmap names an open decision the register lacks, when the register has an open one the roadmap has no row for, when the two disagree on whether one is answered, when a decisions row opens like a row and was not read, and when one id stands in two rows.
 
 The state's milestone list follows the roadmap the same way: `board.py milestone sync` adds every milestone the tables name and the state lacks, and rewrites the title and lane of a planned one nothing has touched; `milestone sync --prune` removes the planned, untouched ones the roadmap no longer names.
 

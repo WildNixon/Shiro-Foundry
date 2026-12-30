@@ -562,13 +562,13 @@ FREEZE by unknown: freeze.json cannot be read (JSONDecodeError: ...): the manage
 
 The office's `freeze.json` is damaged, or holds a time or a length that is not a sane one. A tool that cannot tell whether a freeze is on holds still, so this reads as a freeze. If no counted run is going, the manager removes it with `office.py freeze off --by "<the manager's line>"`.
 
-### A graph edit or `gym_init.py` refused during a freeze
+### A graph edit, `gym_init.py` or `push new` refused during a freeze
 
 ```
 refused: graph confirm would change tracked files in the main checkout during a freeze (the manager's freeze by MGR-1 since 15:16, lane G1, limit 60 min (to 16:16): counted G1); nothing written. Wait until the counted run ends, its records are committed and the freeze is lifted (see it with `python ~/myproject/scripts/foundry/office.py freeze show`).
 ```
 
-Exit 3. `flow.py graph seed`, `link`, `unlink`, `confirm`, `node`, `undo` and `repair`, and `gym_init.py init` and `lane add`, write tracked files. In the main checkout they are refused while the manager's freeze is on or a counted run or sweep holds or waits for the shared resource. Unlike a `board.py` edit, the command is not held: run it again after the freeze. `flow.py graph show`, `trace` and `verify`, and `gym_init.py check`, only read and always run. In a worktree nothing is frozen.
+Exit 3. `flow.py graph seed`, `link`, `unlink`, `confirm`, `node`, `undo` and `repair`, `gym_init.py init` and `lane add`, and `founder.py push new`, write tracked files. In the main checkout they are refused while the manager's freeze is on or a counted run or sweep holds or waits for the shared resource. Unlike a `board.py` edit, the command is not held: run it again after the freeze. `flow.py graph show`, `trace` and `verify`, and `gym_init.py check`, only read and always run. In a worktree nothing is frozen.
 
 ### The prereg is still a template
 
@@ -765,6 +765,7 @@ An agent that sees this message stops and tells the user: the profile is the fou
 | `paths.office (out/foundry) is not git-ignored` | Every punch would dirty the tree | Add `/out/foundry/` to `.gitignore`. `founder.py init` does it |
 | `paths.flow_out (out/flow) is not git-ignored` | Every build would dirty the tree | Add `/out/flow/` to `.gitignore` |
 | `git.worktrees (.claude/worktrees) is not git-ignored` | The first crew worktree would make the main checkout read as dirty to a counted run | Run `founder.py init` again (it adds the line), or add `/.claude/worktrees/` to `.gitignore` |
+| `Python's bytecode (scripts/foundry/__pycache__) is not git-ignored` | Running a tool leaves untracked files, and a counted run is refused on one | Run `founder.py init` again (it adds the line), or add `__pycache__/` to `.gitignore` |
 | `state docs/progress/state.json is missing` | Not founded yet | `founder.py init` (it runs `board.py init`) |
 | `state ... is not valid JSON` | The file was damaged by a hand edit | Restore it from git; edit only through `board.py` |
 | `roadmap docs/ROADMAP.md is missing` | Not founded yet | `founder.py init` writes a starter |
@@ -787,7 +788,7 @@ No tool reads your plan's usage. The manager reads it in the app and records it 
 Not by default. `git.push = false` makes every brief say "no push". With `git.push = true` the brief says "push only your own branch, never the main branch". No tool enforces either: it is a rule the skills follow, and your harness permissions are the real gate.
 
 **How do I change the slots?**
-`founder.py init` writes the profile and, from it, the state. While the state is still the starter, set `[slots]` in the profile, delete the state file and run `founder.py init` again. After that the state's `rota.slots` wins, and no command rewrites the slot list. Change it by script through `board.write_state` ([state.md](state.md#the-state-file)), at a slot boundary, then run `python scripts/foundry/board.py rota slots` to rewrite the review windows. `office.py timers init` writes `manager-timers.json` only when it is missing, so delete the old file first and run it again; the manager then replaces its session timers from the new list.
+`founder.py init` writes the profile and, from it, the state. While the state is still the starter, set `[slots]` in the profile, delete the state file and run `founder.py init` again. After that the state's `rota.slots` wins. Set `[slots]` in the profile and, at a slot boundary, run `python scripts/foundry/board.py rota slots --from-profile`: it takes over the start times and moves the review windows with them. Until then `board.py check` and `founder.py doctor` name the difference. `office.py timers init` writes `manager-timers.json` only when it is missing, so delete the old file first and run it again; the manager then replaces its session timers from the new list.
 
 **How do I see what is in force?**
 `python scripts/foundry/foundry_profile.py show` for the profile, `python scripts/foundry/office.py roster` for the crew, `python scripts/foundry/board.py check --no-build` for the project. None of the three writes anything.

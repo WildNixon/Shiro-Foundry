@@ -86,7 +86,7 @@ The name of the skill each level loads. Change one only when a project keeps its
 
 | Key | Default | Read by | What it changes |
 |---|---|---|---|
-| `day`, `swing`, `night` (any name, `HH:MM`) | `06:00`, `14:00`, `22:00` | `board.py init`, `office.py`, `founder.py` | The rota a new state file starts with. Once the state exists, its `rota.slots` wins |
+| `day`, `swing`, `night` (any name, `HH:MM`) | `06:00`, `14:00`, `22:00` | `board.py init`, `office.py`, `founder.py` | The rota a new state file starts with. Once the state exists, its `rota.slots` wins: `board.py check` and `founder.py doctor` name hours set here that differ, and `board.py rota slots --from-profile` takes them over |
 | `round_every` | `"2h"` | `office.py timers init` | How often the round timer in `manager-timers.json` fires |
 | `review_window_min` | `90` | `board.py init`, `board.py rota slots` | The length of each slot's research-and-review window |
 
@@ -98,7 +98,7 @@ Every number here is yours.
 
 | Key | Default | Read by | What it changes |
 |---|---|---|---|
-| `usage_stop` | `80` | `board.py`, `office.py`, `founder.py` | Percent of the plan's weekly usage at which the manager stops and asks. `board.py init` copies it into the state, and the state's `usage.stop` wins: change that with `board.py usage <percent> --stop <n>` |
+| `usage_stop` | `80` | `board.py`, `office.py`, `founder.py` | Percent of the plan's weekly usage at which the manager stops and asks. `board.py init` copies it into the state, and the state's `usage.stop` wins: change that with `board.py usage <percent> --stop <n>`. The check and `founder.py doctor` name a stop set here that differs |
 | `crew_max` | `4` | `board.py init`, `founder.py push new` | The headcount the starter shift gets. After that each shift names its own; `office.py hire` reads the shift's, not this |
 | `stale_min` | `45` | `office.py`, `board.py` | An employee silent this many minutes reads STALE |
 | `overdue_min` | `15` | `office.py`, `board.py` | An employee this far past its finish reads OVERDUE |
