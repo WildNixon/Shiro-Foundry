@@ -52,7 +52,7 @@ Anyone who later records or acts on the answer reads the brief first. A manager 
 ## Recording the answer
 
 ```
-board.py decide answer D7 --words "yes, as its own milestone after release"
+board.py decide answer D7 --words "yes, as its own milestone after release" --said-in <the session it was typed in>
 ```
 
 - The words are the user's own, as typed. Not a summary, not "approved".

@@ -28,7 +28,9 @@ You start the founder and the manager by typing `/foundry-founder` and `/foundry
 
 There is one founder badge and one manager badge at a time. The founder is outside the headcount and cannot hire. So is the general manager, of whom there is at most one.
 
-With a general manager at the desk, a manager's question goes to it first (`gm.py inbox ask`). It rules from a source you already gave (an answered decision, a roadmap row, a rule), or brings the question to you under a D-number with a recommendation. Refusals, keys and the usage stop still come straight to you. With nobody at the desk the manager files its questions with you as before, so a small project can leave the level out.
+With a general manager at the desk, a manager's question goes to it first (`gm.py inbox ask`). It rules from a source you already gave (an answered decision, a roadmap row, a rule), or brings the question to you under a D-number with a recommendation. Refusals, keys and the usage stop still come straight to you. With nobody at the desk the manager files its questions with you directly (`board.py decide ask`, no inbox entry), so a small project can leave the level out. A general manager not heard from for the profile's `limits.manager_stale_min` counts as nobody: its questions come to you until it posts again.
+
+Each question is one entry in the decision register, with whose question it is and, when it is recorded, the session you typed the answer in. A second entry that asks the same in the same words is refused.
 
 ```mermaid
 flowchart TD

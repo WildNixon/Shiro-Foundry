@@ -12,16 +12,19 @@ users_own = []                  # words or phrases that mark a question as the u
 # met = "MET"                   # the status word that means a line is met
 # id = '\b[A-Z]{2,5}-\d+\b'     # how a block names a line of the goal in its title or done-when
 # ignore_shifts = []            # drafted shift files that are finished and no longer in the queue
-# timeout_s = 120
+# timeout_s = 120               # seconds; at the limit the command and all it started are stopped, and the pulse goes on.
+#                               # A command that searches the project should ask git for its files (`git ls-files`):
+#                               # walking a checkout with many worktrees in it is what runs out the time
 
 [flow]
 quiet_hours = 3                 # no commit for this long is worth a look
 usage_margin = 10               # warn this many points before the usage stop
 failures_planned_max = 0        # more planned-and-unfixed failures than this is a backlog to deal with
 
-# The size of the codebase against what was expected of it, one table an area. Past `expect` the G.M. looks at why.
-# Past `max` it stops new work in that area and asks the user. Give the things you build and the things you build
-# them with areas of their own, so a report never mixes the two.
+# The size of the codebase against what was expected of it, one table an area. Past `expect` the G.M. looks at why:
+# it is a forecast, not a limit, and nothing is cut to meet it.
+# Past `max` the G.M. stops new work in that area and asks the user. Give the things you build and the things you build
+# them with areas of their own, so a report never mixes the two. Files git ignores are not counted.
 # [size.src]
 # globs = ["src/**/*.py"]
 # skip = []
