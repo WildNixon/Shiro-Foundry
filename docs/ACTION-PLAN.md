@@ -4,7 +4,7 @@ A third review of the whole repository at `c75907b` (0.2.1), done 2026-11-25 on 
 
 **60 findings, none already in [HOLES.md](HOLES.md).** 47 were reproduced (marked **R**) and 13 are from reading only (9 marked **S**, plus the 4 upkeep items in plan 9). Each plan that is done says so under its heading.
 
-The plans are in the order to do them. Each is sized to be one branch.
+The plans are in the order to do them. Each is sized to be one branch. Plans 1 to 17 are done (0.4.0); 18 to 22 are not started.
 
 | # | Plan | Kind | Findings | Size |
 |---|---|---|---|---|
@@ -25,6 +25,11 @@ The plans are in the order to do them. Each is sized to be one branch.
 | 15 | [Width, the longest chain and overlapping badges](#15-width-the-longest-chain-and-overlapping-badges) | research | | S |
 | 16 | [A loop that knows when to stop](#16-a-loop-that-knows-when-to-stop) | research, with plan 12 | | S |
 | 17 | [Effort by title, and briefs that share their opening](#17-effort-by-title-and-briefs-that-share-their-opening) | research | | S–M |
+| 18 | [A tie at the bar is a tie](#18-a-tie-at-the-bar-is-a-tie) | hole, found by the calculator research | 2 | S |
+| 19 | [An exact calculator](#19-an-exact-calculator) | from the calculator research | | M |
+| 20 | [Claims the hand-in works out again](#20-claims-the-hand-in-works-out-again) | research | | S–M |
+| 21 | [The skill, the brief's line, and a trial](#21-the-skill-the-briefs-line-and-a-trial) | research | | M |
+| 22 | [Checking a step, not only a sum](#22-checking-a-step-not-only-a-sum) | research, only if the trial asks for it | | M |
 
 Plans 1 to 3 are the ones that can make the tools say something false (a PASS-shaped result for a run that never happened, a lost failure report, a READY for a branch that strays). Do those before another project adopts this.
 
@@ -434,6 +439,107 @@ Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against the
 **Tests to add.** Two briefs of one title for different badges are identical up to the first badge-specific line, and that line is in the last third; an unknown effort level in the profile is a profile error (exit 2); an empty table prints no line.
 
 **Done when** the brief test passes, and plan 13's trial has been run once at two efforts for its finders with the difference written into [WORKFLOWS.md](WORKFLOWS.md).
+
+---
+
+Plans 18 to 22 came from [research on a calculator](CALCULATOR.md), read against these tools on 2026-12-30. That page gives the reasons. None of it is built.
+
+**Order.** 18 at once: it is a fault, and stands alone. Then 19, 20, and 21 with its trial. Hold the release of 20 and 21 until the trial is read. 22 only if the trial or a project's lane shows a need.
+
+## 18. A tie at the bar is a tie
+
+**Why.** `gym_kit.decide` compares floating-point numbers with `<` and `>`. With a bar of 0.1, thirty units that each go from 0.7 to 0.8 read PASS, and from 0.6 to 0.7 read FAIL. Both are exact ties, which is MARGINAL.
+
+| # | Finding | Where | |
+|---|---|---|---|
+| 1 | An interval that ends exactly on the bar is PASS, MARGINAL or FAIL by rounding | `profile/gym/gym_kit.py`, `decide` | R |
+| 2 | `power_n` asks for one unit too many: `power_n(10, 0.07, 0.01)` is 491, exactly 490 (136 of 4,920 cases) | same file, `power_n` | R |
+
+**Steps**
+
+1. `decide`: a bound within rounding of the bar (a relative 1e-9, with a small absolute floor) counts as on it. On the bar is neither clear nor missed: MARGINAL, and the reason says "touches the bar".
+2. `power_n`: work with the numbers as they were written (`Fraction(str(x))`).
+3. `frac_under`, and the example lane and the effort lane where they compare with a bar: the same helper, or a line saying why not.
+4. Both copies of `gym_kit.py` stay the same file. `docs/gym.md` and `prereg_and_verdicts.md` say what a tie is.
+5. The changelog says that a lane can change its word on an exact tie, so a project that takes the new kit gives such a lane a new `GRADER_VERSION`. An existing gym keeps its own copy until a grader takes the new one over.
+
+**Tests to add.** The two cases above are MARGINAL, in both directions of a bar; a gain of 0.1001 is still PASS and 0.0999 still FAIL; `power_n` agrees with fractions over the 4,920 cases.
+
+**Done when** those pass and no planted verdict of the kit's selftest changes.
+
+## 19. An exact calculator
+
+**Why.** Nothing the crew has gives an exact value, keeps percent apart from percentage points, or counts from a file in a form that another session can repeat.
+
+**Steps**
+
+1. `tools/calc.py "<expression>"`, standard library only. Python's own parser reads the expression, and a short list of allowed parts is worked out in fractions: `+ - * / ** ( )`, comparison, numbers with `_`, `%`, and times (`3h20m`). `^` is read as a power. Anything else is refused by name (exit 2).
+2. Functions: `pct`, `change`, `points`, `round`, `min`, `max`, `sum`, `mean`, `median`, `sqrt`, `ln`, `log10`, `exp`. `sqrt` and the logarithms are worked out with a known error, so a comparison can answer "cannot tell".
+3. From files, read only and inside the checkout: `count(F, key=value ...)`, `total(F, key)`, `lines(F)`. JSON, and JSON one object a line. A file that does not read is a refusal, never 0.
+4. `calc.py check FILE`: every `calc:` line of the file. `=` is judged at the digits written, `~ ... +- ...` by its margin. Each false one is printed with the right value. Exit 0 all true, 1 one is false, 4 none is false and one cannot be told, 2 a line cannot be read.
+5. Limits before the work: length of the text, depth, size of a power, digits of a result, size of a file.
+6. `-f FILE` takes the expression from a file, for shells that change `%`, `*`, `^` or quotes. A leading minus works.
+7. It goes in `founder.py`'s lists, `docs/tools.md` and the installer, with `--help` and `--version` as every tool.
+
+**Tests to add.** 0.1 + 0.2 = 0.3 is true. 31/39 = 79.5% is true, 79.4% false. 40% to 50% prints 25% and 10 points. `9**9**9`, `__import__("os")`, an attribute, a name, a path outside the checkout, a link that leads outside: each refused, in under a second, with one line. Ten thousand random expressions agree with an evaluation written another way. A damaged file is a refusal. The whole file runs on Windows.
+
+**Done when** those pass, and every figure of the table in [WORKFLOWS.md](WORKFLOWS.md#the-trial) that rests on arithmetic is written as a claim and comes out true.
+
+## 20. Claims the hand-in works out again
+
+**Why.** A rule the agent must remember is a hope. A hand-in that comes back is not.
+
+**Steps**
+
+1. `office.py handin` reads the `calc:` lines of the report (`--file`, `--text`) and works each out in the badge's worktree. False is a PROBLEM with the right value. "Cannot tell", or a line that does not read, is a warning.
+2. A claim on a file git does not track is checked, and the hand-in says that the file is not kept: the next reader cannot repeat it.
+3. A note, never more, when a report has percentages and no claim at all.
+4. The filed hand-in keeps each claim with its result. `office.py round` needs nothing new: NOT READY is already shown.
+5. `founder.py doctor` is not touched. A project whose tools lack `calc.py` gets one warning and no refusal.
+
+**Tests to add.** A false claim is NOT READY and the output has the right value; the same report corrected is READY; a report with no claim behaves as today, byte for byte, but for the note; a claim inside a fenced example is still a claim, and one after `>` (a quotation) is not; a false claim cannot be hidden by a letter case or a list mark.
+
+**Done when** those pass and the suite is green on the three systems.
+
+## 21. The skill, the brief's line, and a trial
+
+**Why.** The tool is worth nothing unused, and a rule in every brief costs every hire. So it is measured first.
+
+**Steps**
+
+1. `skills/foundry-calc/SKILL.md`, one page: when (before you write a number you worked out, counted or converted), when not, six examples, the form of a claim, and what the tool cannot tell. Optional, as `foundry-gm` is.
+2. One line in the standing part of the brief, and one in the grader's and the reviewer's cards: work a report's numbers out again before you rely on them.
+3. The trial, below. Its result goes in [CALCULATOR.md](CALCULATOR.md).
+4. By the result, step 2 ships, ships for some titles, or does not.
+
+**The trial, which is the done-when.** Forty short jobs made from this repository's own kinds of numbers: shares and changes in percent, counts from a JSON file, slot hours, tokens, a bar and its interval. In half of them the material holds a planted wrong number. The answers are fixed before any run. Three arms, each job once in each:
+
+| Arm | What the agent is told |
+|---|---|
+| A | Nothing new, as today |
+| B | One line: use `python -c` for any number you work out |
+| C | The skill, the tool, the claim line and the hand-in's check |
+
+Read off for each arm: wrong numbers in the report, planted ones caught, claims written for the numbers that matter, calls that were not needed, false alarms, tokens. Ten jobs a session makes twelve sessions. The unit is the job.
+
+**The bar, stated now.** C is worth its lines if it has fewer wrong numbers than A, by a sign test on the jobs where the two differ (p under 0.05, which takes at least 6 such jobs all one way), and no more than B. If C only equals B, the skill is cut to B's line and the hand-in's check stays. If A makes almost no mistakes, none of it goes in the brief.
+
+**Needs the user's word** before it starts: it is twelve sessions, or a workflow run with `workflow_ok`, against the week's usage.
+
+## 22. Checking a step, not only a sum
+
+**Why.** The notes' best idea is a check at each step of a longer derivation. No project that runs the Foundry has been seen to need one yet.
+
+**Steps**
+
+1. `calc.py same "F" "G" --x LO..HI`: both forms at exact points, the ends and simple fractions first, then random ones from a printed seed. It answers "different, at x = -1: 1 and -1", "the same polynomial" when both can be expanded and compared, or "no difference found at 200 points of this range". The last is never printed as "the same".
+2. `calc.py root "F" --in LO..HI`: a bracket whose ends have opposite signs, narrowed, printed as an interval and not as one number.
+3. No graph. If a picture is wanted, the plan charts draw one, and nobody reads a verdict off it.
+4. A computer algebra package stays outside: a project that needs one adds it to its own lane.
+
+**Tests to add.** `(x+1)**2` against `x**2 + 2*x + 1.1` is different; `sqrt(x**2)` against `x` is different on -1..1 and "no difference found" on 0..10; a spike between the points is not reported as "the same".
+
+**Done when** those pass and one real lane or review has used it.
 
 ---
 

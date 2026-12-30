@@ -71,6 +71,7 @@ It is the project-neutral form of a routine worked out over several weeks of run
 | [Lessons from the Novel Foundry](docs/LESSONS.md) | What a third project that ran these tools for six days taught them, and what was done about each |
 | [Action plans](docs/ACTION-PLAN.md) | The third review's 60 findings in nine plans, with what is done and what is left |
 | [Workflows](docs/WORKFLOWS.md) | Research on multi-agent workflows read against these tools, and the five plans that follow from it |
+| [Calculator](docs/CALCULATOR.md) | Research on an exact calculator the crew uses to check its own numbers, and the plans that follow from it (not built) |
 
 ## Requirements
 
@@ -146,7 +147,7 @@ runs each tool's selftest (`tests/<tool>_selftest.py`) and the test files. All o
 
 ## Status
 
-Version 0.4.0. It carries out all seventeen [action plans](docs/ACTION-PLAN.md): nine from a third review that found 60 defects on no list, three from a project that ran the tools for weeks, and five from [research on workflows](docs/WORKFLOWS.md). One target was missed: the test suite takes about 3 minutes, not 90 seconds. CI runs the suite on Linux, macOS and Windows; the badge above is the current answer.
+Version 0.4.0. It carries out the first seventeen [action plans](docs/ACTION-PLAN.md): nine from a third review that found 60 defects on no list, three from a project that ran the tools for weeks, and five from [research on workflows](docs/WORKFLOWS.md). One target was missed: the test suite takes about 3 minutes, not 90 seconds. CI runs the suite on Linux, macOS and Windows; the badge above is the current answer.
 
 The tools are ports of ones in daily use, extended for general use; the general forms of the skills have not yet been run on a new project from a clean start by anyone but their authors. [Known holes](docs/HOLES.md) lists what is unverified, not enforced or missing, and [the changelog](CHANGELOG.md) what changed.
 
