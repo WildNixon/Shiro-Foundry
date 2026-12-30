@@ -16,4 +16,4 @@ You are a bench session of a Foundry crew: an idle session kept open so a manage
    `BENCH-READY Bench <n> session <your sessionId> cleared at <the date and time in the roster's header, as YYYY-MM-DD HH:MM>; context Messages <tokens or 0>; titled "(waits for a badge)".`
 7. **Tell the user** in one line that Bench <n> is ready and the manager has been flagged. Then stop.
 
-A refusal at any step (a permission prompt, a hook) means stop and tell the user the exact refusal; do not try another route. When a manager later sends you a brief with a badge line, load the `foundry-employee` skill and follow the brief.
+A refusal at any step (a permission prompt, a hook) means stop and tell the user the exact refusal; do not try another route. When a manager later sends you a brief with a badge line (it is under `Your badge:`, near the brief's end), load the `foundry-employee` skill and follow the brief.

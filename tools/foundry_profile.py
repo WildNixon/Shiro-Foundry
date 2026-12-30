@@ -157,6 +157,7 @@ DEFAULTS = {
     },
     "titles": {},                  # extra hire cards: name -> {like, role, kinds, does, may_write, hands_in, independent}
     "models": {},                  # role or title -> model id; empty: the session's own
+    "effort": {},                  # role or title -> how hard it thinks (EFFORT_LEVELS); empty: the session's own
     "flagged": {},                 # title -> {"model": ..., "trailer": ...}: work that gets a heavy review
     "crews": {},                   # other crews that work this way: name -> {"lessons": "<path to their outbox>"}
     "hooks": {
@@ -164,6 +165,9 @@ DEFAULTS = {
         "protect_reason": "",      # text that replaces the hook's refusal message
     },
 }
+
+
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")  # what [effort] may say; anything else is a profile error
 
 
 # --- files several sessions write: one lock, one way to replace a file ---
@@ -512,6 +516,12 @@ def _shape_problems(doc, like=None, pre=""):
     return out
 
 
+def _effort_problems(table, name="`effort.{}`"):
+    """The entries of [effort] whose level is none of EFFORT_LEVELS. The keys are free, as in [models]."""
+    return [f"{name.format(k)} must be one of {', '.join(EFFORT_LEVELS)}, not {v!r}"
+            for k, v in (table.items() if isinstance(table, dict) else []) if v not in EFFORT_LEVELS]
+
+
 def _coerce(text, like):
     if isinstance(like, bool):
         return text.strip().lower() in ("1", "true", "yes", "on")
@@ -530,10 +540,12 @@ def _coerce(text, like):
 #   paths.*: a blank path would resolve to the checkout itself (the office or the state file at the main checkout's root).
 #   measure.grader_owned, records, grader_no_read: a blank list would make hand-in check no grader's file and no record.
 #   For these list keys a value with no non-empty item (", ,", " , ") is blank too.
+#   effort.*: a blank level is none of the levels.
 # Every other key keeps a blank value on purpose (git.worktrees "", resource.name "" = none).
 BLANK_IS_UNSET = {
     "paths": "*",
     "measure": ("grader_owned", "records", "grader_no_read"),
+    "effort": "*",
 }
 
 
@@ -552,8 +564,8 @@ def _env_overrides(data):
                 if e is not None and _blank_is_unset(sec, k) and (
                         not e.strip() or (isinstance(like, list) and not _coerce(e, like))):
                     e = None  # blank, or a list of only blank items (", ,"): unset
-                if e is not None and sec == "paths":
-                    e = e.strip()  # a set paths override loses its padding
+                if e is not None and sec in ("paths", "effort"):
+                    e = e.strip()  # a set paths or effort override loses its padding
                 if e is not None:
                     val[k] = _coerce(e, like)
         else:
@@ -661,7 +673,7 @@ def load(start=None, strict=True):
             try:
                 with open(c, "rb") as f:
                     doc = tomllib.load(f)
-                wrong = _shape_problems(doc)
+                wrong = _shape_problems(doc) + _effort_problems(doc.get("effort"))
                 if wrong:
                     problems.extend(f"{c}: {w}" for w in wrong)
                 else:
@@ -673,6 +685,7 @@ def load(start=None, strict=True):
                 problems.append(f"{c}: {e}")
             break
     _env_overrides(data)
+    problems += _effort_problems({k.upper(): v for k, v in data["effort"].items()}, "FOUNDRY_EFFORT_{}")  # an override's
     p = Profile(data, root, main, file)
     p.problems = problems
     if problems and strict and not _only_asks(sys.argv[1:]):

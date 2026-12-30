@@ -154,6 +154,14 @@ brief says every commit ends with the trailer, and handin makes a commit without
 brief's push rule follows git.push: false (the default) is "no push"; true is "push only your own branch, never the
 main branch".
 
+Effort. hire prints `effort: <level>` and the brief `Effort: <level>` when the profile's [effort] names the title or
+the role (the title first). The tool sets no session's effort: the manager passes it when it starts a temp, or asks
+the user to open the session at it.
+
+The brief's order. The lines that are the same for every hire of a title come first and the badge's own last, from
+"Your badge:" on (the clock-in command, the job, the files, the lane, the limits, the time, the manager), so two briefs
+of one title share their opening.
+
 Office files this adds: freeze.json ({"by", "why", "lane", "at", "max_s"}; absent means no freeze; other tools read
 it through freeze_facts()), handins-seen.json ({"seen": {file name: its time stamp}, "at", "by"}),
 manager-timers.json ({"timers": [{"name", "recurring", "every" or "at", "prompt"}]}) and briefs/handoff-*.md.
@@ -1356,6 +1364,24 @@ def model_lines(rec):
     return out
 
 
+def effort_of(rec):
+    """(effort level, where it comes from) for a badge, or ('', ''): the profile's [effort] by title, then by role, as
+    [models] is read. The profile's own check has refused every level it does not know."""
+    table = prof().get("effort") or {}
+    title, role = title_of(rec), str(rec.get("role", ""))
+    for k in (title, role.lower(), role.upper()):
+        if isinstance(table, dict) and table.get(k):
+            return str(table[k]).strip(), f"[effort] {k}"
+    return "", ""
+
+
+def effort_lines(rec):
+    """The brief's Effort line; none when the profile names no level for the title or the role."""
+    level, _ = effort_of(rec)
+    return [f"Effort: {level} (the profile's level for this title: the manager starts you at it, or asks the user to open "
+            "the session at it; no tool sets it)"] if level else []
+
+
 def push_text():
     """The brief's push rule, by the profile's git.push: false (the default) is no push at all."""
     v = prof().get("git.push", False)
@@ -2193,7 +2219,7 @@ def workflow_brief(rec, mgr, state=None):
         lines.append("Known tooling bugs and their workarounds (state.tooling_known):")
         lines += [f"    - {k}" for k in known]
     lines += ["", f"This run: badge {rec['id']} ({rec['name']}, {title_text(rec)}), hired by the manager {mgr['id']}."]
-    lines += card_lines(rec) + model_lines(rec)
+    lines += card_lines(rec) + model_lines(rec) + effort_lines(rec)
     lines += [f"Agents: at most {_num(rec.get('agents')) or 0:g} at once and {_num(rec.get('total')) or 0:g} in the whole run.",
               f"Budget: {tokens_text(rec.get('budget'))} tokens for the whole run.",
               f"Job: {rec['job']}"]
@@ -2366,6 +2392,10 @@ def cmd_hire(a, d, now):
         print(f"  model: {m_id} ({m_from}): set the session to it before it starts"
               + ("; a temp runs on the model its Agent call names" if kind == "TEMP" else
                  "; the script's agents run on the model the script names" if run else ""))
+    e_level, e_from = effort_of(rec)
+    if e_level:
+        print(f"  effort: {e_level} ({e_from}): " + ("ask the user to open the session at it; the tool sets none"
+              if kind == "SESSION" else "pass it when you start the agent; the tool sets none"))
     if flagged and flagged["trailer"]:
         print(f"  flagged title: every commit ends with `{flagged['trailer']}` (handin checks it); its commits get an "
               "in-depth review")
@@ -2467,7 +2497,7 @@ def manager_now_line():
                 f"{m.get('name', '')} (session {m.get('session') or 'not recorded'}), is {status}. Check office.py roster "
                 "for the manager on the clock before you message one.")
     return (f"Manager at {when} (this print, from the roster): {m['id']} {m.get('name', '')} ({status}), session "
-            f"{m.get('session') or 'not recorded'}. A session id pasted above this brief may be older: check office.py roster "
+            f"{m.get('session') or 'not recorded'}. A session id pasted with this brief may be older: check office.py roster "
             "before you message the manager.")
 
 
@@ -2795,23 +2825,112 @@ def tests_lines(rec):
             "`board.py check` or `board.py build` in the main checkout."]
 
 
+def files_in_order(files):
+    """A badge's --files text with its entries sorted, so two briefs built from one state are the same text. A comma
+    inside a note in brackets or a {a,b} group parts no entries. Text with free words in it is left as it was written:
+    its order may be a sentence's."""
+    if owned_patterns(files)[1]:
+        return files
+    parts, depth = [""], 0
+    for ch in files:
+        depth = max(0, depth + (ch in "({") - (ch in ")}"))
+        if ch in ",;" and not depth:
+            parts.append("")
+        else:
+            parts[-1] += ch
+    return ", ".join(sorted(x.strip() for x in parts if x.strip()))
+
+
 def brief(rec, mgr, state=None):
+    """The brief a hire prints. What is the same for every hire of a title comes first, so two briefs of one title
+    share their opening (a cached prefix is reused only up to the first text that differs). The lines of the badge
+    itself come last, from `Your badge:` on: a line that names the badge, its job, its files or the time of the print
+    goes into `own`, never into `lines`."""
     if rec.get("kind") == "WORKFLOW":
         return workflow_brief(rec, mgr, state)
     p = prof()
     cmd = tool()
     res = res_name()
     lines = [
-        f"You are a {p.project} employee, badge {rec['id']} ({rec['name']}, {title_text(rec)}), hired by the manager {mgr['id']}.",
-        f"First invoke the {p.skill('employee')} skill and follow it. Then clock in before any other work:",
+        f"You are a {p.project} employee, title {title_text(rec)}. Clocking in comes before any other work: first invoke "
+        f"the {p.skill('employee')} skill and follow it, then run the clock-in command printed under `Your badge:` near "
+        "the end of this brief. It holds your signed badge line, which every command below takes where it says "
+        "<your badge line>. Your job, your files and your time are there too: read to the end before you start.",
+        "",
+    ]
+    lines += card_lines(rec)
+    models = model_lines(rec)
+    own_model = models[:1] if rec.get("model") else []  # hire --model names it for this badge, not for the title
+    lines += models[len(own_model):]
+    lines += effort_lines(rec)
+    lines += [
+        "Post progress at each step and at least every 30 min:",
+        f"    {cmd} progress --badge \"<your badge line>\" --pct N --eta 40m --note \"what you are on\"",
+        f"Report every failure for the manager's list:  {cmd} fail --badge \"<your badge line>\" --what \"...\" [--lane L --run-id R --verdict V]",
+        f"When the job ends:  {cmd} clock-out --badge \"<your badge line>\" --result done|partial|failed|handed-off --note \"...\" --commits a,b",
+    ]
+    if has_resource():
+        lines.append(
+            f"Every command on {res} goes through its queue (rq.py run), a workaround included, one job at a time "
+            "under your badge: the queue refuses a second `run` under an id that waits or holds a seat, so a second "
+            "job can neither replace the first's entry nor be freed by its release. Run the job in the background and "
+            "end your turn: its end wakes you, and the roster shows your queue place meanwhile, so post progress when "
+            "something changes, not to say you still wait. Waiting on another badge's queued job, post once with "
+            "--waiting-on <that badge>.")
+    if rec.get("role") == "GRADER" and has_resource():
+        lines.append("Waiting on a queued run (the builder's dev run, the manager's counted run): post `progress "
+                     "--waiting-on <its badge or queue id>` now, as soon as you wait, not later; until you do, the roster "
+                     "counts you STALE.")
+    lines += [
+        "Post a run folder with progress --run <folder>: it lies in your worktree, not in the main checkout.",
+        f"Your record at any time (this brief, amendments, the manager{', your place in the queue' if has_resource() else ''}):  "
+        f"{cmd} me --badge \"<your badge line>\"",
+        "Log a hole, a failure of the process or an improvement in the crew skill, its tools or this brief when you hit it, "
+        f"not only at the end:  {tool('journal.py')} add --badge \"<your badge line>\" "
+        "--kind hole|failure|improvement --what \"...\" --fix \"<a draft fix>\"  (no run outcome or verdict in it)",
+        JOURNAL_LINE,
+        branch_line(),
+        f"Before you clock out, in your worktree:  {cmd} handin --badge \"<your badge line>\" [--file <your report> | "
+        "--text \"<your report>\" if you cannot write a file]",
+        "At the end: hand in, clock out, message the manager, and stop. Never clear yourself (auto mode refuses it): "
+        "the manager retitles a bench and the user /clears it.",
+        REFUSAL_LINE,
+    ]
+    if has_resource():
+        lines.append("While a counted sweep or run is queued or running (the roster says COUNTED SWEEP or run), commit "
+                     "nothing in the main checkout, not even a report: commit in your own worktree.")
+    else:
+        lines.append(f"While a counted run is going (you see it as FREEZE in `{cmd} me`), commit nothing in the main "
+                     "checkout, not even a report: commit in your own worktree.")
+    lines += [
+        f"You never hire, start sessions, appoint, promote, or edit {p.rel('state')} or the map.",
+        "If blocked, message the manager on the clock, not the session that started you: managers change every slot, and",
+        f"    {cmd} roster      names the current one and its session.",
+    ]
+    if rec.get("kind") == "TEMP":
+        lines += [
+            "Your hand-back ends your run, so send it only after handin and clock-out have printed OK (handin: READY, unless "
+            "you clock out partial, failed or handed-off; with no commits, clock-out alone) and no background command of yours is alive.",
+            # never the main checkout's office, which an isolated temp cannot write
+            f"A private finding (one that must not be committed) goes in your own worktree's "
+            f"{p.rel('office').strip('/')}/private/; name its path first in your final message, and the "
+            "manager copies it to the main checkout before your worktree is removed."]
+    known = sorted(str(k) for k in ((state or {}).get("tooling_known") or []) if k)
+    if known:
+        lines.append("Known tooling bugs and their workarounds (state.tooling_known):")
+        lines += [f"    - {k}" for k in known]
+
+    own = [
+        "",
+        f"Your badge: {rec['id']} ({rec['name']}, {title_text(rec)}), hired by the manager {mgr['id']}. Clock in with it "
+        "before any other work:",
         f"    {cmd} clock-in --badge \"{rec['line']}\"",
         "",
         f"Job: {rec['job']}",
     ]
     if rec.get("done_when"):
-        lines.append(f"Done when: {rec['done_when']}")
-    lines += card_lines(rec)
-    lines += model_lines(rec)
+        own.append(f"Done when: {rec['done_when']}")
+    own += own_model
     if rec.get("lane"):
         extra = ""
         if rec["role"] == "GRADER":
@@ -2825,92 +2944,40 @@ def brief(rec, mgr, state=None):
                         f"another lane's); a collector several lanes share is on no lane's badge: the manager adds it "
                         f"to yours (office.py amend) when the job needs it" if grader_lane_files(rec["lane"]) else "")
                      + ")")
-        lines.append(f"Lane: {rec['lane']}" + extra)
+        own.append(f"Lane: {rec['lane']}" + extra)
     if rec.get("files"):
-        lines.append(f"Files you own: {rec['files']} (touch nothing else; git add -- <paths> only; {push_text()})")
+        own.append(f"Files you own: {files_in_order(rec['files'])} (touch nothing else; git add -- <paths> only; {push_text()})")
         hits = vendored_hits(rec["files"])  # the employee reads it too
         if hits:
-            lines.append(f"Vendored, never edited in place: {', '.join(hits)}. Leave it unless the job says you "
-                         "re-vendor it (copy the new version in whole); ask the manager if unsure")
+            own.append(f"Vendored, never edited in place: {', '.join(sorted(hits))}. Leave it unless the job says you "
+                       "re-vendor it (copy the new version in whole); ask the manager if unsure")
         if harness_warnings(rec["files"], rec.get("kind", "")):
-            lines.append(f"Harness config ({', '.join(harness_hits(rec['files']))}): its change needs the user's approval "
-                         f"typed in your own session, which a temp lacks: {HARNESS_BRIEF}.")
+            own.append(f"Harness config ({', '.join(harness_hits(rec['files']))}): its change needs the user's approval "
+                       f"typed in your own session, which a temp lacks: {HARNESS_BRIEF}.")
     if has_resource():
         seat_env = str(p.get("resource.seat_env") or "FOUNDRY_SEAT")
         if rec.get("vmdir") == RQ:
-            lines.append(f"{res[:1].upper() + res[1:]}: through the queue only, `{tool('rq.py')} run --id {rec['id']} "
-                         f"--job \"...\" --max {p.get('resource.default_max') or '30m'} -- <command>` "
-                         f"(it picks the seat and sets {seat_env}); never set {seat_env} by hand")
+            own.append(f"{res[:1].upper() + res[1:]}: through the queue only, `{tool('rq.py')} run --id {rec['id']} "
+                       f"--job \"...\" --max {p.get('resource.default_max') or '30m'} -- <command>` "
+                       f"(it picks the seat and sets {seat_env}); never set {seat_env} by hand")
         elif rec.get("vmdir"):
-            lines.append(f"Seat: {seat_env}={rec['vmdir']} on {res} is yours alone; never two commands at once in it")
+            own.append(f"Seat: {seat_env}={rec['vmdir']} on {res} is yours alone; never two commands at once in it")
     if rec.get("limit"):  # a field handin reads, not prose
-        lines.append("Line limit (net lines added past your base, by gm.py size area): "
-                     + ", ".join(f"{k} {v}" for k, v in rec["limit"].items()) + f". `handin` counts them; more than "
-                     f"{LIMIT_SLACK} over is a PROBLEM: stop there and report to the manager before you go on.")
-    lines.append(branch_line())
-    lines += base_check_lines(rec.get("base_check") or [])
-    lines.append(scratch_line(rec))
-    if rec.get("kind") == "TEMP":  # never the main checkout's office, which an isolated temp cannot write
-        lines.append(f"A private finding (one that must not be committed) goes in your own worktree's "
-                     f"{p.rel('office').strip('/')}/private/; name its path first in your final message, and the "
-                     "manager copies it to the main checkout before your worktree is removed.")
+        own.append("Line limit (net lines added past your base, by gm.py size area): "
+                   + ", ".join(f"{k} {v}" for k, v in sorted(rec["limit"].items())) + f". `handin` counts them; more than "
+                   f"{LIMIT_SLACK} over is a PROBLEM: stop there and report to the manager before you go on.")
+    own += base_check_lines(rec.get("base_check") or [])
+    own.append(scratch_line(rec))
     if rec.get("adr"):
-        lines.append(f"Your ADR number: {rec['adr']}, reserved for you at hire ({p.rel('decisions').strip('/')}/"
-                     f"{rec['adr']}-<topic>.md). Cite other drafts by file name, never by a number they took on their "
-                     "own branch.")
-    lines += tests_lines(rec)
-    if rec.get("role") == "GRADER" and has_resource():
-        lines.append("Waiting on a queued run (the builder's dev run, the manager's counted run): post `progress "
-                     "--waiting-on <its badge or queue id>` now, as soon as you wait, not later; until you do, the roster "
-                     "counts you STALE.")
-    lines += [
-        f"Approximate time: {ago(rec.get('eta_s') or 0)} from your clock-in. Post progress at each step and at least every 30 min:",
-        f"    {cmd} progress --badge \"<your line>\" --pct N --eta 40m --note \"what you are on\"",
-        f"Report every failure for the manager's list:  {cmd} fail --badge \"<your line>\" --what \"...\" [--lane L --run-id R --verdict V]",
-        f"When the job ends:  {cmd} clock-out --badge \"<your line>\" --result done|partial|failed|handed-off --note \"...\" --commits a,b",
-    ]
-    if has_resource():
-        lines.append(
-            f"Every command on {res} goes through its queue (rq.py run), a workaround included, one job at a time "
-            "under your badge: the queue refuses a second `run` under an id that waits or holds a seat, so a second "
-            "job can neither replace the first's entry nor be freed by its release. Run the job in the background and "
-            "end your turn: its end wakes you, and the roster shows your queue place meanwhile, so post progress when "
-            "something changes, not to say you still wait. Waiting on another badge's queued job, post once with "
-            "--waiting-on <that badge>.")
-    lines += [
-        "Post a run folder with progress --run <folder>: it lies in your worktree, not in the main checkout.",
-        f"Your record at any time (this brief, amendments, the manager{', your place in the queue' if has_resource() else ''}):  "
-        f"{cmd} me --badge \"<your line>\"",
-        "Log a hole, a failure of the process or an improvement in the crew skill, its tools or this brief when you hit it, "
-        f"not only at the end:  {tool('journal.py')} add --badge \"<your line>\" "
-        "--kind hole|failure|improvement --what \"...\" --fix \"<a draft fix>\"  (no run outcome or verdict in it)",
-        JOURNAL_LINE,
-        f"Before you clock out, in your worktree:  {cmd} handin --badge \"<your line>\" [--file <your report> | "
-        "--text \"<your report>\" if you cannot write a file]",
-        "At the end: hand in, clock out, message the manager, and stop. Never clear yourself (auto mode refuses it): "
-        "the manager retitles a bench and the user /clears it.",
-        *(["Your hand-back ends your run, so send it only after handin and clock-out have printed OK (handin: READY, unless "
-           "you clock out partial, failed or handed-off; with no commits, clock-out alone) and no background command of yours is alive."]
-          if rec.get("kind") == "TEMP" else []),
-        REFUSAL_LINE,
-    ]
-    if has_resource():
-        lines.append("While a counted sweep or run is queued or running (the roster says COUNTED SWEEP or run), commit "
-                     "nothing in the main checkout, not even a report: commit in your own worktree.")
-    else:
-        lines.append(f"While a counted run is going (you see it as FREEZE in `{cmd} me`), commit nothing in the main "
-                     "checkout, not even a report: commit in your own worktree.")
-    lines += [
-        f"You never hire, start sessions, appoint, promote, or edit {p.rel('state')} or the map.",
-        "If blocked, message the manager on the clock, not the session that started you: managers change every slot, and",
-        f"    {cmd} roster      names the current one and its session.",
+        own.append(f"Your ADR number: {rec['adr']}, reserved for you at hire ({p.rel('decisions').strip('/')}/"
+                   f"{rec['adr']}-<topic>.md). Cite other drafts by file name, never by a number they took on their "
+                   "own branch.")
+    own += tests_lines(rec)
+    own += [
+        f"Approximate time: {ago(rec.get('eta_s') or 0)} from your clock-in.",
         manager_now_line(),
     ]
-    known = [str(k) for k in ((state or {}).get("tooling_known") or []) if k]
-    if known:
-        lines.append("Known tooling bugs and their workarounds (state.tooling_known):")
-        lines += [f"    - {k}" for k in known]
-    return "\n".join(lines)
+    return "\n".join(lines + own)
 
 
 def cli_session_warning(session):
@@ -4271,6 +4338,9 @@ def cmd_me(a, d, now):
     m_id, m_from = model_of(rec)
     if m_id:
         print(f"your model: {m_id} ({m_from})")
+    e_level, e_from = effort_of(rec)
+    if e_level:
+        print(f"your effort: {e_level} ({e_from})")
     if mgr:
         print(f"manager on the clock: {mgr['id']} {mgr['name']} ({mgr['status']}), session {mgr.get('session') or 'not recorded'}"
               + (f"; you were hired by {rec['by']}" if rec.get("by") and rec["by"] != mgr["id"] else ""))
@@ -5226,9 +5296,10 @@ def rotate_facts(d, state, now, quick=False, c=None):
             rows.append(row)
             continue
         why = []
-        hosts = [x["id"] for x in c["badges"] if x["kind"] == "WORKFLOW" and x["on"] and x.get("host_session") == sess]
-        if hosts:
-            why.append(f"the workflow {', '.join(hosts)} runs in it and ends with it")
+        for kind, what in (("WORKFLOW", "the workflow"), ("TEMP", "the temp")):
+            hosted = [x["id"] for x in c["badges"] if x["kind"] == kind and x["on"] and x.get("host_session") == sess]
+            if hosted:
+                why.append(f"{what} {', '.join(hosted)} runs in it and ends with it")
         if b["status"] in LIVE:
             why.append("on the clock" if b["status"] != "HIRED" else "hired, not clocked in yet")
         hi = next((e for e in reversed(mine) if e["ev"] == "handin"), None)

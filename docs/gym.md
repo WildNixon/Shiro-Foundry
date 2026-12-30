@@ -5,6 +5,7 @@ The gym decides what "done" means: a milestone is done when its lane says PASS o
 - [Starting a gym](#starting-a-gym)
 - [The files](#the-files)
 - [The lane interface](#the-lane-interface)
+- [A lane on the effort axis](#a-lane-on-the-effort-axis)
 - [The series record](#the-series-record)
 - [The order of work between builder and grader](#the-order-of-work-between-builder-and-grader)
 - [Dev runs](#dev-runs)
@@ -118,6 +119,39 @@ Exits 2 and 3 are the defaults of the profile's `measure.no_verdict_exits`: `swe
 **No bytecode.** The runner writes no `__pycache__` and sets `PYTHONDONTWRITEBYTECODE` for the commands a collect starts: an untracked `__pycache__` would be a change in the tree the run samples. `gym_init.py init` also writes `gym/.gitignore` for it, since running a lane file by itself does write one.
 
 **Publishing order.** The grade file, then the point in the series, then the chart. A lane whose `honest_grade` fails leaves no point (exit 3, no verdict). A chart that cannot be drawn after the point is said on stderr and changes neither the point nor the exit code.
+
+## A lane on the effort axis
+
+It answers "does this job lose anything at a lower effort?", or "does it gain anything at a higher one?". The result is what the profile's `[effort]` table should say for that title.
+
+```
+python scripts/foundry/gym_init.py lane add G5 --template effort --title "a scout at low effort finds as much"
+```
+
+The lane starts as a template (`templates/gym/effort/` beside the tools), like the example lane: the prereg is not registered, the grader's key is empty and the rows are a stand-in's. So a dev run says MEASURING and a counted run is refused. The template folder itself is no lane: nothing in `run.py` or `lane-inputs.toml` names it, and `gym_init.py check` and `lanes_for.py` do not see it.
+
+The contract's command runs the same job twice on the same units, once at each effort, and writes `arms.jsonl` into the run folder, one line per unit and arm:
+
+```json
+{"unit": "u01", "arm": "high", "found": ["src/a.py:40", "src/b.py:7"], "eu": 1840}
+```
+
+`eu` is what the unit cost, a whole number in the one unit both arms share (tokens at a fixed rate, or micro-dollars), never wall clock. The grader writes `KEY` in the lane file: the facts each unit holds. Accuracy is the share of them found, with every wrong fact counted against it.
+
+Each pair gets one label, for the step from the prereg's `arms.from` to its `arms.to`:
+
+| Label | Effort | Accuracy |
+|---|---|---|
+| paid | more | more |
+| wasted | more | no gain |
+| saved | less | the same |
+| lost | less | less: an answer that dropped content is here, never under saved |
+| even | the same, within `eu_margin`; or less, but no model answered (a canned row) | any |
+| floor | any | neither arm found anything |
+
+The headline is the mean of `d_acc - rate * d_eu / 1000`. Effort spared on a canned or a floor pair earns nothing there; effort added still costs. PASS needs its interval above 0 and at most `max_lost` percent of the units labelled lost. When effort's share of that reward lies outside the prereg's window, the lane prints the labels and says MEASURING: it gives no verdict on effort. The rate, the margins, the window and the fewest units are the prereg's, set before any counted data.
+
+`python gym/lanes/<the lane's file>.py labels <run folder>` prints the pairs of a folder with their labels, and publishes nothing. Both arms cost money: quote the run first and give the command a cap (the `gym` skill, `references/paid_and_effort.md`).
 
 ## The series record
 

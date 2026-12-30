@@ -27,7 +27,7 @@ The app's tools named here (`start_session`, `get_session`, `get_usage`, `list_s
 - A start's model override may not take. Read the new session's model (`get_session`), set it with `set_session_model` if it is wrong, and confirm before you send "carry on". A model change applies from the session's next turn.
 - `office.py hire` prints the model a hire runs on (`model: <id>`, and `Model:` in the brief) when the profile's `[models]` or `[flagged.<title>]` names one, or the hire gave `--model`. The tool sets no session's model: start the session on it, or switch it before the brief. A temp runs on the model its Agent call names.
 - `set_session_model` may be bounced by a hook on the first call. Re-issue it with exactly the input the error quotes. **A bounced call goes alone:** send it in a response of its own, never together with a message or another call, because one bounced call voids every other call sent with it.
-- `set_session_effort` is denied in auto mode. A bench keeps the effort the user opened it at, so ask for the effort you need when the pool is opened.
+- `set_session_effort` is denied in auto mode. A bench keeps the effort the user opened it at, so ask for the effort you need when the pool is opened: the level the profile's `[effort]` names for the title, which `office.py hire` prints (`effort: <level>`). A temp gets it when you start it.
 - If a session's model was switched mid-job, its hand-in says which model built which commit.
 
 ## Temps (subagents)
@@ -63,7 +63,7 @@ A bench is an idle session kept open across shifts, waiting for a badge. It is n
 **The pool**
 
 - Keep three or four benches open, across shifts. The user opens them in the desktop app as new sessions, not forks, titled exactly `Bench <n> (waits for a badge)`. A fork carries the manager's conversation and believes it is the manager; the user must `/clear` it before any badge.
-- Each bench works in its own worktree cut from the main branch. A bench opened in the main checkout makes its worktree first (preamble step 1).
+- Each bench works in its own worktree cut from the main branch. A bench opened in the main checkout makes its worktree first (step 1 of the bench lines below).
 - Between jobs a bench is cleared, never compacted: a compacted summary carries the last job's badge, branch and rules into the next one. A cleared bench starts from the new brief alone.
 - When a job ends, retitle the bench `Bench <n> (needs /clear, then waits for a badge)` and ask the user to type `/clear`, then `/foundry-bench`, in it. The `needs /clear` title is your ask to the user; a clear keeps the title, so it stays until it is changed.
 - A bench titled `(needs /clear, ...)` does not count as idle until it is cleared.
@@ -77,19 +77,18 @@ A bench is an idle session kept open across shifts, waiting for a badge. It is n
 3. Confirm the clear. The proof is the bench's context: `get_usage` with the bench's session id shows no `Messages` category, or under 30,000 tokens (the `/foundry-bench` turn alone reads about 14,000; a bench after a job holds far more). The session's last-activity time does not move on a `/clear`, and its Remote Control state may stay on, so neither is proof. When `get_usage` reports the context unavailable, ask the user to type `/foundry-bench` in the bench (that starts its process), then read it again. The bench's `BENCH-READY` message comes from a peer, so check `get_usage` yourself before the badge. A bench whose context still holds the last job's messages waits: ask the user to `/clear` it again. Never re-badge on a guess. Once `get_usage` confirms the clear, and not before, post the bench's `BENCH-READY` line as it came, whole and on one line: `office.py progress --badge "<your line>" --pct <your shift's share done> --note '<the line>'` (single quotes, since the line holds double ones). Its time must carry the date, as the roster's header does (`cleared at 2030-01-05 17:34`); a line with a time alone is not posted, and that bench is checked by hand. Never quote the line to say a bench is not cleared: a note that holds it whole counts the bench as idle, whatever else it says; write that in your own words. `office.py rotate` counts a bench as idle only from that note.
 4. `set_session_model` if the job needs another model (alone, as above).
 5. `office.py hire ... --kind session`, `office.py assign <id> --session <bench id>`, `set_session_title <bench id> "Bench <n>: <job> (<badge id>)"`. For a grader, pick the bench first with `office.py assign <id> --session <bench id> --dry-run`: it lists the badges and lanes that session has held and says if the assign would be refused (a session that built a lane cannot grade it).
-6. Send the brief by message: the preamble below, then the brief (`office.py brief <id> --by "<your line>"` reprints it). Address it after the retitle, by session id.
+6. Send the brief by message: the brief as printed (`office.py brief <id> --by "<your line>"` reprints it), then the bench lines below. Address it after the retitle, by session id.
 7. Count the job as staffed only when the roster shows the bench's first progress note naming its branch and worktree (about ten minutes).
 
-**Preamble** (the first lines of every bench brief):
+**The bench lines** (in every bench brief, below the printed skeleton, so that its opening stays the same for every hire of the title):
 
 ```
-You are a Foundry employee of <project>, badge <ID> (<name>, <role>), hired by the manager <MGR-n> (session <id>).
-Before anything else:
+You are on a bench, badge <ID> (<name>, <role>); the manager <MGR-n> is session <id>. In this order, before the job:
 1. If you are in a worktree (<worktree path>), cut your own branch with `git switch -c claude/<job> <main branch>`.
    If you are in the main checkout, never switch its branch: make a worktree first and work only there:
    `git worktree add "<the profile's git.worktrees>/<job>" -b claude/<job> <main branch>`.
    Either way, check `git status` is clean and `git log -1` is the main branch's tip.
-2. Invoke the foundry-employee skill and follow it, then clock in with the badge line below.
+2. Invoke the foundry-employee skill and follow it, then clock in with the badge line under `Your badge:` above.
 3. In your first progress note, name your branch and your worktree path.
 4. When your job ends: hand in by file (`office.py handin` in your worktree), clock out, message the manager,
    and stop. Do not try to clear yourself: the app refuses it. The user clears the bench.

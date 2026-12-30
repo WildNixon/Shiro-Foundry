@@ -45,6 +45,8 @@ Use this when the question is "is the bigger, slower or cloud arm worth it?", no
   can never earn "saved".
 - **Gate-only lanes.** If effort's share of the reward falls outside a pre-registered window for a lane (it dominates,
   or it is a rounding error), that lane prints eu and labels but never a verdict on the effort axis.
+- **A template of this lane** comes with the Foundry: `gym_init.py lane add <lane> --template effort`. It works out
+  the labels and the reward from the rows of two arms, and decides nothing until its key and prereg are filled in.
 - **Warm-up before verdicts.** History-paired lanes need a minimum number of counted rows before the first
   informative block.
 

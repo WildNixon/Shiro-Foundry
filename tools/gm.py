@@ -847,4 +847,4 @@ def main(argv=None, root: Path = ROOT) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(off.fp.guarded("gm.py", main))

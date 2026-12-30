@@ -10,7 +10,7 @@ python scripts/foundry/foundry_profile.py show paths.office # one dotted key
 python scripts/foundry/foundry_profile.py where             # the checkout, the main checkout, the file in use
 ```
 
-**A profile that cannot be read stops every tool.** It is never replaced by the defaults in silence: the tool prints `foundry: the profile cannot be read: ...` on stderr and exits 2, and nothing is done. Four things are named this way: a TOML error; a file that is not UTF-8; a key of the wrong kind (`paths = "x"` where the `[paths]` table belongs, a list written as text, a number in quotes); and a `FOUNDRY_PROFILE` that names no file. `foundry_profile.py where` and `founder.py doctor` still run, and print a `PROBLEM` line for each. `foundry_profile.py show` prints the defaults, names the problems on stderr and exits 1. Run `where` after every edit. See [troubleshooting.md](troubleshooting.md#the-profile-does-not-parse).
+**A profile that cannot be read stops every tool.** It is never replaced by the defaults in silence: the tool prints `foundry: the profile cannot be read: ...` on stderr and exits 2, and nothing is done. Five things are named this way: a TOML error; a file that is not UTF-8; a key of the wrong kind (`paths = "x"` where the `[paths]` table belongs, a list written as text, a number in quotes); an `[effort]` level that is none of the five; and a `FOUNDRY_PROFILE` that names no file. `foundry_profile.py where` and `founder.py doctor` still run, and print a `PROBLEM` line for each. `foundry_profile.py show` prints the defaults, names the problems on stderr and exits 1. Run `where` after every edit. See [troubleshooting.md](troubleshooting.md#the-profile-does-not-parse).
 
 A worktree reads its own `.foundry/foundry.toml` when it has one, else the main checkout's.
 
@@ -213,6 +213,18 @@ reviewer = "claude-sonnet-5-5"
 ```
 
 In the starter profile the `[models]` header and its lines are commented out. Uncomment the header together with the lines you want. A table may be declared only once in the file: a second `[models]` header (or a second `[hooks]`, which the starter does declare) breaks the file, and a broken profile stops every tool.
+
+`[effort]` maps a title or a role to how hard it thinks: `low`, `medium`, `high`, `xhigh` or `max`. Any other value is a profile error, and every tool stops with exit 2. It is read as `[models]` is, the title before the role. `hire` prints `effort: <level>` and the brief an `Effort:` line. The tool sets no session's effort: the manager passes the level when it starts a temp, and asks the user to open a session at it.
+
+```toml
+[effort]
+reviewer = "high"
+grader = "high"
+scout = "low"
+triager = "low"
+```
+
+It ships empty, and a hire then runs at whatever its session was opened at. The lines above are the starter profile's commented example: measured on no project yet. To set your own from a result, run the effort lane on the job ([gym.md](gym.md#a-lane-on-the-effort-axis)).
 
 `[flagged.<title>]` marks a title whose work gets a heavy review:
 

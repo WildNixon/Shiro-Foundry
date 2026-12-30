@@ -111,7 +111,7 @@ Exit codes of run:
   1    every lane was run, and at least one gave no verdict (its exit code is in measure.no_verdict_exits, or is
        126 or more, or below 0)
   2    usage, or a refusal before anything was written (no measure.counted, no lanes, a bad --out, an unknown
-       --queued-at)
+       --queued-at); or an error the sweep did not expect, one line on stderr (what ran before it is in --out)
   3    a freeze stands in the way: someone else's is on or freeze.json cannot be read, another sweep is still
        running or is starting this moment, or the freeze this sweep ran under was lifted or replaced before a lane
   4    the main checkout is not clean, its HEAD moved (or moved and came back), or it changed during a lane
@@ -1590,4 +1590,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(fp.guarded("sweep.py", main))

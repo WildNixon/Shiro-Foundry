@@ -119,6 +119,16 @@ gym = "gym"
 # builder = "claude-opus-5-5"
 # reviewer = "claude-sonnet-5-5"
 
+# title or role -> how hard it thinks: low, medium, high, xhigh or max (any other word is a profile error).
+# Left out: whatever the session was opened at. The lines below are a guess, measured on no project yet: a gym
+# lane measures it for yours (`gym_init.py lane add G5 --template effort`).
+# (Uncomment the header with its lines: a table may be declared only once in the file.)
+# [effort]
+# reviewer = "high"
+# grader = "high"
+# scout = "low"
+# triager = "low"
+
 # An extra hire card. `like` names a built-in card: builder, fixer, grader, reviewer, scout, triager, cleaner.
 # [titles.security-fixer]
 # like = "fixer"

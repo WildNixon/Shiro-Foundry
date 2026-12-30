@@ -8,9 +8,9 @@ Conventions on this page:
 - `LINE` is a whole badge line, in quotes. An id is the short form: `MGR-1`, `EMP-07`.
 - "Office" is `paths.office` in the main checkout (default `out/foundry`). File shapes are in [state.md](state.md).
 - Every tool with commands has a `selftest`, except `gym_init.py` and `findings.py` (their checks are `tests/gym_init_test.py` and `tests/findings_test.py`). A selftest works in a temp folder; `flow.py selftest` and `plan_flow.py selftest` also read the project, and `flow.py selftest --logic` does not.
-- A profile that cannot be read stops every tool: it prints `foundry: the profile cannot be read: ...` on stderr and exits 2, and nothing is done. That covers a TOML error, a file that is not UTF-8, a key of the wrong kind, and a `FOUNDRY_PROFILE` that names no file. Only `foundry_profile.py` (`where`, `show`) and `founder.py` go on, and each names the problem. See [troubleshooting.md](troubleshooting.md#the-profile-does-not-parse).
+- A profile that cannot be read stops every tool: it prints `foundry: the profile cannot be read: ...` on stderr and exits 2, and nothing is done. That covers a TOML error, a file that is not UTF-8, a key of the wrong kind, an `[effort]` level that is none of the five, and a `FOUNDRY_PROFILE` that names no file. Only `foundry_profile.py` (`where`, `show`) and `founder.py` go on, and each names the problem. See [troubleshooting.md](troubleshooting.md#the-profile-does-not-parse).
 - Every tool answers `--version` as its first word (one line: the tool, the version, `(Shiro Foundry)`). The version is `VERSION` in `foundry_profile.py` and is kept nowhere else in the tools. `--help` or `-h` after any command prints how it is used, exits 0 and runs nothing. What follows a bare `--` belongs to the command queued there. Both answer with a profile that cannot be read too, when `--help` stands right after the command.
-- `journal.py`, `flow.py`, `plan_flow.py`, `lanes_for.py` and `foundry_profile.py` end an error they did not expect with one line on stderr, `<tool>: stopped by an error it did not expect ...`, that names the file in hand, and exit 2. `FOUNDRY_DEBUG=1` prints the traceback before it.
+- `journal.py`, `flow.py`, `plan_flow.py`, `lanes_for.py`, `foundry_profile.py`, `gm.py`, `gym_init.py`, `founder.py`, `sweep.py` and `findings.py` end an error they did not expect with one line on stderr, `<tool>: stopped by an error it did not expect ...`, that names the file in hand, and exit 2. `FOUNDRY_DEBUG=1` prints the traceback before it.
 
 | Tool | For | Run by |
 |---|---|---|
@@ -88,6 +88,8 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 - `--adr`: reserves the next decision-record number (`NNNN`) for the badge and prints it in the brief.
 - `--model`: the model the brief names, kept on the roster. Without it the brief prints `Model: <id>` when the profile's `[models]` names the title or the role (the title first). For a title with a `[flagged.<title>]` table, a `--model` other than the table's needs `--force-model`.
 - `--lane` on a grader adds the lane's own files (contract, prereg, lane file, its rows in the runner and `lane-inputs.toml`, collectors) to `--files`. `hire` prints `! no builder: ...` when no checkpoint of that lane names a current builder (a builder's badge on the roster, not revoked): the grader then cannot be shown independent of anyone ([gym.md](gym.md#who-graded-and-who-built)). A warning, not a refusal.
+- A level in the profile's `[effort]` for the title or the role prints `effort: <level>` after the hire line and `Effort: <level>` in the brief. No table: no line. The tool sets no session's effort.
+- The brief's order: the lines that are the same for every hire of a title first, then the badge's own from `Your badge:` on (the clock-in command, the job, done-when, the lane, the files in sorted order, the limits, the base check, the tests, the time, the manager). Two briefs of one title share their opening, so a cached prefix is reused. The commands say `<your badge line>`; the line itself is printed once, in the clock-in command.
 - `--base-check`: the brief says which of these commits the main branch lacks and which branches hold them.
 - `--limit AREA=N`: the net lines this badge may add in an area of `.foundry/gm.toml`; `handin` makes more than 20 past it a PROBLEM.
 - The brief's push rule follows `git.push`: `false` (the default) prints "no push"; `true` prints "push only your own branch, never the main branch".
@@ -321,7 +323,7 @@ The command of one lane is `measure.counted` in the profile, with `<lane>` repla
 |---|---|
 | 0 | Every lane was run and gave a verdict, whatever the word (or `--check-only` passed, or `sweep-STOP` paused it) |
 | 1 | Every lane was run, and at least one gave no verdict (its exit code is in `measure.no_verdict_exits`, or is 126 or more, or below 0) |
-| 2 | Usage, or a refusal before anything was written (no `measure.counted`, no lanes, a bad `--out`, an unknown `--queued-at`) |
+| 2 | Usage, or a refusal before anything was written (no `measure.counted`, no lanes, a bad `--out`, an unknown `--queued-at`); or an error the sweep did not expect, one line on stderr (what ran before it is in `--out`) |
 | 3 | A freeze stands in the way: someone else's is on or `freeze.json` cannot be read, another sweep is still running, or the freeze this sweep ran under was lifted or replaced before a lane |
 | 4 | The main checkout is not clean, its HEAD moved (or moved and came back), or it changed during a lane |
 | 5 | The commits since `--queued-at` can move a lane of this sweep (queue it again at the new sha) |
@@ -595,6 +597,7 @@ Starts a gym: the smallest one the Foundry's tools can read. See [gym.md](gym.md
 |---|---|
 | `gym_init.py init [--lane G1] [--title "what the lane proves"]` | Writes the gym folder (`paths.gym`): `run.py`, `gym_kit.py`, `lane-inputs.toml`, `README.md`, one example lane with its prereg template and contract template, and an empty series file. A file that is already there is kept and named |
 | `gym_init.py lane add G2 [--title "what the lane proves"]` | One more lane in a gym that has a `run.py`: its lane file, prereg template, contract template, empty series file, its line in `run.py`'s `LANES` and its entry in `lane-inputs.toml` |
+| `gym_init.py lane add G5 --template effort` | The same, from the effort-axis lane: one job at two efforts, each pair labelled paid, wasted, saved, lost, even or floor. It decides nothing until a grader fills it in ([gym.md](gym.md#a-lane-on-the-effort-axis)) |
 | `gym_init.py check` | Reads the gym as the tools will and prints what is wrong. Exit 1 on any problem. A prereg that is still a template is a note, not a problem |
 
 `init` and `lane add` write tracked files. So in the main checkout they are refused (exit 3, one line naming the freeze) while the manager's freeze is on or a counted run or sweep holds or waits for the shared resource. In a worktree, and in a project with no crew office yet, nothing is frozen. `check` only reads and always runs.

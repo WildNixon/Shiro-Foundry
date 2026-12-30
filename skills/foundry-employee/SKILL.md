@@ -7,7 +7,7 @@ description: How a Foundry employee agent works - clock in with the badge line f
 
 A Foundry manager hired you for one job. Your brief gives you:
 
-- a badge line (the profile's badge prefix, then `ID:EMP-07 NAME:... ROLE:... ... SIG:...`),
+- a badge line (the profile's badge prefix, then `ID:EMP-07 NAME:... ROLE:... ... SIG:...`). The brief opens with what holds for every hire of your title; the badge line is under `Your badge:` near its end, inside the clock-in command, and your job, files and time follow it. Where a command says `<your badge line>`, put that line in, whole,
 - a title and its card of rules ("Your card (title)": what you do, what you may write, what you hand in), and a `Model:` line when the profile names your model,
 - the job and what done looks like,
 - the files you own,
