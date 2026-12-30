@@ -86,7 +86,7 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 - `--role` is `builder`, `grader`, `reviewer` or `scout`. `--title` names the card the badge is hired on and sets the role. The built-in titles: `builder`, `fixer` (role builder; session or temp); `grader` (role grader; session only; independent); `reviewer` (role reviewer; session or temp; independent); `scout`, `triager`, `cleaner` (role scout; temp or session). A project adds titles under `[titles]` in the profile. `--role` alone hires on the role's own card.
 - `--eta` is how long the job takes: `90m`, `2h`, `1h30m`. A bare number is minutes. More than 14 days is refused.
 - `--rq`: the badge reaches the shared resource through `rq.py run --id <its id>`, any seat; many badges share the queue. `--seat NAME`: one seat of its own. Both are refused when the profile names no shared resource.
-- `--files`: the files the badge owns, comma-separated prefixes or globs. A pattern whose folder does not exist is refused (exit 2) unless `--force-files`.
+- `--files`: the files the badge owns, comma-separated prefixes or globs. A pattern whose folder does not exist is refused (exit 2) unless `--force-files`; the profile's report folders (`paths.reviews`, `paths.research`) may not be there yet.
 - `! overlap: ...` names each badge on the clock (hired and not in yet counts) whose file patterns can cover a file the new one's cover, with the pattern. Two patterns are compared as text, by the rules the hand-in check uses (`*` and `**` both cross folders, a folder is everything under it); no folder is read. A warning, not a refusal. Left out: two readers (reviewer, scout) in the reviews and research folders, unless both name the same file, and the two gym files every grader holds for its own lane's lines.
 - `--size-ok "..."`: the user's own words that let a grader be hired for a new lane the gym's size budget has no room for. Kept on the roster as `size_ok`, only when they were needed.
 - `--adr`: reserves the next decision-record number (`NNNN`) for the badge and prints it in the brief.
@@ -152,14 +152,16 @@ The walls always stand against the profile's main branch as well as `--base`. `-
 | The branch changes the road graph's files (any badge but the manager's or founder's) | PROBLEM: `your branch changes the road graph ...` |
 | The branch changes a path under `measure.grader_owned` (any role but grader) | PROBLEM: `your branch changes the measure's files ...` |
 | The branch changes a path under `measure.records` (any badge that is neither a grader nor the manager) | PROBLEM: `your branch changes a run's records ...` |
-| A grader's branch brings or changes points in its lane's series file, and the badge does not name that file itself (`--files`, `amend --add-files`) | PROBLEM: `your branch changes the points of ...` |
+| A grader's branch brings or changes points in its lane's series file, and the badge does not name that file itself (`--files`, `amend --add-files`). Looked for against the main branch as well as `--base` | PROBLEM: `your branch changes the points of ...` |
+| The branch moves the bar of a prereg whose series holds a point under the same `prereg_id`, in place, with a dated amendment or without ([gym.md](gym.md#the-bar)) | PROBLEM: `your branch moves the bar in ...` |
+| It changes another field of such a prereg in place (not the pin, the amendments, a title or a comment) | warning |
 | Changed files outside the files the badge owns | PROBLEM (it names any entry of the badge's list that cannot be checked) |
 | The repository's own git config sets `user.name` or `user.email` | PROBLEM when it appeared or changed since the hire, or the badge has no record of the config at its hire; a warning when it was the same at the hire |
 | The `--findings` file does not read | PROBLEM, one for each fault (ten at most, then the count) |
 | A flagged title's commit lacks the profile's trailer line | PROBLEM; a warning with the manager's reason when its trailer names another model and `amend --other-model` lets that commit pass |
 | The profile's `measure.handin_check` command exits non-zero | PROBLEM |
 | No commit past the base | warning |
-| The main branch has commits the branch lacks; commits already in the main branch as copies | warning |
+| The main branch has commits the branch lacks; commits already in the main branch as copies (the `then:` line leaves them out of `--commits`) | warning |
 | A commit adds what reads as a `git config user.*` write | warning |
 | The branch changes or removes a contract or prereg that the main branch's prereg pins | warning |
 | `measure.handin_check` is set and did not run (no changed file matches `measure.handin_check_paths`, a timeout, it could not start) | warning |
@@ -175,9 +177,9 @@ The walls always stand against the profile's main branch as well as `--base`. `-
 
 | Command | Who | What it does |
 |---|---|---|
-| `office.py round [--by MGR_LINE] [--json]` | Manager | The manager's wake-up: what needs the manager, most pressing first (usage, what waits on the user, a counted run or freeze, reports not filed, new hand-ins, STALE or OVERDUE crew, the journal's plan; within an hour of a slot's start or end, a time clock over 1 MB when at least 200 old posts can be archived), then the crew, the seats and a `first: ...` line. Only a live `<ID>.md` counts as a hand-in; an earlier one kept as `<ID>.<n>.md` is not listed. With `--by` it also posts the manager's heartbeat and marks the listed hand-ins seen. Without it, it writes nothing |
+| `office.py round [--by MGR_LINE] [--json]` | Manager | The manager's wake-up: what needs the manager, most pressing first (usage, what waits on the user, a counted run or freeze, reports not filed, a lane whose latest counted run did not pass and has no failure entry, new hand-ins, STALE or OVERDUE crew, the journal's plan; within an hour of a slot's start or end, a time clock over 1 MB when at least 200 old posts can be archived), then the crew, the seats and a `first: ...` line. Only a live `<ID>.md` counts as a hand-in; an earlier one kept as `<ID>.<n>.md` is not listed. With `--by` it also posts the manager's heartbeat and marks the listed hand-ins seen. Without it, it writes nothing |
 | `office.py end-shift --by MGR_LINE [--lose-temps] [--out crew.json]` | Manager | The slot's crew summary. A temp that never clocked in is clocked out as lost; one that did stays on the clock, a silent one too (`--lose-temps` clocks every temp out as lost). A workflow is treated the same, and one still going is named with the session it ends with. `--out` writes the log entry's crew list as JSON, for `board.py log add --crew-file`. It also runs the chart tools' selftests and the profile's `commands.end_shift`, and prints a NOTE for each with a problem |
-| `office.py rotate --by MGR_LINE [--json]` | Manager | One line for each session the roster knows: SPENT (its work is handed in, clean, and its tip is in the main branch, or every commit of it is there as a copy (`git cherry`), or its branch is named in the newest hand-off file), HOLD and why, or NEVER; then the idle benches and the seats the next block needs. Writes nothing |
+| `office.py rotate --by MGR_LINE [--json]` | Manager | One line for each session the roster knows: SPENT (its work is handed in, clean, and its tip is in the main branch, or every commit of it is there as a copy (`git cherry`), or its branch is named in the newest hand-off file; and no other badge the session held is on the clock, has a job in the queue or a question at the desk, or left a dirty worktree or an unmerged branch that still exists), HOLD and why, or NEVER; then the idle benches and the seats the next block needs. Writes nothing |
 | `office.py worktrees [--json]` | Anyone | The finished worktrees: branch merged into the main branch, clean, and tied to no badge on the clock. Each has its `git worktree remove` line. Then the others, each with what holds it. Removes nothing |
 | `office.py retire ID --by MGR_LINE --archived --words "..."` | Manager | Records that a SPENT session was archived, on the user's word; `assign` then refuses that session |
 | `office.py handoff --by MGR_LINE [--out FILE]` | Manager | Writes the next manager's hand-off brief as Markdown (default `<office>/briefs/handoff-<slot>-<YYYYMMDD>.md`) and prints its path. Three sections are left for the manager to fill by hand. Never overwrites: a second call writes `<name>-2` |
@@ -300,7 +302,7 @@ The counted sweep: the gym's counted run for each lane, one lane at a time, in t
 | `--id` | The badge id of whoever queued it. The queue id (`<id>-sweep`) and the freeze carry it |
 | `--out` | The sweep's own folder for its logs and tables. It must lie inside the main checkout under a git-ignored folder, and must not exist yet |
 | `--lanes` | The lanes, in order. Default: every lane the gym knows (the `LANES` of the gym's `run.py`; without one, the `*.json` names under `<paths.gym>/prereg`) |
-| `--queued-at` | The commit the sweep was asked for (default: HEAD now). When the main branch has moved since, `lanes_for.py` says which lanes the commits between can move, and the sweep does not start if one of them is a lane it would run |
+| `--queued-at` | The commit the sweep was asked for (default: HEAD now). When the main branch has moved since, `lanes_for.py` says which lanes the commits between can move, and the sweep does not start if one of them is a lane it would run, or if a lane of it has no row in `lane-inputs.toml` (nothing can tell whether it moved) |
 | `--check-only` | Do the start checks, write `source.txt`, run nothing |
 | `--max-per-lane` | The longest one lane may take, with a unit (default `3h`) |
 | `--wait` | How long one lane may wait in the queue (the queue's own default when left out) |
@@ -331,7 +333,7 @@ The command of one lane is `measure.counted` in the profile, with `<lane>` repla
 | 2 | Usage, or a refusal before anything was written (no `measure.counted`, no lanes, a bad `--out`, an unknown `--queued-at`); or an error the sweep did not expect, one line on stderr (what ran before it is in `--out`) |
 | 3 | A freeze stands in the way: someone else's is on or `freeze.json` cannot be read, another sweep is still running, or the freeze this sweep ran under was lifted or replaced before a lane. Or `sweep-STOP` is in the office at the start |
 | 4 | The main checkout is not clean, its HEAD moved (or moved and came back), or it changed during a lane |
-| 5 | The commits since `--queued-at` can move a lane of this sweep (queue it again at the new sha) |
+| 5 | The commits since `--queued-at` can move a lane of this sweep, or that cannot be told (queue it again at the new sha) |
 | 6 | The queue did not run a lane (refused, not taken within `--wait`, no shell, ended at its limit, stopped) |
 | 130 | The sweep was interrupted (Ctrl+C); 128 plus a signal's number: it was stopped by that signal |
 

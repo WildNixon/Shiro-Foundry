@@ -59,7 +59,8 @@ builder's code: a lane reads the run folder, and what the contract says is in it
    contract in the prereg by its sha256 and sets `"status": "registered"`.
 3. The grader writes the lane: pure code that reads the run folder, with a veto for the cheapest worthless
    winner, a control that must fail, a self-check on every run, and a selftest that reaches every verdict word.
-4. Both are committed before the first counted run. The bar never moves after that. A change is a dated
+4. Both are committed before the first counted run. The bar never moves after that: with a point in the series,
+   `counted` refuses another bar under the same `prereg_id`. A change is a dated
    amendment that says whether counted data existed. When the contract changes, the grader puts its new sha256
    in `contract.sha256` in place, with the manager's agreement, and keeps the old one in that amendment.
 5. The builder builds, and checks with `dev` runs. A dev run decides nothing.

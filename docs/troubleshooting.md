@@ -176,7 +176,7 @@ The title is not in the profile the tool read. Add its card under `[titles.<name
 refused: --files 'nosuch/dir/' matches no file and nosuch/dir/ does not exist in the main checkout: check the path (amend --set-files replaces the list). Fix the path, or pass --force-files if the job creates that folder
 ```
 
-Exit 2. Usually a typo. When the job is to create that folder, pass `--force-files`.
+Exit 2. Usually a typo. When the job is to create that folder, pass `--force-files`. The profile's `paths.reviews` and `paths.research` need none.
 
 ### A flagged title and `--model`
 
@@ -586,6 +586,14 @@ refused: gym/series/G1.json holds 2 point(s) of another instrument (grader 'g1-v
 
 Exit 2, before anything is collected. The lane's `prereg_id` or `GRADER_VERSION` changed since its last counted run ([gym.md](gym.md#counted-runs)). Run the `git mv` it prints, commit, and queue the run again. The chart pages still read the old file.
 
+### The bar is not the one a run was measured under
+
+```
+refused: the bar in gym/prereg/G1.json is not the one run 20261124-153129-0068 was measured under (bars.b1.threshold 95 -> 50), and once a run has data no bar moves, in place or by an amendment. Put the bar back as that run had it, and commit. Or, for a new bar, the grader gives the prereg a new prereg_id, and the manager moves the old series aside, outside a freeze, and commits, then runs again: git mv gym/series/G1.json gym/series/G1.json.archived-20261127
+```
+
+Exit 2, before anything is collected. [gym.md](gym.md#the-bar) says what counts as the bar. `gym_init.py check` prints the same as a problem. When the series' own points went by more than one bar, putting it back does not help, and the message says so: take the second way.
+
 ### The prereg is still a template
 
 ```
@@ -621,6 +629,7 @@ Exit 2. Give a new name under `out/`. A `--check-only` run uses its folder up as
 | `commit(s) lack the trailer line` | Your title is flagged, and a commit's message does not end with the profile's trailer | Reword each commit on your own branch so its message ends with the line. Never a commit already merged |
 | `commit(s) name another model than the title's trailer line` | Your title is flagged, and a commit's trailer names another model | When it is not true, reword the commit on your own branch. When that model did build it, keep the trailer and send the manager the text: `office.py amend <id> --other-model <sha> --why "..."` lets that commit pass |
 | `your branch changes the points of gym/series/<lane>.json` | A grader's branch adds, drops or damages points of its lane's series. The badge owns that file only empty, as `lane add` writes it | Take the change out: a counted run writes the points, and whoever queued it commits them. When the manager means you to commit them, ask for the file by name (`office.py amend --add-files`) |
+| `your branch moves the bar in gym/prereg/<lane>.json` | The prereg's bar, minimum n or decision rule differs from what a counted run in the series was measured under. A dated amendment does not allow it | Put it back. For a new bar, give the prereg a new `prereg_id` and ask the manager to move the old series aside before the next counted run |
 | `the project's hand-in check ... exited N` | The command in `measure.handin_check` failed | Fix what it names and run `handin` again |
 | `commit X does not exist in this repo` | A sha passed with `--commits` is wrong or ambiguous | Read the sha from the commit's own output |
 

@@ -220,6 +220,17 @@ def known_lanes():
     return sorted((p.stem for p in (gym / "prereg").glob("*.json")), key=natural)
 
 
+def lanes_without_row(lanes):
+    """Those of `lanes` that the gym's lane-inputs.toml has no [lanes.<name>] row for: lanes_for.py can select none of them,
+    whatever changed."""
+    try:
+        import tomllib
+        rows = tomllib.loads((P.path("gym") / "lane-inputs.toml").read_text(encoding="utf-8")).get("lanes")
+    except (OSError, ValueError):
+        rows = None
+    return [l for l in lanes if not isinstance(rows, dict) or l not in rows]
+
+
 def moved_lanes(queued, start):
     """(exit code, the lanes lanes_for.py says the commits queued..start can move, its raw output)."""
     cmd = [sys.executable, str(HERE / "lanes_for.py"), f"{queued}..{start}"]
@@ -735,6 +746,8 @@ def _run(a, held):
             why = f"lanes_for.py failed (exit {lrc}), so it cannot be told which lanes moved"
         elif hit:
             why = f"the commits since it was queued can move lane(s) {' '.join(hit)} of this sweep"
+        elif no_row := lanes_without_row(lanes):
+            why = f"lane(s) {' '.join(no_row)} have no row in lane-inputs.toml, so it cannot be told whether they moved"
         if why:
             say(f"not started: {why}. Queue it again at the new sha ({start[:10]}).")
             if raw:

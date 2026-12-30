@@ -1186,25 +1186,43 @@ def git_identity(root):
     return {k: set_.get(k, "").strip() for k in ("user.name", "user.email")}
 
 
+def cherry_marks(main, mb, tip):
+    """(exit code, {sha: is it on the branch `mb` as a copy}, the shas only the second look found) for the commits `tip` has
+    past `mb`, by `git cherry`. Once `mb` was merged into the branch, git cherry compares only with what `mb` gained after
+    that merge, and a commit copied over before it reads as not there. So each such commit is asked about again on its own,
+    where the branch still stood on its first fork point: its own row, the last one, says whether its patch is there."""
+    rc, out = git(["cherry", mb, tip], main)
+    marks = {x[2:]: x.startswith("- ") for x in out.split("\n") if x[:2] in ("+ ", "- ")} if rc == 0 else {}
+    again = []
+    if not all(marks.values()) and git(["log", "--merges", "-1", "--format=%H", f"{mb}..{tip}"], main)[1].strip():
+        for sha in [s for s, there in marks.items() if not there]:
+            rc2, one = git(["cherry", mb, sha], main)
+            if rc2 == 0 and one.strip().split("\n")[-1] == f"- {sha}":
+                marks[sha] = True
+                again.append(sha)
+    return rc, marks, again
+
+
 def copied_over(main, mb, tip):
     """None when every commit `tip` has past the branch `mb` is there as a copy (a cherry-pick, a rebase), else why that
     cannot be said, in a few words. It fails closed: a git that fails, no commit to compare, or commits that change
     nothing together are no proof of merged work, and a merge commit, which git cherry leaves out, must add nothing of
     its own."""
-    rc, out = git(["cherry", mb, tip], main)
+    rc, marks, again = cherry_marks(main, mb, tip)
     if rc != 0:
         return "`git cherry` " + ("gave no answer in time" if rc is None else f"exited {rc}") + ", so its commits were not compared"
-    own = out.split("\n")[:-1]
-    left = [x[2:10] for x in own if not x.startswith("- ")]
+    left = [s[:8] for s, there in marks.items() if not there]
     if left:
         return (f"{len(left)} of its commits have no copy there by `git cherry` ({', '.join(left[:3])}{' ...' if len(left) > 3 else ''}; "
                 "a squash merge reads so too: look yourself)")
-    if not own:
+    if not marks:
         return "it holds no commit `git cherry` can compare"
     rc, out = git(["log", "--merges", "--format=", "-p", "--cc", "--no-ext-diff", "--no-show-signature", f"{mb}..{tip}"], main)
     if rc != 0 or out.strip():
         return "a merge commit on it changes files itself, and `git cherry` does not compare a merge"
-    if git(["diff", "--quiet", f"{mb}...{tip}"], main)[0] != 1:
+    # past a merge of `mb`, what was copied before it no longer differs: one such commit that changes something is proof enough
+    if (git(["diff", "--quiet", f"{mb}...{tip}"], main)[0] != 1
+            and not any(git(["diff", "--quiet", f"{s}^", s], main)[0] == 1 for s in again)):
         return "its commits change nothing together, so nothing shows that they were merged"
     return None
 

@@ -57,7 +57,7 @@ gym_init check: 2 lane(s) (G1, G2), 0 problem(s), 4 note(s)
 
 `init` and `lane add` write tracked files. In the main checkout they are refused (exit 3) while the manager's freeze is on or a counted run or sweep is in the queue: a counted run checks that the tree is clean, and a new file would stop it. In a worktree nothing is frozen. `lane add` exits 1 and leaves `run.py` alone if the file would not compile with the lane's line added. `check` only reads and always runs.
 
-`check` exits 1 on any problem. It looks at: the lane names in `run.py` against `measure.lane_pattern`; each lane's file (with a selftest block), prereg and contract; a prereg that pins a contract, against the sha256 of that file in this checkout; `lane-inputs.toml` against `run.py`, both ways; what `run.py list` prints; each series file's shape, and that its points were measured under the lane's `prereg_id` and `GRADER_VERSION` of now. A prereg that is still a template is a note, not a problem.
+`check` exits 1 on any problem. It looks at: the lane names in `run.py` against `measure.lane_pattern`; each lane's file (with a selftest block), prereg and contract; a prereg that pins a contract, against the sha256 of that file in this checkout; `lane-inputs.toml` against `run.py`, both ways; what `run.py list` prints; each series file's shape, and that its points were measured under the lane's `prereg_id`, `GRADER_VERSION` and bar of now. A prereg that is still a template is a note, not a problem.
 
 ## The files
 
@@ -192,13 +192,25 @@ A series never changes grader version or prereg in place: a new instrument start
 2. **The builder writes the contract**: what is under test, the one command, the artifacts it leaves in the run folder, what a unit is.
 3. **The grader reads the contract and writes the prereg**: the question, the unit, the null to beat, the minimum n, the bar, the controls and what voids a run, the rule that maps results to a verdict word. The grader pins the contract in the prereg by its sha256 and sets `"status": "registered"`.
 4. **The grader writes the lane**: pure code that reads the run folder, with a veto for the cheapest worthless winner, a control that must fail, a self-check on every run, and a selftest that reaches every verdict word.
-5. **Both are committed before the first counted run.** The bar never moves after that. A change is a dated amendment that says whether counted data existed. The builder answers the grader's questions by a dated contract amendment; the grader pins that by changing `contract.sha256` in place, the one pin the runner reads, and keeps the old value in a dated prereg amendment.
+5. **Both are committed before the first counted run.** The bar never moves after that ([The bar](#the-bar)). A change is a dated amendment that says whether counted data existed. The builder answers the grader's questions by a dated contract amendment; the grader pins that by changing `contract.sha256` in place, the one pin the runner reads, and keeps the old value in a dated prereg amendment.
 6. **The builder builds**, and checks with dev runs. A dev run decides nothing.
 7. **The grader dry-grades a dev run** at the tree the counted run will use, and says GO.
 8. **The counted run**, in the checkpoint's block, then its records are committed.
 9. **A run that did not pass is filed** as a numbered failure with a plan. It is never run again unchanged until it passes.
 
 The grader is its own session, hired with `--title grader --lane <lane>`. It does not open the builder's code: a lane reads the run folder, and what the contract says is in it.
+
+### The bar
+
+What makes up a prereg's bar is `bars`, `min_n`, `decision_rule`, `reward` and `arms`, whole; the names, numbers and signs in `preconditions`, `controls`, `vetoes`, `statistic`, `estimator`, `unit_of_inference`, `pairing` and `constants_pinned_in_code`; and every field of the project's own whose name says bar, threshold, min, max, margin, floor, ceiling, limit, target, cutoff, tolerance, guard or gate. Comments and notes, the title, the question, the contract's pins and the amendments are not part of it.
+
+Until the lane's series holds a point it may be corrected freely. From the first counted point on (a VOID counts too) it stays as it is, higher or lower, with an amendment or without:
+
+- `office.py handin` makes a branch that moves it a PROBLEM;
+- `gym_init.py check` names it;
+- `run.py counted` and `run.py regrade` refuse (exit 2) before anything is collected or written.
+
+The runner compares the prereg with the one at the commit each point names, so points from before 0.4.0 are held to it too. Put the bar back, or register a new one: a new `prereg_id`, and the old series moved aside as above.
 
 ## Dev runs
 
@@ -238,7 +250,8 @@ A counted run adds one point to the lane's series, a grade file and a chart. `ru
 - the prereg pins no contract;
 - the prereg's `contract.path` does not resolve to a file inside the checkout (an absolute path elsewhere, or one whose `..` leaves it);
 - the contract's file does not have the pinned sha256;
-- the lane's series holds points of another `prereg_id` or `GRADER_VERSION` than the lane has now, or cannot be read.
+- the lane's series holds points of another `prereg_id` or `GRADER_VERSION` than the lane has now, or cannot be read;
+- the bar moved after a run had data ([The bar](#the-bar)). The refusal says what moved and gives both ways out.
 
 ```
 refused: the tree is not clean (M docs/progress-map.html; M docs/progress/state.json; ...): commit or remove every change, tracked or not, then run again
@@ -361,7 +374,7 @@ How it behaves:
 - **Before the first lane** the main checkout must be clean. **Before each later lane, and again after every lane,** it must still be at the commit the sweep started at, and clean apart from the run's own records (`measure.records`). HEAD's reflog is compared too, so a commit made and reset away again counts. Anything else stops the sweep at once (exit 4). The lanes left are "not run", which is not a verdict, and a lane during which the tree changed carries the note `tree changed during this lane: ...` on its `runs.tsv` row.
 - **A lane that exits non-zero does not stop the sweep.** Its exit code is recorded and the grader reads the run.
 - **A lane with no verdict.** The exit codes in `measure.no_verdict_exits` (default `[2, 3]`: the runner refused, or the runner failed) mean the command ran and gave no verdict. Such a lane carries `no verdict (exit <n>)` on its row, `status` lists it under its own heading, and the sweep itself exits 1. Whatever that key lists, an exit code of 126 or more, or below 0, is never a verdict: those are the shell's own (126 the command cannot be run, 127 it was not found, 128 + n it was ended by signal n) or a kill. The row then reads `no verdict (exit <n>: <what the code means>)`.
-- **If the main branch moved** between `--queued-at` and the start, `lanes_for.py` says which lanes the commits between can move. The sweep does not start if one of them is a lane it would run (exit 5): queue it again at the new commit.
+- **If the main branch moved** between `--queued-at` and the start, `lanes_for.py` says which lanes the commits between can move. The sweep does not start if one of them is a lane it would run, or if a lane of it has no row in `lane-inputs.toml` (exit 5): queue it again at the new commit.
 - **The freeze.** With or without a shared resource, the sweep turns the office's freeze on for its whole run and off at its end: between two lanes its queue id neither holds nor waits. It does not start while someone else's freeze is on (exit 3). A freeze its own badge id set by hand stays as it is: the sweep runs under it and leaves it on. Before every lane it reads the freeze again, and stops (exit 3) when the one it runs under was lifted or replaced. `office.py freeze off` lifts a sweep's freeze only with `--force`.
 - **With a shared resource**, each lane also runs through the queue under `<badge id>-sweep` at prio 0 with every seat. A lane counts as run only when its log holds both of the queue's lines with the lane's own token, `rq: started [<token>]` and `rq: finished exit <n> [<token>]`. Otherwise (the queue refused, waited too long, could not start the shell, ended the command at its limit, or was stopped) it is recorded `not run (the queue: exit <n>): ...`, and the sweep stops (exit 6).
 - **One sweep at a time.** A running sweep keeps `sweep.lock` in the office. A second sweep is refused (exit 3) while the first still touches its `alive` file, whoever queued it. Two started in the same moment: the start checks are made holding `sweep.claim` in the office, so the second finds the claim or the lock (exit 3 either way).

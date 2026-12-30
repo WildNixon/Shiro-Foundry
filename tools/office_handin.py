@@ -16,7 +16,7 @@ from pathlib import Path
 
 import foundry_profile as fp
 from office_core import (
-    TOP, Refused, _num, append_event, check_running, crew, freeze_text, git, git_identity, host_words, load_key, local, locked,
+    TOP, Refused, _num, append_event, check_running, cherry_marks, crew, freeze_text, git, git_identity, host_words, load_key, local, locked,
     main_branch, main_checkout, manager_of, part_main, prof, read_roster, replace_bytes, res_name, show_commits,
     tool, verify_line)
 from office_brief import (
@@ -249,9 +249,14 @@ def pinned_warnings(top, base, changed, head="HEAD"):
                     new = None
                 olds = doc.get("amendments") if isinstance(doc.get("amendments"), list) else []
                 news = new.get("amendments") if isinstance(new, dict) and isinstance(new.get("amendments"), list) else []
-                if not isinstance(new, dict) or new.get("contract") != doc.get("contract") or news[:len(olds)] != olds:
+                # the template `lane add` wrote pins nothing: the grader's first pin rewrites none
+                first = (str(doc.get("status") or "").strip().upper().startswith("TEMPLATE") and not olds
+                         and not (prereg_pins(doc) or ("", [], []))[1])
+                if not isinstance(new, dict) or (new.get("contract") != doc.get("contract") and not first) or news[:len(olds)] != olds:
                     out.append(f"your branch rewrites what {base}'s {p} pinned (its contract block or an earlier "
-                               "amendment): add a dated amendment instead, with the manager's word")
+                               "amendment). One such change is allowed, with the manager's word: a re-pin puts the contract's new "
+                               "sha256 in contract.sha256 in place and the old one in a dated amendment (contract_sha256_before). "
+                               "If this is one, say so in the hand-in; if not, put the text back and add a dated amendment")
         pin = prereg_pins(doc)
         if not pin:
             continue
@@ -268,7 +273,8 @@ def pinned_warnings(top, base, changed, head="HEAD"):
                            + ("its text is an older pin's: was a pinned amendment dropped? " if old else
                               "its text matches no pin: ")
                            + "a pinned contract changes only by a new appended amendment, with the manager's word, and "
-                           "the grader pins it again before counted data")
+                           "the grader pins it again before counted data: its new sha256 in the prereg's contract.sha256 in "
+                           "place, the old one in a dated prereg amendment (contract_sha256_before)")
         for cm in named if mine else []:
             rc, hist = git(["rev-list", "--max-count=500", cm, f"^{base}"], top)
             hist = hist.split()
@@ -281,6 +287,64 @@ def pinned_warnings(top, base, changed, head="HEAD"):
                                            else "reset or rebased away?") +
                        "): restore it, or tell the manager before the hand-in")
     return out
+
+
+def bar_problems(top, touched, befores, bases):
+    """(problems, warnings) for the bars a branch moves after data: a prereg among the paths `touched` whose bar at HEAD is
+    not what it was at one of the commits `befores` (where the branch began), under a prereg_id that a point of the lane's
+    series was measured under. The points are those of each of `bases` (the main branch is always one) and of the branch
+    itself, each held to the prereg its own run read; one whose run git cannot tell, to the base's. A prereg with no point
+    is free to change, and so is one under a new prereg_id: it takes a new series."""
+    from gym_init import BAR_ASIDE, bar_moves, prereg_then
+    gym, bad, warn = gym_rel(), [], []
+
+    def doc_at(rev, path):
+        rc, out = git_bytes(["show", f"{rev}:{path}"], top)
+        try:
+            doc = json.loads(out) if rc == 0 else None
+        except (ValueError, RecursionError):
+            return None
+        return doc if isinstance(doc, dict) else None
+
+    for path in sorted(touched):
+        m = re.fullmatch(re.escape(gym) + r"/prereg/([^/]+)\.json", path, re.I)
+        now = doc_at("HEAD", path) if m else None
+        if now is None:
+            continue
+        lane, pid, runs = m.group(1), now.get("prereg_id", ""), {}
+        was = [x for x in (doc_at(r, path) for r in befores) if x and x.get("prereg_id", "") == pid]
+        if not any(x != now for x in was):
+            continue
+        for rev in (*bases, "HEAD"):
+            doc = doc_at(rev, f"{gym}/series/{lane}.json") or {}
+            meta = doc.get("meta") if isinstance(doc.get("meta"), dict) else {}
+            if meta.get("prereg") in (None, pid):
+                for i, p in enumerate(doc.get("points") if isinstance(doc.get("points"), list) else []):
+                    p = p if isinstance(p, dict) else {}
+                    runs.setdefault(str(p.get("run_id") or f"number {i + 1}"), (p, rev))
+        if not runs:
+            continue
+        if any(bar_moves(x, now) for x in was):
+            seen = {}
+            for run, (p, rev) in runs.items():
+                key = (str(p.get("commit") or run), rev)
+                if key not in seen:
+                    then = prereg_then(top, gym, lane, p)
+                    if not then or then.get("prereg_id", "") != pid:
+                        then = doc_at(rev, path) if rev != "HEAD" else was[0]
+                    seen[key] = bar_moves(then, now) if then and then.get("prereg_id", "") == pid else []
+                if seen[key]:
+                    bad.append(f"your branch moves the bar in {path} ({'; '.join(seen[key][:4])}), and {gym}/series/{lane}.json holds "
+                               f"{len(runs)} point(s) under {pid!r} (first with the old bar: run {run}): once a run has data no bar "
+                               "moves, in place or by an amendment. Put it back. A new bar is a new prereg: give it a new prereg_id, "
+                               "and ask the manager to move the old series aside before the next counted run")
+                    break
+            continue
+        other = sorted({k for x in was for k in {*x, *now} if x.get(k) != now.get(k) and not BAR_ASIDE.search(str(k).lower())})
+        if other:
+            warn.append(f"your branch changes {', '.join(other[:6])} in {path} in place, and its series holds data: an amendment "
+                        "appends and edits no field, and may then only fix reporting. Say in the hand-in why it moves no bar")
+    return bad, warn
 
 
 def new_leftovers(main, since):
@@ -598,13 +662,19 @@ def handin_checks(rec, repo, base, commits, c, report=None):
             except (ValueError, KeyError, TypeError, RecursionError):
                 return -1
 
-        if (any(fold(f) == fold(series) for f in [*changed, *facts["tree_files"]]) and series_entry(lane) in str(rec.get("files"))
+        # against the main branch as well as --base, as the walls: a point committed below a --base would pass unseen
+        if (any(fold(f) == fold(series) for _, v in views for f in [*v[0], *v[1]]) and series_entry(lane) in str(rec.get("files"))
                 and not owns(given, series) and blob("HEAD", series) != blob(mainb, series)
-                and (points("HEAD") or any(points(m) for m in views[0][1][3]))):
+                and (points("HEAD") or any(points(m) for _, v in views for m in v[3]))):
             bad.append(f"your branch changes the points of {series}: your badge owns that file only as `gym_init.py lane add` "
                        "writes it, empty. A counted run writes the points, and whoever queued it commits them as the run's own "
                        "commit. Take the change out; when the manager means you to commit them, ask for the file by name "
                        f"(office.py amend --add-files {series})")
+    # a prereg's bar stands from the first counted point on, whichever badge changes it
+    begun = [m for _, v in views for m in v[3]] + ([f"{shas[0]}^"] if in_main and shas else [])
+    b_bad, b_warn = bar_problems(top, {f for _, v in views for f in [*v[0], *v[1]]}, list(dict.fromkeys(begun)), wall_bases)
+    bad += b_bad
+    warn += b_warn
     # a run's records decide what the map shows as PASS: the run writes them, whoever queued it commits them
     if rec.get("role") not in ("GRADER", "MANAGER"):
         recs, how = named(prof_list("measure.records"))
@@ -662,8 +732,8 @@ def handin_checks(rec, repo, base, commits, c, report=None):
         if behind.strip() not in ("", "0"):
             warn.append(f"{base} has {behind.strip()} commit(s) your branch lacks (you forked at {mb.strip()[:8]}): say so in "
                         "the hand-in; rebase only if the brief allows it, and never rewrite a commit already merged")
-        _, cherry = git(["cherry", base, "HEAD"], top)
-        dup = [l[2:10] for l in cherry.splitlines() if l.startswith("- ")]
+        dup = [s[:8] for s, there in cherry_marks(top, base, "HEAD")[1].items() if there]
+        facts["copies"] = dup
         if dup:
             warn.append(f"{len(dup)} of your commits are already in {base} as copies ({', '.join(dup[:4])}): name only "
                         "the new ones, or the manager's merge conflicts")
@@ -965,8 +1035,9 @@ def cmd_handin(a, d, now):
         print("  give the report and run it again" if bad else
               f"  then: `{tool('board.py')} usage <percent> --badge {rec['id']} --when after`, and clock-out --result …")
     else:
+        new = [s for s in facts["commits"] if s not in facts.get("copies", ())]  # a copy on the main branch is not merged twice
         print("  fix the problems and run it again; then clock out with the same commits" if bad else
-              f"  then: clock-out --result … --commits {','.join(facts['commits']) or '<none>'}")
+              f"  then: clock-out --result … --commits {','.join(new) or '<none>'}")
     if not bad and rec.get("role") == "BUILDER" and rec.get("kind") != "TEMP":  # a temp has one go
         print("  clock out now: a fix round after the review comes under a new badge. Stay on the clock only when your brief's "
               "job says to wait")

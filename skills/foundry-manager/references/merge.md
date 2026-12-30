@@ -20,7 +20,7 @@ Read this before every merge into the main branch. You merge; employees never do
 - Take the merge set from git, never from a list in notes or a message. A list in notes goes stale while main's copy of the lane falls behind. Run `git log --oneline <main>..<grader branch> -- <paths.gym>` and `git cherry <main> <grader branch>`. Every `+` commit is in the set unless you name why it is left.
 - After the picks, check main's lane: its grader version line matches the grader branch tip's, and its prereg pins the contract main now has.
 - Also run `git diff --stat <main>...<branch> -- <paths.gym>/contracts`. A contract change merges together with its grader's re-pin, or the hand-off notes "no counted <lane> until re-pinned". `board.py check` warns while a lane's prereg pins no version of its contract as main has it.
-- A contract or prereg that a prereg on main pins by sha256 is never committed over, reset, removed or renumbered. A change comes as a new appended amendment, which the grader pins again.
+- A contract or prereg that a prereg on main pins by sha256 is never committed over, reset, removed or renumbered. A change comes as a new appended amendment, which the grader pins again (`contract.sha256` in place). A bar moved after a counted point is refused at the hand-in, with an amendment too: it takes a new `prereg_id`.
 
 ## A branch that changes a skill, a tool or the hire brief
 

@@ -33,7 +33,8 @@ method, and the gym's README the order of work.
 `check` looks at: the lane names in run.py (parsed, as lanes_for.py reads them) against measure.lane_pattern;
 each lane's file (with a selftest block), prereg and contract; a prereg that pins a contract against the sha256
 of that file as it is in this checkout; a series with points measured under another prereg_id or GRADER_VERSION than
-the lane has now (the starter runner refuses its counted run); lane-inputs.toml against run.py, both ways; what
+the lane has now, or under another bar than its prereg holds now (the starter runner refuses its counted run);
+lane-inputs.toml against run.py, both ways; what
 `run.py list` prints; and each series file's shape. A prereg that is still a template is a note, not a problem.
 
 It works on the checkout this script lies in (FOUNDRY_ROOT names another) and writes only under that checkout's
@@ -475,6 +476,124 @@ def constant(path, name):
 SERIES_META = '{"lane": lane, "grader": getattr(mod, "GRADER_VERSION", ""), "prereg": prereg.get("prereg_id", "")}'
 
 
+# What of a prereg is its bar: once the lane's series holds a point under a prereg_id, none of it moves (docs/gym.md, "The
+# bar"). The starter's run.py holds the same lines, so a gym runs without the tools.
+BAR_KEYS = ("bars", "bar", "min_n", "decision_rule", "reward", "arms")  # whole, every word of them
+BAR_SIGNS = ("preconditions", "controls", "vetoes", "statistic", "estimator", "unit_of_inference", "pairing",
+             "constants_pinned_in_code")  # what they name, their numbers and their signs: a reworded sentence moves no bar
+BAR_WORDS = re.compile(r"(^|_)(bars?|thresholds?|min|max|minimum|maximum|margins?|floors?|ceilings?|limits?|targets?|cutoffs?|"
+                       r"tolerances?|guards?|gates?)(_|$)")  # a key of the project's own that is a bar by its name
+BAR_ASIDE = re.compile(r"^(comments?|notes?|status|lane|prereg_id|title|question|supersedes|amendments|contract.*|pinned.*|"
+                       r"written_.*|.*_(comment|notes?|at))$")  # says who, when and why, or is a pin: no part of the bar
+
+
+def bar_of(doc):
+    """{place: value} of all that makes up a prereg's bar, a place as "bars.b1.threshold"; an empty value is left out."""
+    out = {}
+
+    def plain(key):  # minN as min_n
+        return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", str(key)).lower()
+
+    def words(v):
+        if isinstance(v, dict):
+            return [w for k, x in v.items() if not BAR_ASIDE.search(plain(k)) for w in
+                    (["name " + str(x)] if k in ("name", "id") else words(x))]
+        if isinstance(v, list):
+            return [w for x in v for w in words(x)]
+        return [w if w[0] in "<>" else float(w) for w in re.findall(r"[<>]=?|(?<![\w.])-?\d+(?:\.\d+)?", "" if v is None else str(v))]
+
+    def walk(v, place, whole):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if not BAR_ASIDE.search(plain(k)):
+                    walk(x, place + [str(k)], whole or bool(BAR_WORDS.search(plain(k))))
+        elif isinstance(v, list):
+            names = [x.get("id") or x.get("name") if isinstance(x, dict) else None for x in v]
+            for i, x in enumerate(v):
+                named = isinstance(names[i], str) and names.count(names[i]) == 1
+                walk(x, place + [names[i] if named else str(i + 1)], whole)
+        elif whole and v is not None and v != "":
+            out[".".join(place)] = " ".join(v.split()) if isinstance(v, str) else v
+
+    for key, value in doc.items():
+        if key in BAR_SIGNS:
+            said = sorted(words(value), key=str)
+            if said:
+                out[key] = said
+        elif not BAR_ASIDE.search(plain(key)):
+            walk(value, [str(key)], key in BAR_KEYS or bool(BAR_WORDS.search(plain(key))))
+    return out
+
+
+def bar_moves(old, new):
+    """What moved in the bar from one text of a prereg to another, each as "bars.b1.threshold 95 -> 50"; [] when nothing did."""
+    a, b = bar_of(old), bar_of(new)
+
+    def gone(place):  # of what a control or a method says, a word more is no bar that moved, and one less is
+        left = list(b.get(place, []))
+        return any(w not in left or left.remove(w) for w in a[place])
+
+    # a key of the project's own that was not there before (a floor written down later) is no bar that moved either
+    places = [p for p in a if (gone(p) if p in BAR_SIGNS else p not in b or a[p] != b[p])]
+    places += [p for p in b if p not in a and p.split(".")[0] in BAR_KEYS]
+
+    def say(side, place):
+        text = json.dumps(side[place], ensure_ascii=False) if place in side else "nothing"
+        return text if len(text) <= 60 else text[:57] + "..."
+
+    return [p if p in BAR_SIGNS else "%s %s -> %s" % (p, say(a, p), say(b, p)) for p in places]
+
+
+def prereg_then(top, gym_rel, lane, point):
+    """The lane's prereg as the run of this point read it, or None when git cannot tell: at the commit the point names,
+    else (that commit is in no history here) at the one that brought the point into the series. The checkout is `top`."""
+    def git(*args):
+        try:  # bytes: json reads them as UTF-8, whatever this system's own encoding is
+            r = subprocess.run(["git", "-C", str(top), *args], capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return b""
+        return r.stdout if r.returncode == 0 else b""
+
+    def show(commit):
+        try:
+            doc = json.loads(git("show", f"{commit}:{gym_rel}/prereg/{lane}.json"))
+        except (ValueError, RecursionError):
+            return None
+        return doc if isinstance(doc, dict) else None
+
+    commit, run_id = str(point.get("commit") or ""), str(point.get("run_id") or "")
+    doc = show(commit) if re.fullmatch(r"[0-9a-f]{7,64}", commit) else None
+    if doc is None and run_id:
+        brought = git("log", "--format=%H", "-S" + run_id, "HEAD", "--", f"{gym_rel}/series/{lane}.json").decode("ascii", "replace").split()
+        doc = show(brought[-1]) if brought else None
+    return doc
+
+
+def bars_moved(top, gym_rel, lane, now, points):
+    """[(run id, what moved in the bar since that run)] of the points measured under another bar than the prereg `now`
+    holds under the same prereg_id. A point whose prereg git cannot tell says nothing here."""
+    seen, out = {}, []
+    for p in points:
+        p = p if isinstance(p, dict) else {}
+        key = str(p.get("commit") or p.get("run_id"))
+        if key not in seen:
+            then = prereg_then(top, gym_rel, lane, p)
+            seen[key] = bar_moves(then, now) if then and then.get("prereg_id", "") == now.get("prereg_id", "") else []
+        if seen[key]:
+            out.append((p.get("run_id"), seen[key]))
+    return out
+
+
+def aside(old):
+    """The two names of the `git mv` that moves a series aside, as a command line takes them."""
+    stem = new = f"{old}.archived-{time.strftime('%Y%m%d')}"
+    n = 1
+    while (P.root / new).exists():
+        n += 1
+        new = f"{stem}-{n}"
+    return [f'"{p}"' if " " in p else p for p in (old, new)]
+
+
 def series_problem(lane, prereg_doc, files, run_text):
     """Why the starter runner refuses the lane's counted run for its series, as (problems, notes): the series holds
     points measured under another prereg_id or GRADER_VERSION (run.py's series_refusal, read without running a lane)."""
@@ -494,15 +613,13 @@ def series_problem(lane, prereg_doc, files, run_text):
     notes = [] if now["grader"] is not None else [f"{lane}: its GRADER_VERSION cannot be told without running the lane, so it "
                                                   "was not compared with the series"]
     off = [f"{k} {meta.get(k)!r}, now {v!r}" for k, v in now.items() if v is not None and meta.get(k) != v]
+    old, new = aside(shown(path))
     if not off:
-        return [], notes
-    old = shown(path)
-    stem = new = f"{old}.archived-{time.strftime('%Y%m%d')}"
-    n = 1
-    while (P.root / new).exists():
-        n += 1
-        new = f"{stem}-{n}"
-    old, new = (f'"{p}"' if " " in p else p for p in (old, new))
+        moved = bars_moved(P.root, GYM_REL, lane, prereg_doc, points)
+        return [f"{lane}: the bar in {GYM_REL}/prereg/{lane}.json is not the one run {run} was measured under ({'; '.join(m[:4])}), "
+                "and once a run has data no bar moves, in place or by an amendment: no counted run until the bar is put back as "
+                "the series' runs had it, or the grader gives the prereg a new prereg_id and the manager moves the old series "
+                f"aside, outside a freeze, and commits: git mv {old} {new}" for run, m in moved[:1]], notes
     return [f"{lane}: {old} holds {len(points)} point(s) of another instrument ({'; '.join(off)}): no counted run until the "
             f"manager moves it aside, outside a freeze, and commits: git mv {old} {new}"], notes
 

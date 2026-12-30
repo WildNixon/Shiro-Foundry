@@ -499,7 +499,7 @@ Each entry has `name`, `recurring`, `every` or `at`, and `prompt`. `office.py ti
 
 | File | What it is |
 |---|---|
-| `rq.queue.json` | The waiters, in the order they queued: a JSON list. An entry with no `at` waits since its last `beat`; one with neither, or with no `id`, is left out |
+| `rq.queue.json` | The waiters, in the order they queued: a JSON list. An entry with no `at` waits since its last `beat`; one with neither, or with no `id`, is left out. `token` says which process put it there, so a job queued again after `leave` is not the first process's |
 | `rq.lock/` | A folder that exists while the first seat is held. Another seat `S` uses `rq.lock.S/` |
 | `rq.lock/hold.json` | The hold |
 | `rq.last` | The first seat's last release note. Another seat `S` uses `rq.last.S` |
