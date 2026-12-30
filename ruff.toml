@@ -1,0 +1,10 @@
+# `ruff check .` (CI pins the version, .github/workflows/tests.yml). Only rules that find a mistake, none about style:
+# the tools keep their long lines and short names.
+target-version = "py311"
+
+[lint]
+select = [
+    "E9",   # a file that cannot be read or parsed
+    "F",    # pyflakes: names that are not defined, unused imports and variables, f-strings with nothing to fill
+    "PLE",  # pylint's errors
+]

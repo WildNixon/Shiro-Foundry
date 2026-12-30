@@ -5872,7 +5872,6 @@ def _selftest(tmp):
     rc, out = run_cli("appoint", "--name", "mgr-cli", "--session", "local_cli-uuid-1234", at=100)
     expect("appoint warns when --session is local_ + CLAUDE_CODE_SESSION_ID",
            rc == 0 and "CLAUDE_CODE_SESSION_ID" in out and 'get_session "self"' in out, out)
-    mc = badge_of(out) if rc == 0 else ""
     rc, out = run_cli("assign", "MGR-1", "--session", "local_app-5678", at=110)
     expect("assign with the app's id has no warning", rc == 0 and "CLAUDE_CODE_SESSION_ID" not in out, out)
     rc, out = run_cli("assign", "MGR-1", "--session", "local_cli-uuid-1234", at=120)
@@ -6425,7 +6424,6 @@ def _selftest(tmp):
     rc, out = run_f("hire", "--by", mf, "--name", "founder-x", "--role", "founder", "--kind", "session", "--job", "j", "--eta", "30m", at=71)
     expect("nobody is hired as a FOUNDER (or a MANAGER)", rc == 3 and "hire one of BUILDER" in out, out)
     rc, out = run_f("hire", "--by", mf, *hire_args, at=72)
-    tf = badge_of(out) if rc == 0 else ""
     expect("with a founder and a manager on the clock, the first hire is crew 1 of 2: neither counts",
            rc == 0 and "crew 1 of 2" in out, out)
     for cmd_args in (("amend", "TMP-01", "--by", f2, "--job", "x"), ("end-shift", "--by", f2), ("brief", "TMP-01", "--by", f2),

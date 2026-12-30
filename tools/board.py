@@ -2588,7 +2588,7 @@ def pulse_html(gm, named=()):
                 f'before</th></tr></thead><tbody>{size}</tbody></table></div>' if size else '<p class="meta">No size in the last pulse.</p>')
             + f'</div>\n</div>\n<div class="two" style="margin-top:12px">\n  <div class="card"><h3>Open questions '
             f'({len(gm["open"]) + len(gm["escalated"])})</h3>' + (f'<ul class="notes">{qs}</ul>' if qs else '<p>None waiting.</p>')
-            + f'</div>\n  <div class="card"><h3>Last corrective actions</h3>'
+            + '</div>\n  <div class="card"><h3>Last corrective actions</h3>'
             + (f'<ul class="notes">{acts}</ul>' if acts else '<p>None logged.</p>') + "</div>\n</div>\n\n")
 
 

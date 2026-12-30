@@ -1,22 +1,50 @@
 #!/usr/bin/env python3
 """Run every selftest and test file in the repository, several at a time.
 
-    python tests/run_all.py [--keep-going] [--jobs N]      (N: default half the processors, at most 6; 1: in turn)
+    python tests/run_all.py [--keep-going] [--jobs N]      (N: default the processors, at most 8; 1: in turn)
 
 Each tool's `selftest` and each file under tests/ and hooks/test_*.py runs in its own process with the same
-interpreter. Every one works in temp folders only. Exit 1 when any failed.
+interpreter. Every one works in temp folders only. The longest start first, so the whole run takes about as long as
+its longest entry, which the last line names. An entry that waits on real seconds (TIMED) takes two of the N places
+while it runs, so a full machine does not make it late. Lines print in a fixed order whatever the order the entries
+end in. Exit 1 when any failed.
 """
 
 import os
 import subprocess
 import sys
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SELFTESTS = ["foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py", "journal.py", "plan_flow.py",
              "lanes_for.py", "sweep.py", "gm.py"]
+# About how many seconds each long entry takes, for the order they start in: only the order rests on it, never a
+# limit. An entry that is not here counts as OTHER, so a new test starts after these and before the short ones.
+SECONDS = {"tools/office.py selftest": 120, "tools/rq.py selftest": 55, "tests/board_edits_test.py": 45,
+           "tests/lock_test.py": 37, "tests/sweep_test.py": 25, "tools/sweep.py selftest": 22,
+           "tools/journal.py selftest": 21, "tools/foundry_profile.py selftest": 1, "tools/founder.py selftest": 1,
+           "tools/board.py selftest": 1, "tools/plan_flow.py selftest": 1, "tools/lanes_for.py selftest": 1,
+           "tools/gm.py selftest": 1, "tools/flow.py selftest --logic": 1, "hooks/no_python_stdin.py selftest": 1,
+           "tests/py311_syntax_test.py": 1}
+OTHER = 10
+# These start jobs, stop them and wait for what they leave, against limits in real seconds.
+TIMED = {"tools/rq.py selftest", "tools/sweep.py selftest", "tests/sweep_test.py", "tests/lock_test.py"}
+
+
+def default_jobs(cpus=None):
+    """One place a processor, at most 8: past that the longest entry decides the time, not the places."""
+    return max(1, min(8, cpus or os.cpu_count() or 2))
+
+
+def next_entry(waiting, free, jobs):
+    """The place in `waiting` (longest first) of the entry to start now with `free` places, or None. A TIMED entry
+    takes two places (one when there is only one); a shorter entry may pass it while just one is free."""
+    for i, name in enumerate(waiting):
+        if (min(2, jobs) if name in TIMED else 1) <= free:
+            return i
+    return None
 
 
 def main(argv):
@@ -36,7 +64,7 @@ def main(argv):
     env = {k: v for k, v in os.environ.items() if not k.startswith("FOUNDRY_")}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
-    jobs = int(argv[argv.index("--jobs") + 1]) if "--jobs" in argv[:-1] else max(1, min(6, (os.cpu_count() or 2) // 2))
+    jobs = max(1, int(argv[argv.index("--jobs") + 1])) if "--jobs" in argv[:-1] else default_jobs()
     failed = []
 
     def one(args):
@@ -51,10 +79,44 @@ def main(argv):
             summary = []
         return code, out, summary, time.time() - t0
 
-    pool = ThreadPoolExecutor(max_workers=max(1, jobs))
-    waits = [(name, pool.submit(one, args)) for name, args in runs]
-    for name, w in waits:  # reported in order, each as soon as it and those before it have ended
-        code, out, summary, took = w.result()
+    done, change, stop = {}, threading.Condition(), threading.Event()
+    args_of, started = dict(runs), time.time()
+
+    def work(name, places):
+        nonlocal free
+        try:
+            result = one(args_of[name])
+        except BaseException as e:  # the entry could not be started: that is a failure of it, never a wait for ever
+            result = 125, f"could not be run ({type(e).__name__}: {e})", [], 0.0
+        with change:
+            done[name] = result
+            free += places
+            change.notify_all()
+
+    free = jobs
+
+    def start_all():
+        nonlocal free
+        waiting = sorted(args_of, key=lambda n: (-SECONDS.get(n, OTHER), n))
+        with change:
+            while waiting and not stop.is_set():
+                i = next_entry(waiting, free, jobs)
+                if i is None:
+                    change.wait()
+                    continue
+                name = waiting.pop(i)
+                places = min(2, jobs) if name in TIMED else 1
+                free -= places
+                threads.append(threading.Thread(target=work, args=(name, places), daemon=True))
+                threads[-1].start()
+
+    threads = []
+    starter = threading.Thread(target=start_all, daemon=True)
+    starter.start()
+    for name, _ in runs:  # reported in this order, each as soon as it and those before it have ended
+        with change:
+            change.wait_for(lambda: name in done)
+        code, out, summary, took = done[name]
         last = (summary or out.strip().splitlines() or ["(no output)"])[-1][:150]
         print(f"{'ok  ' if code == 0 else 'FAIL'} {name:<34} {took:6.1f}s  {last}", flush=True)
         if code != 0:
@@ -67,8 +129,16 @@ def main(argv):
                 print(f"::error title={name} (exit {code})::{text}", flush=True)
             if "--keep-going" not in argv:
                 break
-    pool.shutdown(cancel_futures=True)
+    with change:
+        stop.set()
+        change.notify_all()
+    starter.join()
+    for t in threads:  # those in flight clean up their temp folders before this ends
+        t.join()
     print(f"\n{len(runs) - len(failed)} of {len(runs)} passed" + (f"; failed: {', '.join(failed)}" if failed else ""))
+    longest = max(done, key=lambda n: done[n][3])
+    print(f"{time.time() - started:.0f}s with --jobs {jobs}; the longest entry: {longest}, {done[longest][3]:.0f}s "
+          "(no number of jobs makes the run shorter than that)")
     return 1 if failed else 0
 
 

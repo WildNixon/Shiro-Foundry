@@ -584,10 +584,11 @@ For someone changing the tools, in the Foundry repository:
 python tests/run_all.py --keep-going
 ```
 
-It runs, several at a time (`--jobs N`; `--jobs 1` for one after another), every tool's `selftest`, the two hooks' selftests, and every file under `tests/` and `hooks/test_*.py`, each in its own process, in temp folders only. Exit 1 when any failed; without `--keep-going` it stops at the first failure. CI runs the same line.
+It runs, several at a time (`--jobs N`, by default one for each processor and at most 8; `--jobs 1` for one after another), every tool's `selftest`, the two hooks' selftests, and every file under `tests/` and `hooks/test_*.py`, each in its own process, in temp folders only. Exit 1 when any failed; without `--keep-going` it stops at the first failure. The longest entries start first, and an entry that waits on real seconds takes two places while it runs. The last line names the longest entry: the run cannot be shorter than that. CI runs the same line on the three systems, and `ruff check .` once (the rules are in `ruff.toml`, the pinned version in `.github/workflows/tests.yml`).
 
 | File | What it checks |
 |---|---|
+| `tests/run_all_test.py` | The suite's runner: the order entries start and print in, a failure, the longest entry |
 | `tests/py311_syntax_test.py` | Every Python file in the repository is Python 3.11 syntax |
 | `tests/office_wall_test.py` | The hand-in wall between builder and grader: the measure's files and a run's records, in a commit or in the branch's tree |
 | `tests/board_edits_test.py` | The board's edit commands, the freeze marker, the stage-exit reader and the starter roadmap |
@@ -596,6 +597,6 @@ It runs, several at a time (`--jobs N`; `--jobs 1` for one after another), every
 | `tests/lessons_test.py` | The commands a real project had to work around: closing a failure, `--help`, a text hand-in, a closed badge, an estimate as a date |
 | `tests/lock_test.py` | Shared files under several processes at once: parallel `board.py` edits, locks left by a process that is gone or held by one that runs, one badge key, a queue waiter after the host slept |
 | `tests/sweep_gym_test.py` | The sweep and the starter gym together: two lanes through the real runner, a command that is not found, a killed one |
-| `tests/sweep_test.py` | The sweep: its selftest, then a scratch shared resource, the freeze, a stop |
+| `tests/sweep_test.py` | The sweep beyond its selftest: a scratch shared resource, the freeze, a stop |
 | `tests/gym_init_test.py` | `gym_init.py` and the gym it starts: the selftest, a dev run and counted runs through its `run.py` |
 | `tests/test_flow_graph.py`, `tests/test_plan_flow.py` | The road graph asset and the plan charts, and the structure of the built pages |

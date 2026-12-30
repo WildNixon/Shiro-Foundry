@@ -787,7 +787,7 @@ def selftest():
             check("a lock whose process runs is not stale after minutes; past the hard limit it is",
                   not lock_stale(live, LOCK_UNKNOWN_S + 60) and lock_stale(live, LOCK_HARD_S + 1))
             check("a lock that cannot be checked (another host, an old tool's bare pid) goes stale by time alone",
-                  not lock_stale(f"1 otherhost 0 x", 30) and lock_stale(f"1 otherhost 0 x", LOCK_UNKNOWN_S + 1)
+                  not lock_stale("1 otherhost 0 x", 30) and lock_stale("1 otherhost 0 x", LOCK_UNKNOWN_S + 1)
                   and not lock_stale("4242", 30) and lock_stale("4242", LOCK_UNKNOWN_S + 1))
             lk.write_text("fresh holder\n", encoding="utf-8")
             check("breaking removes only the lock that was judged stale, never one taken since",

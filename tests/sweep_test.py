@@ -2,9 +2,9 @@
 
     <python> tests/sweep_test.py
 
-Runs the tool's own selftest (a project with no shared resource: the clean-tree stop, the queued-at check both
-ways, a lane's failure not stopping the sweep, the out-folder refusals, the cut-off lane, the freeze on and off),
-then the cases that need more:
+The cases that need more than the tool's own selftest, which tests/run_all.py runs beside this file (a project with no
+shared resource: the clean-tree stop, the queued-at check both ways, a lane's failure not stopping the sweep, the
+out-folder refusals, the cut-off lane, the freeze on and off):
 - a scratch shared resource: each lane goes through the queue as <badge id>-sweep at prio 0 holding every seat,
   the sweep's own freeze is on for the whole run and off after it, the seats are free afterwards;
 - a lane the queue refuses, or fails before running, stops the sweep (exit 6) and is recorded as not run, whatever
@@ -49,10 +49,6 @@ def main() -> int:
             return Path(path).read_text(encoding="utf-8", errors="replace")
         except OSError:
             return ""
-
-    st = subprocess.run([sys.executable, str(TOOLS / "sweep.py"), "selftest"], capture_output=True, text=True, timeout=600)
-    print(st.stdout.strip().splitlines()[-1] if st.stdout.strip() else st.stderr.strip())
-    expect("the tool's own selftest passes", st.returncode == 0, st.stdout[-2000:] + st.stderr[-2000:])
 
     # resolved at once: a temp folder is often reached through a link or a short name, and a child's cwd comes
     # back under the real spelling

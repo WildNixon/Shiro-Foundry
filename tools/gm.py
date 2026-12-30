@@ -213,7 +213,6 @@ def all_shifts(d: Desk, st: dict) -> list:
         out.append(dict(cur, where="current")); seen.add(cur.get("id"))
     for q in st.get("queue") or []:
         out.append(dict(q, where="queued")); seen.add(q.get("id"))
-    done = {l.get("shift") for l in st.get("log") or [] if isinstance(l, dict)}
     for f in sorted(glob.glob(str(d.handoff / "shifts" / "*.json"))):
         try:
             s = json.loads(Path(f).read_text(encoding="utf-8-sig"))

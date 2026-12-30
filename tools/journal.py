@@ -747,8 +747,8 @@ def cmd_take(a, d, now):
             got.append(f"J{n} taken from {r['crew']} {r['id']} ({kind}): {r['what']}")
         render_md(d, now)
     print("\n".join(got))
-    print(f"  each is open: plan it in this crew's form (plan), or close it: covered (--note names the rule that already "
-          f"says it) or dropped (--note says why it cannot happen here)")
+    print("  each is open: plan it in this crew's form (plan), or close it: covered (--note names the rule that already "
+          "says it) or dropped (--note says why it cannot happen here)")
     if len(rows) > len(got):
         print(f"  {len(rows) - len(got)} more wait (journal.py take)")
     return 0

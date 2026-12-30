@@ -733,7 +733,7 @@ def selftest() -> int:
                 f"rm {g}", f"rm -f {g} {l}", f"mv {g} /tmp/x", f"cp /tmp/x {g}", f"git checkout -- {g}",
                 f"git restore {l}", f"git -C . checkout main -- {g}", f"Set-Content -Path {g} -Value x",
                 f"'x' | Out-File {g}", f"Add-Content {l} 'x'", f"Remove-Item {g}", f"Copy-Item x.json {g}",
-                f"cd docs/flow && rm road.graph.json", f"truncate -s 0 {l}", f"ls; echo x 2> {g}",
+                "cd docs/flow && rm road.graph.json", f"truncate -s 0 {l}", f"ls; echo x 2> {g}",
                 f"git stash push {g}", f"perl -pi -e 's/a/b/' {g}", f"cat <<EOF > {g}\n{{}}\nEOF"]
     good_cmds = [f"cat {g}", f"git show main:{g}", f"git log -- {g} {l}", f"git diff {g}", f"git add {g} {l}",
                  f"git commit -m \"Map: graph edit 12 (M2 after M1)\" {g} {l}", f"grep -n M2 {g}", f"cp {g} /tmp/copy.json",
@@ -811,7 +811,7 @@ def selftest() -> int:
                  f"bash -c \"rm {g}\"", f"sh -c 'rm {g}'", f"powershell -Command \"Remove-Item {g}\"",
                  "cmd /c \"del docs\\flow\\road.graph.json\"", "powershell -NoProfile -Command \"Remove-Item -Recurse docs/flow\"",
                  "bash -lc \"cd docs/flow && rm *\"", f"eval \"rm {g}\"", f"pwsh -NoLogo -NonInteractive -c \"Set-Content {g} x\"",
-                 f"sudo sh -c 'echo x > {g}'", f"bash -c \"sh -c 'rm {g}'\"", f"wsl bash -c \"rm -rf docs/flow\"",
+                 f"sudo sh -c 'echo x > {g}'", f"bash -c \"sh -c 'rm {g}'\"", "wsl bash -c \"rm -rf docs/flow\"",
                  f"Invoke-Expression \"Remove-Item {g}\"", f"bash --noprofile --norc -e -u -x -v -o pipefail -c \"rm {g}\"",
                  # an escaped quote does not turn the rest of the line into a message
                  f"echo \"5\\\" pipe\"; rm {g}; echo \"x y\"", f"echo 5\\\" pipe; rm {g}; echo \"x y\"",
@@ -843,13 +843,13 @@ def selftest() -> int:
         f"git reset -q -- {g} {l}", f"git restore -S {l}",
         # a commit message is never a command, on one line or many
         f"git commit -m \"Map: graph edit 12\n\nnever rm {g} by hand\nsecond line\"",
-        f"git commit -am 'first line\n\nrm -rf docs/flow would be refused\n' && git status",
+        "git commit -am 'first line\n\nrm -rf docs/flow would be refused\n' && git status",
         f"git commit --message=\"do not\nrm {g}\" {g}", f"git commit -m \"rm {g}\"", f"git tag -a v1 -m \"cp x {g}\"",
         # a quoted text after -c that is no shell's command
         "grep -c \"rm docs/flow\" notes.md", "bash run.sh | grep -c \"rm docs/flow\"", f"python -c \"print('rm {g}')\"", "git -c \"user.name=rm docs/flow\" status",
         # the copy the other way round, with the same trailing words
         f"cp {g} /tmp/copy.json 2>/dev/null", f"cp {g} /tmp/copy.json --force", f"Copy-Item {g} C:/tmp/copy.json -Force",
-        f"copy docs\\flow\\road.graph.json C:\\tmp\\copy.json /Y", f"cp {g} /tmp/copy.json # keep a copy",
+        "copy docs\\flow\\road.graph.json C:\\tmp\\copy.json /Y", f"cp {g} /tmp/copy.json # keep a copy",
         f"sed -n 1,5p {g}", f"sed -e s/a/b/ {g} | head", f"perl -ne 'print' {g}", f"git --no-pager diff {g}",
         f"git --no-pager log -- {g}", f"bash -c \"cat {g}\"", f"powershell -Command \"Get-Content {g}\"",
         "bash -c \"ls docs/flow\"", f"echo \"5\\\" pipe\"; cat {g}; echo \"x y\""]
