@@ -31,6 +31,7 @@ In a project that already has these files, it says so and leaves them:
 ```
 kept    .foundry/foundry.toml (it exists)
 kept    .foundry/rules.md (it exists)
+kept    .foundry/gm.toml (it exists)
 kept    docs/ROADMAP.md (it exists)
 kept    docs/progress/state.json (it exists)
 ```

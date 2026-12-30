@@ -19,7 +19,7 @@ A workflow is a script that starts many subagents at once, with loops and condit
 
 1. **A workflow is a temp that hires temps.** It fits reading jobs: reviews, research, triage, the roadmap audit. It never grades, merges, or edits the roadmap, for the reason a grader is never a temp today.
 2. **Most of the theory is already a Foundry rule.** One owner per file is the frame rule. The gym is the cheap, exact verifier that generate-and-filter needs. The round cap of plan 12 is the guard a loop needs when it does not converge. The road graph is the dependency graph. The notes give these rules a reason, and in four places they show a gap.
-3. **The four gaps.** Nothing counts a workflow's agents against the headcount or the week's usage. Findings from parallel readers are merged by hand, in prose. A loop has a cap in the skill's text and no tool that watches it. Effort is set by whoever opened the session, with no profile key.
+3. **The four gaps.** Nothing counts a workflow's agents against the headcount or the week's usage. Findings from parallel readers are merged by hand, in prose. A loop has a cap in the skill's text and no tool that watches it. Effort is set by whoever opened the session, with no profile key. Plans 13, 14, 16 and 17 closed the four in 0.4.0.
 4. **The biggest risk is not cost. It is a workflow's verdict being read as a grade.** Eight agents of one model agreeing is one opinion, not eight.
 
 ## Corrections to the notes
@@ -48,7 +48,7 @@ Two smaller ones. The cost of filling a prompt is given as growing with the squa
 | Pause and resume | The hand-off entry, the time clock, held edits replayed after a freeze | `office.py handoff`, `board.py` |
 | A generator and a critic | A builder and a reviewer who had no part in the change | the hire cards |
 | A verifier that is cheap and exact | A gym lane with its prereg | `gym` |
-| A termination guard | The round cap (plan 12, step 5) | not built |
+| A termination guard | The round cap, stated before round one | `board.py rounds` |
 | Re-planning from what came back | The manager at a block end, inside the shift. The shape of the road is the founder's | `board.py`, `flow.py graph` |
 
 Three Foundry rules have no counterpart in the notes, and each one limits what a workflow may do.

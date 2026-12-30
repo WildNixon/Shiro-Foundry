@@ -116,7 +116,7 @@ A node has typed pins: a milestone's `done` links to another's `after`; a decisi
 | The last edit was wrong | `flow.py graph undo --by LINE` |
 | `graph verify` says the asset is one edit behind its log (a run was cut short), or TAMPERED and you know why | `flow.py graph repair --by LINE`: the asset is written again from the log |
 
-Only the manager on the clock and the founder edit it, with their badge line. An edit writes tracked files, so in the main checkout every edit command is refused (exit 3) while a freeze is on or a counted run or sweep is in the queue ([concepts.md](concepts.md#the-freeze-during-a-counted-run)). Anyone reads it, at any time:
+Only the manager, the founder and the current G.M. (while on the clock) edit it, with their badge line. An edit writes tracked files, so in the main checkout every edit command is refused (exit 3) while a freeze is on or a counted run or sweep is in the queue ([concepts.md](concepts.md#the-freeze-during-a-counted-run)). Anyone reads it, at any time:
 
 ```
 python scripts/foundry/flow.py graph trace M3 --up
@@ -174,10 +174,10 @@ python scripts/foundry/plan_flow.py new store --title "The store" --question "On
 
 ```
 wrote ~/myproject/docs/flow/store.plan.toml
-next: write its stages, steps and decisions, then `plan_flow.py selftest store` and `plan_flow.py build store`
+next: write its stages, steps and decisions, then `plan_flow.py selftest store` and `plan_flow.py build store --by "<your line>"`
 ```
 
-`new` writes the file from a template whose comments explain each key. NAME is lower-case letters, digits and dashes. In the main checkout, `new` and `build` take the manager's badge or the founder's; in a worktree no badge is asked.
+`new` writes the file from a template whose comments explain each key. NAME is lower-case letters, digits and dashes. In the main checkout, `new` and `build` take the badge of the manager, the founder or the current G.M.; in a worktree no badge is asked.
 
 ### The plan file
 

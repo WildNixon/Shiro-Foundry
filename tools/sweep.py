@@ -46,7 +46,8 @@ outright. Such a lane carries "no verdict (exit <n>: <what the code means>)".
 What a lane's command is told. FOUNDRY_SWEEP in its environment is this sweep's folder. The sweep commits nothing
 between lanes, so from the second lane on the records of the lanes before it are in the tree, uncommitted; a
 runner that refuses a tree that is not clean leaves the run's records out of that check when FOUNDRY_SWEEP is set
-(the scaffolded runner does). The sweep itself still checks everything else before and after every lane.
+(the runner scaffolded since 0.4.0 does; an older gym/run.py must be replaced). The sweep itself still checks
+everything else before and after every lane.
 
 The shared resource. When the profile names one, each lane runs as
 `rq.py run --id <badge id>-sweep --prio 0 --all-seats --max <max-per-lane> --job "counted sweep: <lane>" -- <command>`,

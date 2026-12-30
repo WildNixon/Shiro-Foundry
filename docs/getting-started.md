@@ -12,7 +12,7 @@ This page takes a project from nothing to a first working shift. The output show
 
 - **Claude Code.** The manager's routine (starting sessions, bench sessions, timers, messages between sessions) is written for the desktop app. The tools themselves are plain Python and run anywhere.
 - **Python 3.11 or newer.** The tools read TOML with `tomllib`. No packages are needed. `segno` is optional: with it, each badge also gets a QR plate drawn as an SVG.
-- **git.** The crew works in worktrees of one repository, and every worktree finds the shared office through git's common dir.
+- **git.** The crew works in worktrees of one repository, and every worktree finds the shared office through git's common dir. The project's folder is a git repository before the first step: `git init -b main ~/myproject` makes a new one. When its main branch has another name, set `main_branch` in the profile once `founder.py init` has written it.
 
 ## Install
 
@@ -51,8 +51,7 @@ It refuses (exit 2, nothing written) on a Python older than 3.11, when `--projec
 Its last lines:
 
 ```
-77 new, 0 replaced, 0 already current, 0 kept as they were
-Hooks copied. To switch them on, add the block from .../hooks/settings.example.json to ~/myproject/.claude/settings.json yourself.
+72 new, 0 replaced, 0 already current, 0 kept as they were
 
 Next:
   python "~/myproject/scripts/foundry/founder.py" init --project "<name>"
@@ -70,8 +69,9 @@ python scripts/foundry/founder.py init --project "My Project"
 ```
 wrote   .foundry/foundry.toml: the profile; fill in the limits with the user
 wrote   .foundry/rules.md: the rules file; replace each bracketed line or delete it
+wrote   .foundry/gm.toml: what the G.M.'s desk measures; a project with no G.M. can leave it as it is
 wrote   docs/ROADMAP.md: a starter roadmap in the shape the tools read
-added   .gitignore: /out/foundry/, /out/flow/, /.claude/worktrees/, /out/sweeps/
+added   .gitignore: /out/foundry/, /out/flow/, /.claude/worktrees/, /out/sweeps/, __pycache__/
 wrote   docs/progress/state.json: the starter state (board.py init)
 
 Next: `founder.py doctor`, then the goal and the requirements with the user (/foundry-founder found).
@@ -102,26 +102,29 @@ ok      python 3.14.3 (...)
 ok      profile ~/myproject/.foundry/foundry.toml
 ok      tools: all 24 present in scripts/foundry
 ok      tool gm.py present (optional)
-ok      installed: version 0.4.0, all 77 files as install.py wrote them
+ok      installed: version 0.4.0, all 72 files as install.py wrote them
 ok      skill foundry-founder (project)
 ok      skill foundry-manager (project)
 ok      skill foundry-employee (project)
 ok      skill foundry-flow (project)
 ok      skill foundry-bench (project)
 ok      skill gym (project)
+ok      skill foundry-gm (project)
+ok      skill foundry-shift (project)
 ok      paths.office (out/foundry) is outside git's view
 ok      paths.flow_out (out/flow) is outside git's view
+ok      main_branch main
 ok      state docs/progress/state.json
 note    roadmap docs/ROADMAP.md is still the starter: the founder has not written it
 note    no shared resource named: rq.py and the queue's freeze are off
-note    hook graph_readonly.py is in .claude/hooks but .claude/settings.json does not run it
-note    hook no_python_stdin.py is in .claude/hooks but .claude/settings.json does not run it
+note    hook graph_readonly.py not installed: the road graph's files are protected only by the rule
+note    hook no_python_stdin.py not installed (only needed where the shell hangs on python stdin)
 ok      segno is installed: badges get QR plates
 
 doctor: 0 problem(s), 4 note(s)
 ```
 
-`doctor` exits 1 when it printed a `PROBLEM` line. A `note` is not a problem. `doctor --selftest` also checks the project's roadmap, road graph and plans (`flow.py selftest`, `plan_flow.py selftest`); the tools' own tests are in the Shiro Foundry repository. Run before `init`, the missing state and roadmap are PROBLEM lines; that is expected. The PROBLEM lines are explained in [troubleshooting.md](troubleshooting.md#doctors-problem-lines).
+`doctor` exits 1 when it printed a `PROBLEM` line. A `note` is not a problem. `doctor --selftest` also checks the project's roadmap, road graph and plans (`flow.py selftest`, `plan_flow.py selftest`); the tools' own tests are in the Shiro Foundry repository. Run before `init`, the missing state and roadmap are PROBLEM lines; that is expected. In a repository with no commit yet, so is `main_branch`: no worktree can be cut from an empty branch. That line goes with your first commit, at the end of the next section. The PROBLEM lines are explained in [troubleshooting.md](troubleshooting.md#doctors-problem-lines).
 
 ## Start the gym
 
@@ -296,7 +299,7 @@ python scripts/foundry/flow.py graph confirm M1 M2 --why "the store needs the ap
 graph edit 2 by FDR-1: confirmed M1.done → M2.after  [the store needs the app to start]
 ```
 
-**The first shift.** Blocks go in from a JSON file. Each block has a `time`, a `title` and a `done_when`; the block that runs the counted gym carries `checkpoint`.
+**The first shift.** Blocks go in from a JSON file. Each block has a `time`, a `title` and a `done_when`; the block that runs the counted gym carries `checkpoint`. The file goes in the office's folder, which git ignores: an untracked file left in the main checkout stops a counted run.
 
 ```json
 [
@@ -307,7 +310,7 @@ graph edit 2 by FDR-1: confirmed M1.done → M2.after  [the store needs the app 
 ```
 
 ```
-python scripts/foundry/board.py shift blocks --file blocks.json
+python scripts/foundry/board.py shift blocks --file out/foundry/blocks.json
 python scripts/foundry/board.py milestone set M1 --status in-progress
 ```
 
@@ -435,14 +438,15 @@ usage 12% recorded (1 point(s) this week)
 
 ### 4. Hire by title
 
-Each hire is one badge, one title, one job and one set of files. `--kind session` is a session you can open and steer. `--kind temp` is a subagent inside the manager's turn.
+Each hire is one badge, one title, one job and one set of files. `--kind session` is a session you can open and steer. `--kind temp` is a subagent inside the manager's turn. `--force-files` is there because `src/` does not exist yet and this job creates it: without it a `--files` path whose folder is missing is refused, as a likely typo.
 
 ```
-python scripts/foundry/office.py hire --by "<the manager's line>" --name m1-builder --title builder --kind session --job "M1: the app starts and shows one screen; write the G1 contract first" --eta 3h --lane G1 --files "src/, gym/contracts/G1-artifacts.md" --done-when "the contract is committed; the app starts; a dev run is dry-graded GO by the G1 grader"
+python scripts/foundry/office.py hire --by "<the manager's line>" --name m1-builder --title builder --kind session --job "M1: the app starts and shows one screen; write the G1 contract first" --eta 3h --lane G1 --files "src/, gym/contracts/G1-artifacts.md" --force-files --done-when "the contract is committed; the app starts; a dev run is dry-graded GO by the G1 grader"
 ```
 
 ```
 hired EMP-01 m1-builder (builder, session); crew 1 of 4 on start
+  ! --force-files: --files 'src/' matches no file and src/ does not exist in the main checkout: check the path (amend --set-files replaces the list)
 badge: FB1 ID:EMP-01 NAME:M1-BUILDER ROLE:BUILDER KIND:SESSION SHIFT:START SLOT:SWING ISSUED:1795554920 SIG:6TNBQE54VOAJ33GL
 
 --- brief (paste into start_session's prompt or the Agent prompt) ---
@@ -595,7 +599,7 @@ hand-in check for EMP-01: READY (0 problem(s), 0 warning(s))
   then: clock-out --result … --commits d1b7df33
 ```
 
-**Clock out.** `--result` is `done`, `partial`, `failed` or `handed-off`.
+**Clock out.** `--result` is `done`, `partial`, `failed`, `handed-off` or `cancelled` (a badge hired by mistake and never used).
 
 ```
 python ~/myproject/scripts/foundry/office.py clock-out --badge "<the builder's line>" --result partial --note "the app starts; config-folder fix reported as R7" --commits d1b7df33
@@ -741,27 +745,27 @@ approved by the user ('Yes, fix J1 next slot.'): J1
 
 ### 9. The hand-off
 
-You type `/foundry-manager shift-change`, or the manager's hand-off timer fires. The manager closes the slot.
+You type `/foundry-manager shift-change`, or the manager's hand-off timer fires. The manager closes the slot. The crew list goes in the office's folder too, out of git's view.
 
 ```
-python scripts/foundry/office.py end-shift --by "<the manager's line>" --out crew.json
+python scripts/foundry/office.py end-shift --by "<the manager's line>" --out out/foundry/crew.json
 ```
 
 ```
-end of slot swing (14:00-22:00) by MGR-1; temps clocked out: none
+end of slot swing (14:00-22:00) by MGR-1; temps and workflows clocked out: none
   the log entry's crew field:
 [
  "EMP-01 m1-builder (builder, local_...): partial, 0.0 h",
  "EMP-02 g1-grader (grader): on the clock 0%, 0.0 h"
 ]
-  wrote the crew list to crew.json
+  wrote the crew list to out/foundry/crew.json
 then: clock MGR-1 out (clock-out --badge ... --result done|handed-off) after the hand-off entry is written
 ```
 
 The log entry, the rota entry and Now:
 
 ```
-python scripts/foundry/board.py log add --by MGR-1 --title "Swing: M1 skeleton started" --slot swing --done "the app starts (d1b7df33) | D2 answered" --not-done "the G1 contract | the grader has no session yet | the roadmap's D2 row (the founder's)" --next "start the grader; write the contract" --crew-file crew.json
+python scripts/foundry/board.py log add --by MGR-1 --title "Swing: M1 skeleton started" --slot swing --done "the app starts (d1b7df33) | D2 answered" --not-done "the G1 contract | the grader has no session yet | the roadmap's D2 row (the founder's)" --next "start the grader; write the contract" --crew-file out/foundry/crew.json
 python scripts/foundry/board.py rota set --date 2026-11-24 --slot swing --shift start --manager MGR-1
 python scripts/foundry/board.py now --headline "M1 skeleton in work" --position "block 1 of 3: the contract is next" --tree auto
 ```

@@ -60,10 +60,12 @@ These pages describe the tools and the ideas. The routine itself, step by step, 
 | Skill | For |
 |---|---|
 | `foundry-founder` | Founding a project, the roadmap audit, planning a push, the decision register |
+| `foundry-gm` | The general manager's desk: the pulse, the manager's questions, corrections inside the roadmap |
 | `foundry-manager` | Running a rota slot: start, direct, block end, shift change |
 | `foundry-employee` | Every hire: clock in, work inside the brief, report failures, hand in, clock out |
 | `foundry-flow` | The charts: who edits and who reads |
 | `foundry-bench` | An idle session proves it is cleared and reports ready for its next badge |
+| `foundry-shift` | A watch of the slots that reports and directs nobody |
 | `gym` | Building, running, grading and auditing a measure |
 
 Where a page here and a tool disagree, the tool is right: each tool's module docstring is its own command reference.
