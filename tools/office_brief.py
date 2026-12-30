@@ -152,6 +152,15 @@ def flagged_of(title):
     return {"model": str(t.get("model") or "").strip(), "trailer": str(t.get("trailer") or "").strip()}
 
 
+def other_trailer(message, trailer):
+    """The line of a commit's message that names another model than the flagged `trailer` does (the same key, another
+    value), or '' when there is none."""
+    key = re.match(r"([A-Za-z0-9][A-Za-z0-9-]*)\s*:", trailer)
+    lines = [ln.strip() for ln in message.splitlines()]
+    return next((ln for ln in reversed(lines) if key and ln != trailer
+                 and re.match(re.escape(key.group(1)) + r"\s*:\s*\S", ln, re.I)), "")
+
+
 def model_of(rec):
     """(model id, where it comes from) for a badge, or ('', ''): the hire's own --model, else [flagged.<title>]'s
     model, else the profile's [models] by title, then by role."""
@@ -526,9 +535,9 @@ def write_start_here(d, rec, text):
             f"{root} needs one line: \"Read {f.as_posix()} and do it.\")")
 
 
-def manager_now_line():
+def manager_now_line(temp=False):
     """The manager and its session as the roster has them when the brief is printed, not the id the hiring manager
-    pasted at hire, which goes stale at the next change of manager."""
+    pasted at hire, which goes stale at the next change of manager. A temp gets no word on messages: it can send none."""
     try:
         roster = read_roster(office_dir())
     except (OSError, ValueError):
@@ -538,7 +547,8 @@ def manager_now_line():
     now = now_ts()
     when = hhmm(now)
     if not m:
-        return f"Manager at {when} (this print): none appointed in the roster; check office.py roster before you message one."
+        return f"Manager at {when} (this print): none appointed in the roster" + (
+            "." if temp else "; check office.py roster before you message one.")
     # the roster keeps the last appointed manager after it clocks out, so say its status
     try:
         status = next((b["status"] for b in crew(office_dir(), now)["badges"] if b["id"] == m["id"]), "unknown")
@@ -546,11 +556,11 @@ def manager_now_line():
         status = "unknown"
     if status in ("OUT", "REVOKED"):
         return (f"Manager at {when} (this print, from the roster): none on the clock; the last appointed, {m['id']} "
-                f"{m.get('name', '')} (session {m.get('session') or 'not recorded'}), is {status}. Check office.py roster "
-                "for the manager on the clock before you message one.")
+                f"{m.get('name', '')} (session {m.get('session') or 'not recorded'}), is {status}." + ("" if temp else
+                " Check office.py roster for the manager on the clock before you message one."))
     return (f"Manager at {when} (this print, from the roster): {m['id']} {m.get('name', '')} ({status}), session "
-            f"{m.get('session') or 'not recorded'}. A session id pasted with this brief may be older: check office.py roster "
-            "before you message the manager.")
+            f"{m.get('session') or 'not recorded'}." + (" You cannot message it: your final message is your hand-back." if temp
+            else " A session id pasted with this brief may be older: check office.py roster before you message the manager."))
 
 
 def branch_line():
@@ -569,7 +579,7 @@ def branch_line():
             f"{mb}. `office.py me` prints the branch you are on.")
 
 
-def base_check_lines(shas):
+def base_check_lines(shas, ask_how="Ask the manager for the right sha before you start"):
     """where each commit of hire's --base-check stands against main_branch(), the branch the worktree is cut
     from, read when the brief is printed. Only merge-base's exit 0 says present. rev-parse exits 1 for a commit git does
     not know; any other failure is NOT CHECKED. rev-parse also takes a branch or tag with a hex name: its sha gives it away."""
@@ -583,7 +593,7 @@ def base_check_lines(shas):
     for s in shas:
         rc, sha = ask("rev-parse", "-q", "--verify", s + "^{commit}") if re.fullmatch(r"[0-9a-fA-F]{4,64}", s) else (1, "")
         if rc == 1 or rc == 0 and not sha.startswith(s.lower()):
-            out.append(f"{s}: UNKNOWN, git finds no one commit with this sha. Ask the manager for the right sha before you start.")
+            out.append(f"{s}: UNKNOWN, git finds no one commit with this sha. {ask_how}.")
             continue
         rc = ask("merge-base", "--is-ancestor", sha, mb)[0] if rc == 0 else None
         if rc == 0:
@@ -731,13 +741,13 @@ def lane_collectors(lane, root=None):
 
 def grader_lane_files(lane, root=None):
     """The files a grader hired with --lane owns, as --files text entries (each note in brackets is stripped by
-    owned_patterns): the lane's contract, prereg and lane file, its line in run.py's LANES, its row in the lane-inputs
-    table, and its collectors. Patterns, not a listing, so a new lane's files are owned before they exist. Empty for a
-    lane name that is not a plain word."""
+    owned_patterns): the lane's contract, prereg, series file (`gym_init.py lane add` writes it empty) and lane file,
+    its line in run.py's LANES, its row in the lane-inputs table, and its collectors. Patterns, not a listing, so a new
+    lane's files are owned before they exist. Empty for a lane name that is not a plain word."""
     if not lane or not re.fullmatch(r"[A-Za-z0-9]+", lane):
         return []
     g, lo = gym_rel(), lane.lower()
-    return ([f"{g}/contracts/{lane}-*", f"{g}/prereg/{lane}.json", f"{g}/lanes/{lo}_*.py", f"{g}/lanes/{lo}.py",
+    return ([f"{g}/contracts/{lane}-*", f"{g}/prereg/{lane}.json", f"{g}/series/{lane}.json", f"{g}/lanes/{lo}_*.py", f"{g}/lanes/{lo}.py",
              f"{g}/run.py (its {lane} line in LANES only)", f"{lane_table_rel()} (its [lanes.{lane}] row only)"]
             + lane_collectors(lane, root))
 
@@ -850,8 +860,9 @@ def tests_lines(rec):
     if tools:
         steps.append("the selftest of each crew tool you touch, " + ", ".join(f"`{p.py} {t} selftest`" for t in tools))
     if gym_cmd:
-        steps.append(f"the gym's own selftest, `{gym_cmd}` (every lane's verdict selftest; if it takes over 2 minutes, "
-                     "run it in the background and wait for its notice)")
+        steps.append(f"the gym's own selftest, `{gym_cmd}` (every lane's verdict selftest; " + (
+            "give the command a time limit that covers it)" if rec.get("kind") == "TEMP" else
+            "if it takes over 2 minutes, run it in the background and wait for its notice)"))
     proj_cmd = str(p.get("commands.test") or "").strip()
     if proj_cmd:  # the project's own test command, named once in the profile so every brief carries it
         steps.insert(0, f"the project's tests, `{proj_cmd}`")
@@ -881,9 +892,11 @@ def brief(rec, mgr, state=None):
     """The brief a hire prints. What is the same for every hire of a title comes first, so two briefs of one title
     share their opening (a cached prefix is reused only up to the first text that differs). The lines of the badge
     itself come last, from `Your badge:` on: a line that names the badge, its job, its files or the time of the print
-    goes into `own`, never into `lines`."""
+    goes into `own`, never into `lines`. A temp runs inside the manager's session, cannot message it, and ends when its
+    turn ends: its lines never tell it to message anyone or to end its turn before the hand-back."""
     if rec.get("kind") == "WORKFLOW":
         return workflow_brief(rec, mgr, state)
+    temp = rec.get("kind") == "TEMP"
     p = prof()
     cmd = tool()
     res = res_name()
@@ -909,10 +922,13 @@ def brief(rec, mgr, state=None):
         lines.append(
             f"Every command on {res} goes through its queue (rq.py run), a workaround included, one job at a time "
             "under your badge: the queue refuses a second `run` under an id that waits or holds a seat, so a second "
-            "job can neither replace the first's entry nor be freed by its release. Run the job in the background and "
-            "end your turn: its end wakes you, and the roster shows your queue place meanwhile, so post progress when "
-            "something changes, not to say you still wait. Waiting on another badge's queued job, post once with "
-            "--waiting-on <that badge>.")
+            "job can neither replace the first's entry nor be freed by its release. " + (
+                "Run the job in the foreground, with a time limit on the command that covers its wait and its run: your turn's "
+                "end ends your run, and nothing wakes you after it. A job you cannot wait for, yours or another badge's, goes "
+                "in the hand-back (`--result partial`)." if temp else
+                "Run the job in the background and end your turn: its end wakes you, and the roster shows your queue place "
+                "meanwhile, so post progress when something changes, not to say you still wait. Waiting on another badge's "
+                "queued job, post once with --waiting-on <that badge>."))
     if rec.get("role") == "GRADER" and has_resource():
         lines.append("Waiting on a queued run (the builder's dev run, the manager's counted run): post `progress "
                      "--waiting-on <its badge or queue id>` now, as soon as you wait, not later; until you do, the roster "
@@ -928,6 +944,7 @@ def brief(rec, mgr, state=None):
         branch_line(),
         f"Before you clock out, in your worktree:  {cmd} handin --badge \"<your badge line>\" [--file <your report> | "
         "--text \"<your report>\" if you cannot write a file]",
+        "At the end: hand in, clock out, and give your report as your final message." if temp else
         "At the end: hand in, clock out, message the manager, and stop. Never clear yourself (auto mode refuses it): "
         "the manager retitles a bench and the user /clears it.",
         REFUSAL_LINE,
@@ -940,11 +957,16 @@ def brief(rec, mgr, state=None):
                      "checkout, not even a report: commit in your own worktree.")
     lines += [
         f"You never hire, start sessions, appoint, promote, or edit {p.rel('state')} or the map.",
-        "If blocked, message the manager on the clock, not the session that started you: managers change every slot, and",
-        f"    {cmd} roster      names the current one and its session.",
     ]
-    if rec.get("kind") == "TEMP":
+    if not temp:
         lines += [
+            "If blocked, message the manager on the clock, not the session that started you: managers change every slot, and",
+            f"    {cmd} roster      names the current one and its session."]
+    else:
+        lines += [
+            "You run inside the manager's session and cannot message it. Run every command in the foreground. If you are blocked, "
+            "or need an answer, a wider badge or the user: do the parts that do not need it, clock out with --result partial, and "
+            "hand back with the question. That is also how you ask or tell the manager where anything else says to.",
             "Your hand-back ends your run, so send it only after handin and clock-out have printed OK (handin: READY, unless "
             "you clock out partial, failed or handed-off; with no commits, clock-out alone) and no background command of yours is alive.",
             # never the main checkout's office, which an isolated temp cannot write
@@ -986,7 +1008,7 @@ def brief(rec, mgr, state=None):
         hits = vendored_hits(rec["files"])  # the employee reads it too
         if hits:
             own.append(f"Vendored, never edited in place: {', '.join(sorted(hits))}. Leave it unless the job says you "
-                       "re-vendor it (copy the new version in whole); ask the manager if unsure")
+                       "re-vendor it (copy the new version in whole)" + ("" if temp else "; ask the manager if unsure"))
         if harness_warnings(rec["files"], rec.get("kind", "")):
             own.append(f"Harness config ({', '.join(harness_hits(rec['files']))}): its change needs the user's approval "
                        f"typed in your own session, which a temp lacks: {HARNESS_BRIEF}.")
@@ -1001,8 +1023,10 @@ def brief(rec, mgr, state=None):
     if rec.get("limit"):  # a field handin reads, not prose
         own.append("Line limit (net lines added past your base, by gm.py size area): "
                    + ", ".join(f"{k} {v}" for k, v in sorted(rec["limit"].items())) + f". `handin` counts them; more than "
-                   f"{LIMIT_SLACK} over is a PROBLEM: stop there and report to the manager before you go on.")
-    own += base_check_lines(rec.get("base_check") or [])
+                   f"{LIMIT_SLACK} over is a PROBLEM: stop there and " + ("hand back partial, saying why." if temp else
+                                                                    "report to the manager before you go on."))
+    own += base_check_lines(rec.get("base_check") or [], **(
+        {"ask_how": "Clock out partial and hand back with the question"} if temp else {}))
     own.append(scratch_line(rec))
     if rec.get("adr"):
         own.append(f"Your ADR number: {rec['adr']}, reserved for you at hire ({p.rel('decisions').strip('/')}/"
@@ -1011,7 +1035,7 @@ def brief(rec, mgr, state=None):
     own += tests_lines(rec)
     own += [
         f"Approximate time: {ago(rec.get('eta_s') or 0)} from your clock-in.",
-        manager_now_line(),
+        manager_now_line(temp),
     ]
     return "\n".join(lines + own)
 

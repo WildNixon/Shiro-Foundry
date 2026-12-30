@@ -13,7 +13,7 @@ out-folder refusals, the cut-off lane, the freeze on and off):
   are released, the freeze is lifted, source.txt ends `interrupted`; a second sweep under the id refuses meanwhile;
 - a gym with no run.py: the lanes are the *.json names under its prereg folder, in number order;
 - a gym that names no lane: refused (exit 2);
-- a sweep-STOP file in the office pauses the sweep before the next lane.
+- a sweep does not start while a sweep-STOP file is in the office (the pause between two lanes: tests/office_faults_test.py).
 The scratch repository's git identity comes from the environment (never `git config`); the measure.counted command
 is a small python script the scratch project carries. Nothing outside the temp folder is read or written, and no
 real resource is used.
@@ -235,11 +235,11 @@ def main() -> int:
             stopped_sweep(s, "i2", "G2", signal.SIGINT, "INT, as Ctrl+C sends, to the sweep alone")
             s.commit("records")
 
-        # a sweep-STOP file pauses before the next lane
+        # a sweep-STOP file left from before
         (s.office / "sweep-STOP").write_text("", encoding="utf-8")
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/r3", "--lanes", "G2")
-        expect("a sweep-STOP file in the office pauses the sweep before the next lane (exit 0, nothing run)",
-               rc == 0 and "paused before G2" in o and not s.rows("r3") and "not run: G2" in o, (rc, o))
+        expect("a sweep does not start while a sweep-STOP file is in the office (exit 3, nothing written)",
+               rc == 3 and "sweep-STOP is there" in o and not (s.repo / "out" / "sweeps" / "r3").exists(), (rc, o))
         (s.office / "sweep-STOP").unlink()
 
         # the lane list without a run.py: the prereg folder's *.json names, in number order

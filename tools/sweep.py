@@ -78,7 +78,8 @@ its `alive` file) and removes it at its end. A sweep does not start (exit 3) whi
 touches its `alive` file, whatever freeze is on and whoever set it; a lock whose `alive` went stale is a killed
 sweep's and is written over.
 
-A file sweep-STOP in the office pauses the sweep before the next lane (exit 0, the lanes left are not run).
+A file sweep-STOP in the office pauses the sweep before the next lane (exit 0, the lanes left are not run). No tool
+removes it, and a sweep does not start while it is there (exit 3): delete it first.
 
 Stopping a sweep: an interrupt (Ctrl+C), TERM or HUP where the platform has them, or on Windows BREAK (Ctrl+Break).
 The sweep passes the stop on to the lane in flight (to rq.py, which ends its job and releases its seats; with no
@@ -107,13 +108,14 @@ The sweep commits nothing. Its last lines tell whoever queued it to commit the r
 the run's own commit before anything else touches the main branch.
 
 Exit codes of run:
-  0    every lane was run and gave a verdict, whatever the word (or --check-only passed, or sweep-STOP paused it)
+  0    every lane was run and gave a verdict, whatever the word (or --check-only passed, or sweep-STOP paused it between lanes)
   1    every lane was run, and at least one gave no verdict (its exit code is in measure.no_verdict_exits, or is
        126 or more, or below 0)
   2    usage, or a refusal before anything was written (no measure.counted, no lanes, a bad --out, an unknown
        --queued-at); or an error the sweep did not expect, one line on stderr (what ran before it is in --out)
   3    a freeze stands in the way: someone else's is on or freeze.json cannot be read, another sweep is still
-       running or is starting this moment, or the freeze this sweep ran under was lifted or replaced before a lane
+       running or is starting this moment, or the freeze this sweep ran under was lifted or replaced before a lane;
+       or sweep-STOP is in the office at the start
   4    the main checkout is not clean, its HEAD moved (or moved and came back), or it changed during a lane
   5    the commits since --queued-at can move a lane of this sweep (queue it again at the new sha)
   6    the queue did not run a lane (refused, not taken within --wait, no shell, ended at its limit, stopped)
@@ -671,6 +673,12 @@ def _run(a, held):
         return refuse(f"--out {rel} is not under a git-ignored folder (out/): the sweep's own files would dirty the "
                       "tree it counts and stop it")
 
+    # a pause left on, or made for the sweep that runs now: a sweep started under it would run no lane and exit 0
+    stop_file = rq.office() / "sweep-STOP"
+    if stop_file.exists():
+        return refuse(f"{stop_file} is there: it pauses a sweep before its next lane, so this one would run nothing. Delete the "
+                      "file, then start the sweep. Nothing was run or written.", 3)
+
     # someone else's freeze
     fz = freeze_read()
     if fz and fz.get("by") != a.id:
@@ -739,7 +747,6 @@ def _run(a, held):
         record(f"ended {stamp()} exit 0 (check only)")
         return 0
 
-    stop_file = rq.office() / "sweep-STOP"
     code, done, mine, kept, outcome, state = 0, [], None, None, "", {}
     lanes_to_run = list(lanes)
     no_verdict = no_verdict_exits()
