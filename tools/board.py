@@ -401,7 +401,7 @@ def git_facts():
 
 
 def local_dt(ts):
-    return dt.datetime.fromtimestamp(ts).astimezone()
+    return dt.datetime.fromtimestamp(ts, dt.timezone.utc).astimezone()  # by way of UTC, as office.local()
 
 
 def parse_updated(s):
@@ -5739,6 +5739,8 @@ def selftest():
         sleep_was, slept, frees = time.sleep, [], [0]
 
         def fake_sleep(s):
+            if s < 0.1:  # Windows: foundry_profile.replace_file's own quick tries inside each of the map's
+                return
             slept.append(s)
             if len(slept) == frees[0]:
                 g["OUT"].rmdir()

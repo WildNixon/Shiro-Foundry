@@ -312,7 +312,7 @@ def write_object(path, body):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(body, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    os.replace(tmp, path)
+    fp.replace_file(tmp, path)
 
 
 def freeze_sweep():

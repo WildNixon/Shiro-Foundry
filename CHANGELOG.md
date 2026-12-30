@@ -46,6 +46,7 @@ Plan 2: one lock for every shared file.
 - `hire --adr` asks git for the numbers in use before it takes the lock, and reserves its number last, so a refused hire uses none up.
 - `state.json`, the map, the roster, the freeze, the queue and the journal are written through `atomic_write`: a replace that is tried again while a reader has the file open (Windows), and a new file with an ordinary mode (a new `state.json` was `0600`).
 - New test, `tests/lock_test.py`.
+- On Windows a lock could stay behind, held by a process that still ran: the system does not delete a file while a waiter reads it, and the release tried once. It now tries until the file is gone.
 
 Plan 3: the hand-in check's walls. Each of these ended in READY before.
 

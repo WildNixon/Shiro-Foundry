@@ -144,7 +144,7 @@ runs each tool's selftest and the test files. All of them work in temp folders. 
 
 ## Status
 
-Version 0.3.0, with unreleased fixes on top. A third review, of 0.2.1, found 60 defects that were on no list; they are grouped into nine [action plans](docs/ACTION-PLAN.md), and the first four are done: the gym and the sweep working together on a new project, one lock for every shared file, the hand-in check's walls, and crash safety of the graph and of held edits. Those four were the ones where a tool could report something false or lose work. Five remain (damaged input, the hooks, install and version, speed, upkeep). The fixes pass the whole suite on Linux; they have not yet run in CI on macOS and Windows.
+Version 0.4.0, in preparation on a branch. A third review, of 0.2.1, found 60 defects that were on no list; they are grouped into nine [action plans](docs/ACTION-PLAN.md), and the first four are done: the gym and the sweep working together on a new project, one lock for every shared file, the hand-in check's walls, and crash safety of the graph and of held edits. Those four were the ones where a tool could report something false or lose work. Five remain (damaged input, the hooks, install and version, speed, upkeep). The fixes pass the whole suite on Linux; they have not yet run in CI on macOS and Windows.
 
 The tools are ports of ones in daily use, extended for general use; the general forms of the skills have not yet been run on a new project from a clean start by anyone but their authors. [Known holes](docs/HOLES.md) lists what is unverified, not enforced or missing, and [the changelog](CHANGELOG.md) what changed.
 

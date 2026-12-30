@@ -288,6 +288,28 @@ def _break_lock(path, judged):
             pass
 
 
+_LEFT = set()  # locks of this process that could not be removed: its own next try takes them over
+
+
+def _release(path, mine, wait=5.0):
+    """Remove the lock file while it is still this holder's. Windows refuses for as long as a waiter has the file open
+    to read it, so one try is not enough: the lock would stay, held by a process that runs, and stop every other."""
+    t0 = time.time()
+    while True:
+        try:
+            if path.read_text(encoding="utf-8", errors="replace") != mine:
+                return
+            path.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if time.time() - t0 > wait:
+                _LEFT.add(mine)
+                return
+            time.sleep(0.002)
+
+
 @contextlib.contextmanager
 def file_lock(path, wait=None, poll=0.02):
     """Hold the lock file `path` for the length of the block. The file is created only if it is not there and holds
@@ -313,7 +335,7 @@ def file_lock(path, wait=None, poll=0.02):
                 age = time.time() - path.stat().st_mtime
             except OSError:
                 age = None  # gone in between: try again at once
-            if text is not None and age is not None and lock_stale(text, age) and _break_lock(path, text):
+            if text is not None and age is not None and (text in _LEFT or lock_stale(text, age)) and _break_lock(path, text):
                 continue
             if time.time() - t0 > wait:
                 who = (text or "").split()
@@ -323,11 +345,7 @@ def file_lock(path, wait=None, poll=0.02):
     try:
         yield
     finally:
-        if _lock_text(path) == mine:
-            try:
-                path.unlink()
-            except OSError:
-                pass
+        _release(path, mine)
 
 
 def replace_file(tmp, path, tries=50):

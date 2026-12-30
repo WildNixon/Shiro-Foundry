@@ -333,12 +333,14 @@ def cases() -> int:
             "rm docs/flow/" + "*?" * 40000, "git restore " + "'*.py' " * 20000 + "docs", "git commit " + "-m \"a b\" " * 15000 + g,
             "git commit -m \"" + "line\n" * 30000 + f"\" ; rm {g}", "cp " + f"{g} " * 15000, "rm docs/flow/" + "{a,b}" * 20000,
             "x \"a\\\"\" " * 20000 + f"; rm {g}", "git checkout -- '" + "*a" * 300 + "' docs/flow"]
-    t0 = time.perf_counter()
-    for c in slow:
-        bash(c)
-    edit("a/../" * 40000 + g)
-    took = time.perf_counter() - t0
-    own += [(f"{len(slow) + 1} lines built to be slow are decided in under 10 s together (took {took:.2f} s)", took < 10.0)]
+    # each line by itself, in processor time: a line read over and over takes minutes at this length, and a busy host
+    # adds nothing to the figure. A whole line takes about half a second.
+    worst = (0.0, "")
+    for c in (*slow, None):
+        t0 = time.process_time()
+        bash(c) if c else edit("a/../" * 40000 + g)
+        worst = max(worst, (time.process_time() - t0, (c or "an edit of a deep path")[:40]))
+    own += [(f"{len(slow) + 1} lines built to be slow are each decided in under 4 s ({worst[0]:.2f} s: {worst[1]!r})", worst[0] < 4.0)]
     own += [("the default reason names both files and the default prefix",
              f"{g} and {l} are written only" in gr.REASON and f"{gr.DEFAULT_PREFIX} ID:MGR-" in gr.REASON)]
     fails += [("profile", name) for name, cond in own if not cond]

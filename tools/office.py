@@ -320,7 +320,8 @@ def now_ts():
 
 
 def local(ts):
-    return dt.datetime.fromtimestamp(ts).astimezone()
+    """`ts` in the host's zone. By way of UTC: Windows refuses to find the zone of a naive time of early 1970."""
+    return dt.datetime.fromtimestamp(ts, dt.timezone.utc).astimezone()
 
 
 TIME_MIN, TIME_MAX = 946684800.0, 4102444800.0  # 2000-01-01 .. 2100-01-01 UTC: seconds, not milliseconds
@@ -4204,7 +4205,10 @@ def _when(v):
         t = dt.datetime.fromisoformat(str(v).strip().replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
-    return (t if t.tzinfo else t.astimezone()).timestamp()
+    try:
+        return (t if t.tzinfo else t.astimezone()).timestamp()
+    except (OSError, OverflowError, ValueError):  # a year the host cannot place in its zone
+        return None
 
 
 USAGE_FRESH_S = 4 * 3600  # the round asks for a new usage point when the last is older than this

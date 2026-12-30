@@ -1,6 +1,6 @@
 # Known holes
 
-What is not verified, not enforced or still missing at 0.3.0 and the unreleased fixes on top of it, most important first. The first audit's list (0.1.0) had 28 items; the changelog says which were closed and how. What is left is here, with nothing rounded up.
+What is not verified, not enforced or still missing at 0.4.0, most important first. The first audit's list (0.1.0) had 28 items; the changelog says which were closed and how. What is left is here, with nothing rounded up.
 
 ## Not verified
 

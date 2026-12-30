@@ -56,6 +56,7 @@ Selftest: <python> graph_readonly.py selftest (its cases are in test_graph_reado
 import bisect
 import contextlib
 import fnmatch
+import functools
 import io
 import json
 import os
@@ -319,6 +320,7 @@ def configure_from(file: dict):
               reason if isinstance(reason, str) and reason else None, tool_of(table(file, "paths").get("tools")))
 
 
+@functools.lru_cache(maxsize=4096)  # a long line names the same path many times
 def norm_path(path) -> str:
     """A path as the file system would read it, from its text alone: forward slashes, `.` and `..` resolved, and in
     each part the trailing dots and spaces and a `:stream` suffix dropped (Windows opens road.graph.json., and

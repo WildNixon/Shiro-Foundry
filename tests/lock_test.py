@@ -8,6 +8,7 @@ tools as a crew would, several processes at the same moment, and leave locks beh
   - a lock left by a process that is gone is taken over at once, for the office, the state and the queue;
   - a lock whose process still runs is never taken from it, however old the file is;
   - the first commands of a new office make one badge key between them;
+  - a release the system refuses for a moment (Windows, while a waiter reads the file) still frees the lock;
   - a waiter in the queue whose beat is old when it polls (the host slept) keeps its place.
 
 Each command is its own process on a scratch project in a temp folder. Nothing is written outside it.
@@ -213,6 +214,40 @@ def queue_cases(base):
             waiter.communicate()
 
 
+def release_cases(base):
+    """A lock file Windows will not delete while a waiter reads it: played here by an unlink that is refused."""
+    lock, real, left = base / "busy.lock", Path.unlink, [3]
+
+    def unlink(self, *a, **k):
+        if self.name == lock.name and left[0]:
+            left[0] -= 1
+            raise PermissionError(13, "in use", str(self))
+        return real(self, *a, **k)
+    Path.unlink = unlink
+    try:
+        with fp.file_lock(lock):
+            pass
+        check("a release refused three times still removes the lock", not lock.exists() and left[0] == 0, left)
+        left[0] = 10**9
+        t0 = time.time()
+        fp._release(lock, "none", wait=0.05)  # nothing there: nothing to do
+        with open(lock, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(mine := f"{os.getpid()} {fp.HOST} {time.time():.3f} abc\n")
+        fp._release(lock, mine, wait=0.05)
+        check("a release that never succeeds ends after its wait", lock.exists() and time.time() - t0 < 5)
+    finally:
+        Path.unlink = real
+    try:
+        with fp.file_lock(lock, wait=1):
+            got = True
+    except fp.LockTimeout as e:
+        got = e
+    check("... and the same process takes its own left lock over", got is True and not lock.exists(), got)
+    lock.write_text(other := f"{os.getpid()} {fp.HOST} 1 other\n", encoding="utf-8", newline="\n")
+    fp._release(lock, mine)
+    check("a release never removes another holder's lock", lock.read_text(encoding="utf-8") == other)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="foundry-lock-test-") as td:
         base = Path(td).resolve()
@@ -221,6 +256,7 @@ def main():
         p = board_cases(base / "a")
         office_cases(p)
         queue_cases(base / "b")
+        release_cases(base)
     print(f"lock test: {OK} ok, {len(FAILS)} failed")
     return 1 if FAILS else 0
 
