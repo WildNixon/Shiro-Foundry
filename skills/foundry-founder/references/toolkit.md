@@ -32,6 +32,7 @@ The G.M.'s commands are listed in the `foundry-gm` skill. While it is at the des
 | `flow.py` | The workflow page and its findings; `graph …` edits the road graph (in the main checkout an edit is refused, exit 3, during a freeze or a counted run) | read commands; `graph` edits with `--by` | read commands; `graph` edits with `--by` | `graph show`, `graph trace`, the page |
 | `plan_flow.py` | Plan charts from `<paths.flow>/NAME.plan.toml` | `new`, `build` (in the main checkout with `--by "<its line>"`), reads | `new`, `build` (in the main checkout with `--by "<its line>"`), reads | reads; `new` and `build` only in its own worktree; edits a plan file only when its brief names it |
 | `findings.py` | Joins what several readers found into one list: `merge`, `table`, `check` | runs | runs | `check` on its own findings file |
+| `calc.py` | An exact calculator; `check` works out the `calc:` lines of a report again, as `office.py handin` does | runs | runs | runs |
 | `lanes_for.py` | Which gym lanes a set of changed files can move | reads | reads | reads |
 
 ## Files

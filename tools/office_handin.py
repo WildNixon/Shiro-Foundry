@@ -55,6 +55,46 @@ def workflow_handin(rec, body, c):
     return bad, warn
 
 
+CLAIMS_SHOWN = 10
+
+
+def claims_handin(body, root, run=False):
+    """The report's `calc:` lines worked out again (calc.py), with the files they name read in `root`: {"bad", "warn",
+    "lines"}. `lines` go in the filed hand-in, the first of them on the screen too."""
+    out = {"bad": [], "warn": [], "lines": []}
+    if "calc:" not in body.lower():
+        shares = len(set(re.findall(r"(?<![\w.])\d+(?:\.\d+)?%", re.sub(r"(?ms)^\s*```.*?^\s*```", "", body))))
+        if shares:
+            out["lines"].append(f"- note: the report has {shares} percentage(s) and no `calc:` line, so none was worked out again")
+        return out
+    try:
+        import calc
+    except ImportError:
+        out["warn"].append("the report has `calc:` lines, and this project's tools have no calc.py to work them out again: "
+                           "run the Foundry's install.py")
+        return out
+    done, named = calc.check(body, root)
+    if not done:
+        return out
+    count = {w: sum(d[2] == w for d in done) for w in ("true", "false", "unsure", "unreadable")}
+    out["lines"].append(f"- claims worked out again: {len(done)} ("
+                        + ", ".join(f"{n} {'cannot be told' if w == 'unsure' else w}" for w, n in count.items() if n) + ")")
+    out["lines"] += [f"  - line {n}, {'cannot be told' if w == 'unsure' else w}: {claim or '(inside a line)'}{f' ({why})' if why else ''}"
+                     for n, claim, w, why in done]
+    for word, key, text in (("false", "bad", "is false: "), ("unsure", "warn", "cannot be told: "), ("unreadable", "warn", "cannot be read: ")):
+        hits = [d for d in done if d[2] == word]
+        out[key] += [f"the report's line {n}, `calc:{' ' + claim if claim else ''}`, {text}{why}" for n, claim, _, why in hits[:CLAIMS_SHOWN]]
+        if len(hits) > CLAIMS_SHOWN:
+            out[key].append(f"{len(hits) - CLAIMS_SHOWN} more claim(s) like these: `{tool('calc.py')} check <report>` prints them all")
+    if named and not run:
+        code, kept = git_bytes(["ls-files", "-z", "--", *named], cwd=root)
+        loose = sorted(set(named) - set(kept.decode("utf-8", "replace").split("\0"))) if code == 0 else []
+        if loose:
+            out["lines"].append(f"- note: git does not keep {', '.join(loose[:6])}{' …' if len(loose) > 6 else ''}, so a claim about "
+                                f"{'it' if len(loose) == 1 else 'them'} cannot be worked out again after this worktree is gone")
+    return out
+
+
 # `git … config … user.name <value>` or `--unset user.name`: a write. A read (--get, --list, -l, --show-*, no value,
 # or only a redirect after the key) is not. A text match cannot be sure, so a hit in a diff is a warning to read
 # the line; the shared config actually holding user.* is the problem.
@@ -985,6 +1025,8 @@ def cmd_handin(a, d, now):
     if run:
         w_bad, w_warn = workflow_handin(rec, body, c)
         bad, warn = bad + w_bad, warn + w_warn
+    said = claims_handin(body, Path(facts["worktree"]) if facts.get("worktree") else main_checkout(), run)
+    bad, warn = bad + said["bad"], warn + said["warn"]
     verdict = "READY" if not bad else "NOT READY"
     lines = [f"# Hand-in {rec['id']} {rec['name']} ({title_text(rec)}): {verdict}",
              "",
@@ -1004,6 +1046,7 @@ def cmd_handin(a, d, now):
         lines.append("- net lines against the brief's limit: " + ", ".join(f"{k} {v}" for k, v in facts["limit"].items()))
     if ff:
         lines.append(f"- findings: {findings_text(ff)}, kept as {beside.name}")
+    lines += said["lines"]
     built = "" if run else build_line(facts)
     lines += [f"- PROBLEM: {x}" for x in bad] + [f"- warning: {x}" for x in warn] + ([f"- {built}"] if built else [])
     if body:
@@ -1027,6 +1070,8 @@ def cmd_handin(a, d, now):
     if ff:
         print(f"  findings: {findings_text(ff)}; kept as {beside.as_posix()}"
               + ("" if found is not None else "  (given in an earlier run)"))
+    if said["lines"]:
+        print("  " + said["lines"][0][2:])
     print(f"  written: {out.as_posix()}" + ("" if a.file or text is not None else
                                              "  (the report an earlier run filed is kept)" if body else
                                              "  (no --file or --text: the check only; pass your report with one)"))

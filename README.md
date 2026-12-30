@@ -71,7 +71,7 @@ It is the project-neutral form of a routine worked out over several weeks of run
 | [Lessons from the Novel Foundry](docs/LESSONS.md) | What a third project that ran these tools for six days taught them, and what was done about each |
 | [Action plans](docs/ACTION-PLAN.md) | The third review's 60 findings in nine plans, with what is done and what is left |
 | [Workflows](docs/WORKFLOWS.md) | Research on multi-agent workflows read against these tools, and the five plans that follow from it |
-| [Calculator](docs/CALCULATOR.md) | Research on an exact calculator the crew uses to check its own numbers, and the plans that follow from it (not built) |
+| [Calculator](docs/CALCULATOR.md) | Research on an exact calculator the crew uses to check its own numbers, and the plans that follow from it |
 
 ## Requirements
 

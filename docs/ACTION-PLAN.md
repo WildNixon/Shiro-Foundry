@@ -4,7 +4,7 @@ A third review of the whole repository at `c75907b` (0.2.1), done 2026-11-25 on 
 
 **60 findings, none already in [HOLES.md](HOLES.md).** 47 were reproduced (marked **R**) and 13 are from reading only (9 marked **S**, plus the 4 upkeep items in plan 9). Each plan that is done says so under its heading.
 
-The plans are in the order to do them. Each is sized to be one branch. Plans 1 to 17 are done (0.4.0); 18 to 22 are not started.
+The plans are in the order to do them. Each is sized to be one branch. Plans 1 to 17 are done (0.4.0), 18 to 20 are built and not released, and 21 and 22 are not started.
 
 | # | Plan | Kind | Findings | Size |
 |---|---|---|---|---|
@@ -442,7 +442,7 @@ Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against the
 
 ---
 
-Plans 18 to 22 came from [research on a calculator](CALCULATOR.md), read against these tools on 2026-12-30. That page gives the reasons. None of it is built.
+Plans 18 to 22 came from [research on a calculator](CALCULATOR.md), read against these tools on 2026-12-30. That page gives the reasons. 18, 19 and 20 are built.
 
 **Order.** 18 at once: it is a fault, and stands alone. Then 19, 20, and 21 with its trial. Hold the release of 20 and 21 until the trial is read. 22 only if the trial or a project's lane shows a need.
 
@@ -473,10 +473,10 @@ Plans 18 to 22 came from [research on a calculator](CALCULATOR.md), read against
 
 **Steps**
 
-1. `tools/calc.py "<expression>"`, standard library only. Python's own parser reads the expression, and a short list of allowed parts is worked out in fractions: `+ - * / ** ( )`, comparison, numbers with `_`, `%`, and times (`3h20m`). `^` is read as a power. Anything else is refused by name (exit 2).
+1. `tools/calc.py "<expression>"`, standard library only. A small reader of its own takes a short list of allowed parts and works them out in fractions: `+ - * / ** ( )`, comparison, numbers with `_`, `%`, `pp` (percentage points), and times (`3h20m`). `^` is read as a power. Anything else is refused by name (exit 2).
 2. Functions: `pct`, `change`, `points`, `round`, `min`, `max`, `sum`, `mean`, `median`, `sqrt`, `ln`, `log10`, `exp`. `sqrt` and the logarithms are worked out with a known error, so a comparison can answer "cannot tell".
-3. From files, read only and inside the checkout: `count(F, key=value ...)`, `total(F, key)`, `lines(F)`. JSON, and JSON one object a line. A file that does not read is a refusal, never 0.
-4. `calc.py check FILE`: every `calc:` line of the file. `=` is judged at the digits written, `~ ... +- ...` by its margin. Each false one is printed with the right value. Exit 0 all true, 1 one is false, 4 none is false and one cannot be told, 2 a line cannot be read.
+3. From files, read only and inside the checkout: `count(F, key=value ...)`, `total(F, key)`, `values(F, key)`, `lines(F)`. JSON, and JSON one object a line. A file that does not read is a refusal, never 0.
+4. `calc.py check FILE`: every `calc:` line of the file. `=` is judged at the digits written (a plain whole number must be exact), `~ 177` rounds to a whole number too, and `~ ... +- ...` goes by its margin. Each false one is printed with the right value. Exit 0 all true, 1 one is false, 4 none is false and one cannot be told, 2 a line cannot be read.
 5. Limits before the work: length of the text, depth, size of a power, digits of a result, size of a file.
 6. `-f FILE` takes the expression from a file, for shells that change `%`, `*`, `^` or quotes. A leading minus works.
 7. It goes in `founder.py`'s lists, `docs/tools.md` and the installer, with `--help` and `--version` as every tool.

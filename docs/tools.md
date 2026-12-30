@@ -7,10 +7,10 @@ Conventions on this page:
 - Commands are written `python scripts/foundry/<tool>.py ...`. Run the manager's and the founder's commands from the main checkout. An employee copies the absolute paths from its brief.
 - `LINE` is a whole badge line, in quotes. An id is the short form: `MGR-1`, `EMP-07`.
 - "Office" is `paths.office` in the main checkout (default `out/foundry`). File shapes are in [state.md](state.md).
-- Every tool with commands has a `selftest`, except `gym_init.py` and `findings.py` (their checks are `tests/gym_init_test.py` and `tests/findings_test.py`). A tool's own cases are in `tests/<tool>_selftest.py` of the Shiro Foundry repository, work in a temp folder, and are not installed: in a project `<tool>.py selftest` says `not installed here` and exits 3. Two selftests check the project's own files and work everywhere: `flow.py selftest` (the roadmap and the road graph) and `plan_flow.py selftest` (the plans). `flow.py`'s own cases are `flow.py selftest --logic`.
+- Every tool with commands has a `selftest`, except `gym_init.py`, `findings.py` and `calc.py` (their checks are `tests/gym_init_test.py`, `tests/findings_test.py` and `tests/calc_test.py`). A tool's own cases are in `tests/<tool>_selftest.py` of the Shiro Foundry repository, work in a temp folder, and are not installed: in a project `<tool>.py selftest` says `not installed here` and exits 3. Two selftests check the project's own files and work everywhere: `flow.py selftest` (the roadmap and the road graph) and `plan_flow.py selftest` (the plans). `flow.py`'s own cases are `flow.py selftest --logic`.
 - A profile that cannot be read stops every tool: it prints `foundry: the profile cannot be read: ...` on stderr and exits 2, and nothing is done. That covers a TOML error, a file that is not UTF-8, a key of the wrong kind, an `[effort]` level that is none of the five, and a `FOUNDRY_PROFILE` that names no file. Only `foundry_profile.py` (`where`, `show`) and `founder.py` go on, and each names the problem. See [troubleshooting.md](troubleshooting.md#the-profile-does-not-parse).
 - Every tool answers `--version` as its first word (one line: the tool, the version, `(Shiro Foundry)`). The version is `VERSION` in `foundry_profile.py` and is kept nowhere else in the tools. `--help` or `-h` after any command prints how it is used, exits 0 and runs nothing. What follows a bare `--` belongs to the command queued there. Both answer with a profile that cannot be read too, when `--help` stands right after the command.
-- `journal.py`, `flow.py`, `plan_flow.py`, `lanes_for.py`, `foundry_profile.py`, `gm.py`, `gym_init.py`, `founder.py`, `sweep.py` and `findings.py` end an error they did not expect with one line on stderr, `<tool>: stopped by an error it did not expect ...`, that names the file in hand, and exit 2. `FOUNDRY_DEBUG=1` prints the traceback before it.
+- `journal.py`, `flow.py`, `plan_flow.py`, `lanes_for.py`, `foundry_profile.py`, `gm.py`, `gym_init.py`, `founder.py`, `sweep.py`, `findings.py` and `calc.py` end an error they did not expect with one line on stderr, `<tool>: stopped by an error it did not expect ...`, that names the file in hand, and exit 2. `FOUNDRY_DEBUG=1` prints the traceback before it.
 
 | Tool | For | Run by |
 |---|---|---|
@@ -28,6 +28,7 @@ Conventions on this page:
 | [`lanes_for.py`](#lanes_forpy) | Which gym lanes a change can move | Manager |
 | [`gym_init.py`](#gym_initpy) | Start a gym, add a lane, check the gym | Founder or the first grader |
 | [`findings.py`](#findingspy) | Join what several readers found into one list, and print it as a table | Manager; a reviewer checks its own file |
+| [`calc.py`](#calcpy) | Work out a number exactly, and check the `calc:` lines of a report | Everyone |
 | [`foundry_profile.py`](#foundry_profilepy) | Print the profile in force | Anyone |
 
 ---
@@ -135,6 +136,8 @@ A line of the time clock that cannot be read is skipped, and a value that cannot
 
 `--findings` takes the findings as records ([`findings.py`](#findingspy)), with a report or without one. A file that does not read is a PROBLEM for each fault. The count by severity and by mark is in the hand-in file and in the time clock's event, and the file is kept as it was given, `<office>/handins/<ID>.findings.json`. A re-run without `--findings` reads the kept file again, so a fault in it stays until a good file is handed in (`[]` for none). When a new report moves an earlier READY hand-in to `<ID>.<n>.md`, its findings move to `<ID>.<n>.findings.json`. New findings under the same report are a new round too: the READY hand-in and its findings are moved, not overwritten.
 
+Each `calc:` line of the report is worked out again ([`calc.py`](#calcpy)), with the files it names read in the badge's worktree (in the main checkout for a workflow). A false one is a PROBLEM that gives the right value. The filed hand-in lists every claim with its result, and names the files that git does not keep. A report with percentages and no claim gets a note, which is neither a problem nor a warning.
+
 A workflow's hand-in is its report alone: no branch, worktree or commit is looked at, and `--commits` is refused. No report is a PROBLEM. A warning names each of the lines `Run:`, `Agents:` and `Not covered:` the report lacks, more agents than the hire allowed, and untracked files in the main checkout newer than its clock-in.
 
 `--base` is the branch you were cut from (default: the profile's `main_branch`). Without `--commits`, the commits checked are those on the branch past the base. A re-run without `--file` keeps the report an earlier run filed. An earlier READY hand-in with a different report is kept as `<ID>.<n>.md`. The hand-in file's heading names the badge, its title and READY or NOT READY.
@@ -158,6 +161,8 @@ The walls always stand against the profile's main branch as well as `--base`. `-
 | Changed files outside the files the badge owns | PROBLEM (it names any entry of the badge's list that cannot be checked) |
 | The repository's own git config sets `user.name` or `user.email` | PROBLEM when it appeared or changed since the hire, or the badge has no record of the config at its hire; a warning when it was the same at the hire |
 | The `--findings` file does not read | PROBLEM, one for each fault (ten at most, then the count) |
+| A `calc:` line of the report is false | PROBLEM, with the right value (ten at most, then the count) |
+| A `calc:` line cannot be read or cannot be told, or the project's tools have no `calc.py` | warning |
 | A flagged title's commit lacks the profile's trailer line | PROBLEM; a warning with the manager's reason when its trailer names another model and `amend --other-model` lets that commit pass |
 | The profile's `measure.handin_check` command exits non-zero | PROBLEM |
 | No commit past the base | warning |
@@ -664,6 +669,43 @@ Lines that overlap can hold two different defects. The merge joins them all the 
 
 ---
 
+## calc.py
+
+An exact calculator, and claims that anyone can work out again.
+
+| Command | What it does |
+|---|---|
+| `calc.py "31/39"` | Prints the line a report can hold: `calc: 31/39 = 0.794872` |
+| `calc.py "31/39 = 79.5%"` | Says true, false (with the right value) or cannot tell |
+| `calc.py check FILE...` | Works out every `calc:` line of the files, and prints each that is not true |
+| `calc.py -f FILE` | Takes the expression from a file, for a shell that changes `%`, `*`, `^` or quotes |
+
+`calc.py --help` lists the functions and the way numbers are written. `--root DIR` names the checkout whose files are read.
+
+**Numbers** are fractions, so 0.1 + 0.2 is 0.3 and 1/3 * 3 is 1. A root, a logarithm or `exp` is held between two bounds, about 48 digits apart. When those bounds do not settle a comparison the answer is "cannot tell", never "true".
+
+**Kinds.** A plain number, a percentage (`79.5%`), percentage points (`10pp`) and a time (`3h20m`) are kept apart. `100 + 5%` is refused, since it can mean 105 or 100.05. `change(40%, 50%)` is 25% and `points(40%, 50%)` is 10pp.
+
+**Claims.** One to a line, `calc:` first; a list mark, bold or backticks round it are fine, and `# words` may end it. A line that starts with `>` is a quotation and is not read.
+
+| Written | True when |
+|---|---|
+| `calc: 31/39 = 79.5%` | the value rounds to the digits written. A plain whole number must be exact |
+| `calc: 1240/7 ~ 177` | it rounds to the number, a whole one too |
+| `calc: 74000/120000 ~ 0.6 +- 0.05` | it is within the margin |
+| `calc: 31/39 > 3/4` | it is (`<`, `<=`, `>=` as well) |
+| `calc: count("out/x.json", severity="high") = 5` | so many rows of the file match |
+
+**Files.** `count`, `total`, `values` and `lines` read a file by its path from the checkout's top, and nothing outside the checkout. JSON must be a list, or `F.json#a.b` names the list inside it; one JSON value a line is read too. A key that no row has, or a row with no number where one is added up, is refused and never counted as 0.
+
+**Limits.** There are no names, no assignments and no calls but its own, so it can be allowed to run without a prompt. The length of the text, the size of a number and of a file are limited before any work.
+
+**Exit codes.** 0 worked out, or every claim true. 1 a claim is false. 2 something cannot be read. 4 cannot tell. In `check` the first that fits, in the order 1, 2, 4.
+
+**Reads** the files named. **Writes** nothing. For other tools: `check(text, root)` returns the claims with their results, and the files they name.
+
+---
+
 ## foundry_profile.py
 
 Reads the project's profile for every other tool. See [profile.md](profile.md).
@@ -716,6 +758,9 @@ It runs, several at a time (`--jobs N`, by default one for each processor and at
 | `tests/sweep_test.py` | The sweep beyond its selftest: a scratch shared resource, the freeze, a stop |
 | `tests/independence_test.py` | `run.py counted --grader --builder` and `regrade` against a real office, and the warning at a grader's hire |
 | `tests/findings_test.py` | `findings.py`: the merge in any order and any grouping, chains of overlaps, disputed findings, wrong fields, the table |
+| `tests/calc_test.py` | `calc.py`: exact values, claims true, false and undecided, refusals, files, 10,000 random expressions against another way of working them out |
+| `tests/claims_handin_test.py` | The hand-in's claims: false, corrected, unreadable, none, a file git does not keep, tools without `calc.py`, a workflow |
+| `tests/gym_kit_bar_test.py` | The gym kit on an exact tie with the bar, and `power_n` against fractions |
 | `tests/gym_guards_test.py` | The gym's guards: `gym_init.py` and `lanes_for.py` started in another worktree, a series of another prereg or grader version, archives never written over, a changed contract's refusal |
 | `tests/gym_init_test.py` | `gym_init.py` and the gym it starts: the selftest, a dev run and counted runs through its `run.py` |
 | `tests/damaged_lines_test.py` | Damaged lines in the journal, the time clock as `flow.py` reads it and the graph's edit log; wrong-typed values in the graph, the state and the plan files; the one-line end of an error no tool expected |

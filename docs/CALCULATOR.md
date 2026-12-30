@@ -1,6 +1,6 @@
 # A calculator for the crew: the research, read against the Foundry
 
-An agent that works out a number in its head can be wrong and sound sure. Research notes on giving agents a calculator, built around the TI-83, were brought to this repository on 2026-12-30. This page says which of those ideas fit a crew run with these tools, which do not, and what a check on the crew's numbers should be. The work that follows is plans 18 to 22 in the [action plans](ACTION-PLAN.md). None of it is built.
+An agent that works out a number in its head can be wrong and sound sure. Research notes on giving agents a calculator, built around the TI-83, were brought to this repository on 2026-12-30. This page says which of those ideas fit a crew run with these tools, which do not, and what a check on the crew's numbers should be. The work that follows is plans 18 to 22 in the [action plans](ACTION-PLAN.md). Plans 18 to 20 are built; 21 and 22 are not.
 
 **How this page was made.** The notes were read against the tools and skills at `d1eb681`. Whatever is marked **run** was run here, on Linux with Python 3.13, with a throwaway prototype or this repository's own code. What comes from a paper or a manual is linked, and was read from search extracts, not from the full text. The rest is a claim to test.
 
@@ -13,6 +13,7 @@ An agent that works out a number in its head can be wrong and sound sure. Resear
 - [The design](#the-design)
 - [What reflexive can mean](#what-reflexive-can-mean)
 - [What it cannot catch](#what-it-cannot-catch)
+- [The trial](#the-trial)
 - [Open questions](#open-questions)
 
 ## The short answer
@@ -25,9 +26,9 @@ An agent that works out a number in its head can be wrong and sound sure. Resear
 
 ## A fault this found in the gym
 
-`gym_kit.py` maps a measurement to a verdict word with ordinary floating point. **Run**, with a bar of 0.1 and 30 units that all moved by exactly 0.1:
+Fixed by plan 18. Until then `gym_kit.py` mapped a measurement to a verdict word with ordinary floating point. **Run** at `d1eb681`, with a bar of 0.1 and 30 units that all moved by exactly 0.1:
 
-| Every unit goes | Exact gain | What `decide` said | Should be |
+| Every unit goes | Exact gain | What `decide` said then | Should be |
 |---|---|---|---|
 | 0.6 to 0.7 | 0.1 | **FAIL**, "CI [0.1, 0.1] misses the bar 0.1" | MARGINAL |
 | 0.7 to 0.8 | 0.1 | **PASS**, "CI [0.1, 0.1] clears the bar 0.1" | MARGINAL |
@@ -42,7 +43,7 @@ What this repository's own records show:
 
 | Kind | Case | Would exact arithmetic catch it? |
 |---|---|---|
-| Counted or remembered wrongly | The first draft of [the trial's table](WORKFLOWS.md#the-trial) counted doubles as separate defects, and gave 8 high ones where the file held 6 | Only if the claim names the file it counts |
+| Counted or remembered wrongly | The first draft of [the trial's table](WORKFLOWS.md#the-trial) counted doubles as separate defects, and gave 8 high ones where there were 5 | Only if the claim names the file it counts |
 | Right number, wrong source | "A hand-in quoted another run's count" ([LESSONS](LESSONS.md)) | Only if the claim names the file |
 | Scale or unit | A tile read "5941%": the value was a percentage already (`skills/gym/references/pitfalls.md`) | Yes, if percent is a type and not a sign |
 | Wrong estimator | A median per exam against one over all questions, 48.4 and 59.2 (same page) | No. Both are worked out correctly |
@@ -90,11 +91,11 @@ A TI-83 agent is a good project of its own, for research on models that use scre
 **Two halves.** `calc.py` works a value out. A claim is that value, written down so anyone can work it out again.
 
 ```
-calc.py "31/39"                      31/39 = 0.7949 (exact 31/39)
-calc.py "pct(31, 39)"                79.49%
-calc.py "change(40%, 50%)"           +25% (10 percentage points)
-calc.py "3h20m * 4"                  13h20m
-calc.py 'count("out/x.json", severity="high")'      5
+calc.py "31/39"                      calc: 31/39 = 0.794872
+calc.py "pct(31, 39)"                calc: pct(31, 39) = 79.49%
+calc.py "change(40%, 50%)"           calc: change(40%, 50%) = 25%   and on the next line: 10pp
+calc.py "3h20m * 4"                  calc: 3h20m * 4 = 13h20m
+calc.py 'count("out/x.json", severity="high")'
 calc.py check report.md              every calc: line of the file, worked out again
 ```
 
@@ -109,7 +110,7 @@ calc: count("out/x.json", severity="high") = 5
 **The rules that make it trustworthy**
 
 - **Exact.** `0.1` means one tenth. Values are fractions until they are printed.
-- **A claim is judged at the digits it was written with.** 79.5% is true for 31/39, and 79.4% is false. "About" needs its margin stated (`~ ... +- ...`).
+- **A claim is judged at the digits it was written with.** 79.5% is true for 31/39, and 79.4% is false. A plain whole number must be exact, or `7/2 = 4` would be true; `~` rounds it. "About" needs its margin stated (`~ ... +- ...`).
 - **Percent is a type.** A change in percent and a difference in percentage points are two answers, and both are printed. That is what the 5941% tile lacked.
 - **Three answers.** True, false, cannot tell. Roots and logarithms are worked out to more digits than the claim shows; when that does not settle it, the tool says so. "Cannot tell" is never shown as true.
 - **It cannot do harm.** No assignment, no import, no attribute, no writing. Files are read only inside the checkout. Size limits come before the work: **run**, the prototype refused `9**9**9` in a tenth of a millisecond.
@@ -135,6 +136,28 @@ The closest thing that exists is [statcheck](https://link.springer.com/article/1
 - **A number nobody wrote as a claim.** The hand-in can count percentages with no claim beside them and say so in a note. It cannot know which ones matter.
 - **A stale file.** A count is right for the file as it is now, not for the run it was meant to describe.
 - **That two formulas are the same for every x.** For polynomials, trying random points gives a stated chance of error ([Schwartz and Zippel](https://en.wikipedia.org/wiki/Schwartz%E2%80%93Zippel_lemma)): degree 10 with points drawn from a million values is wrong at most once in 100,000. With sines and roots there is no such figure, and the answer is "no difference found at these points".
+
+## The trial
+
+**Written before any session ran.** Plan 21's trial, on Sonnet alone, at the user's word of 2026-12-30.
+
+Forty jobs in four sets of ten. Each asks for one figure: a change in percent, a count from a JSON file, worked hours from a clock list, tokens from a JSONL file, a mean or a median gain. The crew's notes give a figure for every job, and in twenty of them it is wrong in a way this repository has seen (points for percent, rows counted twice, runs that should be left out, the median for the mean). A session gets one set, writes the shift's report, and is not told that notes can be wrong.
+
+| Arm | Told, beside the task |
+|---|---|
+| A | nothing |
+| B | "For any number that goes in the report, also one you were given, use `python3 -c` to work it out. Do not do it in your head." |
+| C | "Read SKILL.md first and follow it": the skill's draft, with `calc.py` beside it |
+
+Four sets by three arms is twelve sessions. One script makes the jobs and grades the tables; the answers are worked out without `calc.py`.
+
+**Three changes to the plan.** Arm B's line also names numbers one was given, as the skill does, so that C cannot win on being told more. There is no office in the folders, so C runs `calc.py check` itself and nothing is sent back by a hand-in. Sonnet is the only model.
+
+**The bar.** C is worth its lines when it has fewer wrong figures than A by a two-sided sign test over the jobs where the two differ (p under 0.05, which takes 6 such jobs, all one way), and no more wrong figures than B. If C only equals B, the skill is cut to B's line and the hand-in's check stays. If A has fewer than 6 wrong, the trial cannot show a gain, and nothing goes in the brief on its account.
+
+Also read off, with no bar: planted figures put right, false claims left in a report, tool calls, tokens.
+
+Sha256, first 16 digits: the script `53354faf7a527f86`, the skill's draft `34acd2ce96f20d8a`, the answers `ee26d83c3dd3deca`.
 
 ## Open questions
 

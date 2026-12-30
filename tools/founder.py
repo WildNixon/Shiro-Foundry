@@ -48,7 +48,8 @@ import foundry_profile as fp  # noqa: E402
 TOOLS = ("foundry_profile.py", "founder.py", "office.py", "office_core.py", "office_brief.py", "office_hire.py",
          "office_handin.py", "office_round.py", "office_clock.py", "rq.py", "board.py", "board_state.py",
          "board_facts.py", "board_edits.py", "board_render.py", "journal.py", "flow.py",
-         "flow_graph.py", "flow_page.py", "plan_flow.py", "lanes_for.py", "sweep.py", "gym_init.py", "findings.py")
+         "flow_graph.py", "flow_page.py", "plan_flow.py", "lanes_for.py", "sweep.py", "gym_init.py", "findings.py",
+         "calc.py")
 # tools and skills a project may run without: doctor names one that is missing as a note, not a PROBLEM
 OPTIONAL_TOOLS = ("gm.py",)          # the general manager's desk; its badge is office.py gm's
 SELFTESTS = ("foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py", "journal.py", "plan_flow.py",

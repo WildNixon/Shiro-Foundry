@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+Plans 18 to 20 of [the action plans](docs/ACTION-PLAN.md), from [research on a calculator for the crew](docs/CALCULATOR.md).
+
+- **The gym kit's verdict on an exact tie changed.** `gym_kit.decide` and `frac_under` treat a value on the bar as on it: MARGINAL, "touches the bar". Before, 0.7 to 0.8 against a bar of 0.1 was PASS, and 0.6 to 0.7 was FAIL, by the rounding of floating point. `power_n` no longer asks for one unit too many. A gym keeps its own copy of the kit. A grader who takes the new one over gives each lane whose words can change a new `GRADER_VERSION`.
+- `calc.py`: an exact calculator with percentages, percentage points, times, and counts from JSON files. `calc.py check` works out the `calc:` lines of a file again.
+- `office.py handin` works out each `calc:` line of the report. A false one is a PROBLEM with the right value. A report without such a line is checked as before, with a note when it has percentages.
+
 ## 0.4.0
 
 ### License
