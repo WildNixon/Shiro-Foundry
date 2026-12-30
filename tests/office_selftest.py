@@ -93,7 +93,7 @@ def scratch(tmp):
     STALE_S, MGR_STALE_S, OVERDUE_S = limit_s("stale_min"), limit_s("manager_stale_min"), limit_s("overdue_min")
     state = {"shift": {"id": "test-shift", "crew_max": 2}, "rota": {"slots": DEFAULT_SLOTS}}
     (tmp / "state.json").write_text(json.dumps(state), encoding="utf-8")
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    env = dict(os.environ)
     t0 = 1_800_000_000.0
     ok, bad = [], []
 
@@ -3161,11 +3161,14 @@ PARTS = {"crew": part_crew, "hire": part_hire, "top": part_top, "round": part_ro
 
 def run_part(name):
     """(the scratch folder, the cases that passed, the ones that failed) of one part, in a scratch project of its own.
-    The FOUNDRY_ variables of the caller are set aside for the run and put back at its end."""
-    mine = lambda: [k for k in os.environ if k.startswith("FOUNDRY_")]
+    The caller's FOUNDRY_ variables, and those for bytecode, are set aside for the run and put back at its end."""
+    mine = lambda: [k for k in os.environ if k.startswith("FOUNDRY_") or k in ("PYTHONDONTWRITEBYTECODE",
+                                                                              "PYTHONPYCACHEPREFIX")]
     saved = {k: os.environ.pop(k) for k in mine()}
     try:
-        s = scratch(Path(tempfile.mkdtemp(prefix=f"foundry-office-selftest-{name}-")).resolve())
+        tmp = Path(tempfile.mkdtemp(prefix=f"foundry-office-selftest-{name}-")).resolve()
+        os.environ["PYTHONPYCACHEPREFIX"] = str(tmp / "pycache")  # the office's parts are compiled once, not once a run
+        s = scratch(tmp)
         PARTS[name](s)
         return s.tmp, s.ok, s.bad
     finally:

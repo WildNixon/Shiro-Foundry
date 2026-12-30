@@ -822,7 +822,9 @@ def lane_line_changes(top, b, path, lane):
 def tools_touched(pats):
     """The Foundry tools (repo paths) a list of owned patterns covers."""
     rel = prof().rel("tools").strip("/")
-    return [f"{rel}/{n}" for n in FOUNDRY_TOOLS if owns(pats, f"{rel}/{n}")]
+    parts = [f.name for f in Path(__file__).resolve().parent.glob("office_*.py")]  # tested by office.py selftest
+    return [f"{rel}/{n}" for n in FOUNDRY_TOOLS if owns(pats, f"{rel}/{n}")
+            or (n == "office.py" and any(owns(pats, f"{rel}/{x}") for x in parts))]
 
 
 def tests_lines(rec):
