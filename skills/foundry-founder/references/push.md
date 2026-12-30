@@ -9,7 +9,7 @@ You plan it. The user approves it. The managers run it.
 1. `founder.py audit` and `flow.py build`: what is ready to start, what waits on which decision, which lane has sat longest in one step. Read the managers' proposals too (`<date>-proposal-<topic>.md` under `paths.handoff`): a queue or roadmap change one asks for is settled before the draft.
 2. `board.py brief --keys usage,decisions_open,failures_open`: the usage left before the reset, the open decisions, the failures that are still open from the last push. Old failures come before new milestones unless the user says otherwise.
 3. If the profile names a shared resource: `rq.py status`, and how many seats it has. That number, not the headcount, limits how many builders can run work that needs it. Everything else is host-only work and can run beside it.
-4. Draw the plan when it has more than a handful of blocks or an order that matters: `plan_flow.py new <push name> --title "…" --by "<your line>"`, fill in the stages, steps and what each needs first, `plan_flow.py selftest <name>`, `plan_flow.py build`. The user judges a chart faster than a list.
+4. Draw the plan when it has more than a handful of blocks or an order that matters: `plan_flow.py new <push name> --title "…" --by "<your line>"`, fill in the stages, steps and what each needs first, `plan_flow.py selftest <push name>`, `plan_flow.py build <push name> --by "<your line>"`. The user judges a chart faster than a list.
 
 ## Sizing
 
@@ -22,7 +22,7 @@ You plan it. The user approves it. The managers run it.
 
 ## The draft
 
-`founder.py push new <name>` writes the starter under `paths.handoff` (`<date>-<name>-draft.md`) with what the state already knows. Fill it in:
+`founder.py push new <name>` writes the starter under `paths.handoff` in the main checkout (`<date>-<name>-draft.md`) with what the state already knows. Never run it during a freeze or a counted run. Fill it in:
 
 ```
 # <Name>: draft
@@ -59,7 +59,7 @@ Only after the approval:
 - **The shifts** go into the state's `queue`, one JSON file a shift, each with its `id`, `title`, `milestone`, `crew_max` (always: `queue add` refuses a shift without one, and `office.py hire` refuses on a shift without one), `heavy_ok`, `workflow_ok` (only where the user allows workflows on that shift) and `blocks` (each block a `title`, a `time` and a `done_when`; the counted block its `checkpoint`): `board.py queue add --file <shift>.json`, in order (`--at <n>` for a place; `queue list`, `queue move <id> <n>` and `queue rm <id> --note "..."` to check and correct). The `crew_max`, `heavy_ok` and `workflow_ok` in each file are the user's, as the draft quotes them.
 - **A limit of the shift already running**, changed by the approval: `board.py shift set --crew-max <n> --heavy-ok yes|no --workflow-ok [--off] --by <badge id> --words "<the user's own words>"`. The manager runs it when one is on the clock.
 - **The dated one-shot timers** (the freeze, the close) go into the manager's timer list (`<office>/manager-timers.json`; `office.py timers init` writes its recurring entries, a dated one is added by hand, and `office.py timers show` checks the shape). The manager creates the timers in its session.
-- **The road graph** gets the push's order where it differs from the roadmap's (`flow.py graph link Q3a Q3b --by "<your line>"`).
+- **The road graph** gets the push's order where it differs from the roadmap's. A block of a queued shift is not a node yet: `flow.py graph node add Q3a --type block --by "<your line>"` for each, then `flow.py graph link Q3a Q3b --by "<your line>"`.
 
 When a manager is on the clock it runs these from your files, exactly as drafted; tell it in one message.
 

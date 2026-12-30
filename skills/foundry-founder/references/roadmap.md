@@ -55,6 +55,6 @@ The last section of the roadmap. One dated line per change: what changed, why, o
 Adopting the foundry in a project with code and history:
 
 1. Read what is there: the README, the issue list, the tests, the last months of commits. Write the goal from what the user says now, not from the old README.
-2. List what already works as requirements with the status the format uses for "claimed, not measured" until a lane passes them. Nothing is PASS because it "has always worked".
+2. List what already works as requirements with the status `Part` and the note "works, not graded" until a lane passes them. Nothing is PASS because it "has always worked".
 3. The first milestones are usually measures for what exists: a lane per area that pins today's behaviour, so later work cannot break it unnoticed.
 4. Keep the project's own dashboard or tracker if it has one and the user wants it; name it in the profile and say in the rules file which one wins when they disagree.

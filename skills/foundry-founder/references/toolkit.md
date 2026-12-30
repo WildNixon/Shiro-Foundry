@@ -5,13 +5,17 @@
 | Skill | Who loads it | How |
 |---|---|---|
 | `foundry-founder` | The founder | The user types `/foundry-founder [found \| audit \| push \| decide \| status]` |
+| `foundry-gm` | The general manager (G.M.) | The user types `/foundry-gm [start \| pulse \| inbox \| correct \| report \| hand-off]` |
 | `foundry-manager` | The one manager of a rota slot | The user types `/foundry-manager [start \| shift-change \| block-end \| status]` |
 | `foundry-employee` | Every hire: builder, fixer, grader, reviewer, scout, triager, cleaner, temp | The brief `office.py hire` prints says to load it first |
 | `foundry-flow` | The founder or manager before a graph edit or a new plan chart; an employee whose brief names a node or a plan | By name |
 | `foundry-bench` | An idle session kept for the next hire | The user types `/foundry-bench` in it after `/clear` |
+| `foundry-shift` | A watch of the slots that reports and directs nobody | The user types `/foundry-shift [watch \| status]`, or a scheduled task's prompt names it |
 | `gym` | Whoever builds, runs, grades or audits a measure | By name; the grader's and builder's references point at it |
 
 ## Tools (`paths.tools`, default `scripts/foundry`)
+
+The G.M.'s commands are listed in the `foundry-gm` skill. While it is at the desk, the order of the queue is its own: you add a shift, it runs `queue move`.
 
 | Tool | What it is | Founder | Manager | Employee |
 |---|---|---|---|---|
@@ -20,12 +24,14 @@
 | `gym_init.py` | Starts a gym: `init` scaffolds the folder (`run.py`, the kit, one example lane with a prereg template and a contract draft), `lane add` adds a lane's files, `check` reads the gym as the tools will. In the main checkout `init` and `lane add` are refused (exit 3) during a freeze or a counted run | `init` once, at the founding; `check` | `check` | a grader: `lane add` for its own lane, `check`; anyone: `check` |
 | `<paths.gym>/run.py` | The gym's own runner, once scaffolded: `list`, `selftest`, `dev <lane>`, `counted <lane>` (the three `[measure]` commands) | `selftest`, to see the scaffold runs | `counted` (inside a queue job or a freeze), `selftest` | `selftest`, `dev`; never `counted` |
 | `office.py` | The crew office: signed badges, the time clock, the roster, briefs, hand-ins, failure reports, the freeze, the round, the hand-off brief, the timer list | `found`, clock in and out, `progress`, `me`, `roster`, `freeze show`, `timers show` (`hire`, `assign --by`, `amend`, `brief`, `end-shift`, `freeze on\|off`, `round --by`, `handoff` and `timers init` refuse its badge) | everything but `found`: `appoint`, `hire --title`, `assign`, `amend`, `brief`, `rotate --by`, `worktrees`, `retire --by`, `end-shift`, `freeze on\|off\|show`, `round [--by]`, `handoff --by`, `timers init\|show` | `clock-in`, `progress`, `me`, `fail`, `handin`, `clock-out`, `runs`, `roster`, `freeze show` |
+| `gm.py` | The G.M.'s desk: the pulse, the size of the code, the inbox, the corrective actions (`pulse`, `inbox rule\|escalate\|close` and `act` are the G.M.'s) | reads: `size`, `inbox list\|show`, `actions`, `never` | the same reads, and `inbox ask` | the same reads |
 | `rq.py` | The queue for the shared resource's seats (every command but `selftest` exits 2 when the profile names no resource). `--max` and `--wait` need a unit. A stopped `run` ends its job and releases its seat | `status` | `run`, `status [--json]`, `leave`, `force-release --by MGR-<n>` (an `MGR-` id only) | `run`, `leave`, `status` under its own badge id |
 | `sweep.py` | The counted sweep: `measure.counted` for each lane in turn on a clean main checkout, under its own freeze for the whole run, and through the queue when there is a shared resource; `status` reads a sweep's folder | `status` | `run --id MGR-<n> --out <a new folder>`, `status` | `status` |
-| `board.py` | The progress map, its checks, the `brief`, and the state edits | `brief`, `check`, `decide` (`ask`, `answer`, `withdraw`, `adopt [--refresh]`, `list`), `note`; `init` once; with no manager on the clock: `queue add\|rm\|move`, `shift set\|blocks`, `milestone set\|sync [--prune]` | every command: also `log add`, `now`, `rota set\|slots`, `checkpoint add\|set`, `blocker add\|rm`, `checklist add\|done\|rm\|reset`, `rounds open\|add\|cap\|close`, `block`, `fail`, `rr`, `usage`, `promote` | `check --no-build`, `stamp`, `selftest`, `queue list`, `rounds status\|list`, `decide list` only |
+| `board.py` | The progress map, its checks, the `brief`, and the state edits | `brief`, `check`, `decide` (`ask`, `answer`, `withdraw`, `adopt [--refresh]`, `list`), `note`; `init` once; with no manager on the clock: `queue add\|rm\|move` (`move` only with no G.M. at the desk), `shift set\|blocks`, `milestone set\|sync [--prune]`, `usage <percent> --stop <n>`, `rota slots` | every command: also `log add`, `now`, `rota set\|slots`, `checkpoint add\|set`, `blocker add\|rm`, `checklist add\|done\|rm\|reset`, `rounds open\|add\|cap\|close`, `block`, `fail`, `rr`, `usage`, `promote` | `check --no-build`, `stamp`, `selftest` only |
 | `journal.py` | The shift journal: holes, failures of the process, improvements, the plan for the user's approval, lessons carried between crews | `add --badge`, `mine` | every command | `add --badge`, `mine`, `show --badge <ids>` |
 | `flow.py` | The workflow page and its findings; `graph …` edits the road graph (in the main checkout an edit is refused, exit 3, during a freeze or a counted run) | read commands; `graph` edits with `--by` | read commands; `graph` edits with `--by` | `graph show`, `graph trace`, the page |
 | `plan_flow.py` | Plan charts from `<paths.flow>/NAME.plan.toml` | `new`, `build` (in the main checkout with `--by "<its line>"`), reads | `new`, `build` (in the main checkout with `--by "<its line>"`), reads | reads; `new` and `build` only in its own worktree; edits a plan file only when its brief names it |
+| `findings.py` | Joins what several readers found into one list: `merge`, `table`, `check` | runs | runs | `check` on its own findings file |
 | `lanes_for.py` | Which gym lanes a set of changed files can move | reads | reads | reads |
 
 ## Files
@@ -33,12 +39,14 @@
 | File | What it holds | Who writes it |
 |---|---|---|
 | `.foundry/foundry.toml`, `.foundry/rules.md` | The profile and the project's rules | The founder, on the user's words |
+| `.foundry/gm.toml` | What the G.M.'s desk measures | The founder, with the user's numbers |
+| `.foundry/installed.json` | What `install.py` installed | `install.py` only |
 | `paths.roadmap` | The goal, stages, milestones, requirements, decisions, the change log | The founder, on the user's answers |
-| `paths.state` | Now, the shift and its blocks, the queue, the rota, checkpoints, failures, notes, the log, research and review, usage, decisions | The manager, through the `board.py` edit commands (a larger edit: a script that saves with `board.write_state`); the founder through `board.py decide` and `note`, and the queue's entries with `board.py queue add --file` when no manager is on the clock (while one is, the manager runs it on the founder's files, exactly as drafted) |
+| `paths.state` | Now, the shift and its blocks, the queue, the rota, checkpoints, failures, notes, the log, research and review, usage, decisions | The manager, through the `board.py` edit commands (a larger edit: a script that saves with `board.write_state`); the founder through `board.py decide` and `note`, and the queue's entries with `board.py queue add --file` when no manager is on the clock (while one is, the manager runs it on the founder's files, exactly as drafted); the G.M. the queue's order, with `board.py queue move` |
 | `paths.map` | The dashboard page | `board.py` only |
 | `<paths.flow>/road.graph.json`, `road.edits.jsonl` | The road graph and its signed edit log | `flow.py graph … --by` only (a hook refuses anything else) |
 | `<paths.flow>/NAME.plan.toml` | A plan chart's source | Whoever made the plan; an employee only when its brief names the file |
-| `paths.office` (git-ignored) | `badge_key.json`, `roster.json`, `timeclock.jsonl`, `badges/`, `handins/`, `journal.jsonl`, `journal/` (`journal.md`, the `plan-*.md` files, `carry-<crew>.jsonl`), `pending-state.jsonl`, `adr-next.json`, `freeze.json` (the freeze: `office.py freeze`, or a sweep's own), `handins-seen.json` (the hand-ins a round has listed), the queue's `rq.*` files | The tools, under a lock. Never by hand |
+| `paths.office` (git-ignored) | `badge_key.json`, `roster.json`, `timeclock.jsonl`, `badges/`, `handins/`, `journal.jsonl`, `journal/` (`journal.md`, the `plan-*.md` files, `carry-<crew>.jsonl`), `pending-state.jsonl`, `adr-next.json`, `gm/` (the G.M.'s inbox, actions and pulse), `freeze.json` (the freeze: `office.py freeze`, or a sweep's own), `handins-seen.json` (the hand-ins a round has listed), the queue's `rq.*` files | The tools, under a lock. Never by hand |
 | `<paths.office>/briefs/`, `<paths.office>/manager-timers.json` | Long briefs sent by path, and the hand-off briefs `office.py handoff` writes (`handoff-<slot>-<date>.md`); the list of the manager's timers | `office.py handoff` and `office.py timers init` write the starters; the manager fills a hand-off brief's hand-written parts and adds a dated one-shot timer by hand. The tool creates no timer: the manager creates them in its session from the list |
 | A sweep's folder (`--out`, under a git-ignored folder) | `source.txt`, `started.tsv`, `runs.tsv`, a log a lane | `sweep.py run`; never used twice |
 | `<paths.handoff>/<date>-proposal-<topic>.md` | A manager's proposal to change the roadmap, a queued shift or the profile | The manager; the founder's audit reads them |
@@ -68,6 +76,7 @@ the office ──┘
 ROADMAP.md, state.json, gym/series, git, the office, road.graph.json ──> flow.py ──> the workflow page, findings
 NAME.plan.toml ──> plan_flow.py ──> one plan page
 the office's journal ──> journal.py ──> the plan file the user approves
+gm.toml, state.json, the office, git ──> gm.py ──> the pulse: what the G.M. corrects
 the office, state.json ──> office.py round, handoff ──> what needs the manager; the next manager's brief
 the queue's ids, the office's freeze.json ──> office.py, board.py, flow.py graph, plan_flow.py, gym_init.py, sweep.py ──> the freeze of the main checkout
 measure.counted, the gym's lanes ──> sweep.py ──> a counted run a lane, and the sweep's folder

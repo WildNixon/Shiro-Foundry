@@ -113,7 +113,7 @@ If the project already has a measure with its own runner, keep it. The board nee
 
 Keep `crew_max` low, plan one milestone, and run one slot through to its hand-off before planning a push. The first day in [getting-started.md](getting-started.md#a-first-day) is the same from here.
 
-Commit the profile, the rules file, the state, the map and the tools by path. The office (`out/foundry/`) is never committed.
+Commit all of `.foundry/`, the tools, `.claude/skills`, `.gitignore`, the roadmap, the state, the map and the gym by path. The office (`out/foundry/`) is never committed.
 
 ## Moving from the older per-project tools
 
