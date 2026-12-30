@@ -140,11 +140,11 @@ Every path can be changed in the profile.
 python tests/run_all.py --keep-going
 ```
 
-runs each tool's selftest and the test files. All of them work in temp folders. CI runs the same on Linux, macOS and Windows for Python 3.11 to 3.14.
+runs each tool's selftest (`tests/<tool>_selftest.py`) and the test files. All of them work in temp folders. CI runs the same on Linux, macOS and Windows for Python 3.11 to 3.14.
 
 ## Status
 
-Version 0.4.0, in preparation on a branch. A third review, of 0.2.1, found 60 defects that were on no list; they are grouped into nine [action plans](docs/ACTION-PLAN.md), and the first four are done: the gym and the sweep working together on a new project, one lock for every shared file, the hand-in check's walls, and crash safety of the graph and of held edits. Those four were the ones where a tool could report something false or lose work. Five remain (damaged input, the hooks, install and version, speed, upkeep). The fixes pass the whole suite on Linux; they have not yet run in CI on macOS and Windows.
+Version 0.4.0. It carries out all seventeen [action plans](docs/ACTION-PLAN.md): nine from a third review that found 60 defects on no list, three from a project that ran the tools for weeks, and five from [research on workflows](docs/WORKFLOWS.md). One target was missed: the test suite takes about 3 minutes, not 90 seconds. CI runs the suite on Linux, macOS and Windows; the badge above is the current answer.
 
 The tools are ports of ones in daily use, extended for general use; the general forms of the skills have not yet been run on a new project from a clean start by anyone but their authors. [Known holes](docs/HOLES.md) lists what is unverified, not enforced or missing, and [the changelog](CHANGELOG.md) what changed.
 

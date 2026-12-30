@@ -20,7 +20,7 @@ Lessons from a third project, the Novel Foundry, that ran these tools for six da
 - `office.py handin` warns when `FOUNDRY_PROFILE`, `FOUNDRY_MAIN_BRANCH`, or a `FOUNDRY_MEASURE_*` or `FOUNDRY_PATHS_FLOW*` variable was set for the check.
 - `founder.py doctor` says when the main checkout is on another branch than `main_branch`, and when `core.fileMode` is true on Windows.
 - Skills: name the base, no blocking question across a slot change, a pass says what it did not measure, a check result belongs to its commit, checks that bind a port run one at a time, a list of finished worktrees at a slot boundary, `cancelled` and `board.py fail set` in the manager's procedures.
-- New test, `tests/lessons_test.py`. Eight plans (10 to 17) in the action plans: 10 to 12 for what that project built, of which 0.3.0 ships plan 10 and part of plan 12, and 13 to 17 from [research on workflows](docs/WORKFLOWS.md).
+- New test, `tests/lessons_test.py`. Eight plans (10 to 17) in the action plans: 10 to 12 for what that project built, and 13 to 17 from [research on workflows](docs/WORKFLOWS.md).
 
 Plan 1 of [the review's action plans](docs/ACTION-PLAN.md): the gym and the sweep on a real project.
 
@@ -183,6 +183,28 @@ Plan 17: the effort level, and a brief whose opening is the same for one title.
 - **Briefs of one title share their opening.** The lines that are the same for every hire of a title come first; the badge's own come last, from `Your badge:` on (the clock-in command, the job, the files, the time, the manager). Commands say `<your badge line>`. The manager's context and a bench's own lines go below the brief, not above it.
 - **A gym lane on the effort axis.** `gym_init.py lane add G5 --template effort` starts a lane that runs one job at two efforts and labels each pair paid, wasted, saved, lost, even or floor. A canned answer, or a pair in which neither arm found anything, earns nothing by being cheap. It gives no verdict until a grader fills in its key and prereg.
 - `gm.py`, `gym_init.py`, `founder.py`, `sweep.py` and `findings.py` end an error they did not expect with one line and exit 2, as the other tools do. For `sweep.py run` that was exit 1, which means that a lane gave no verdict.
+
+Plan 9: upkeep.
+
+- office.py is split into seven files: office.py is still the command line, and office_core.py, office_brief.py, office_hire.py, office_handin.py, office_round.py and office_clock.py beside it hold the code. No command, output or file format changes. A project gets the new files with the next install.
+- office.py's selftest is now tests/office_selftest.py. `office.py selftest [PART ...]` runs it, whole or by part (crew, hire, top, round, rotate, limits). In a project it says that the cases are not installed there and exits 3.
+- A brief for a badge that owns one of office.py's parts names `office.py selftest`, as a badge that owned office.py was told before.
+- New test: tests/office_parts_test.py.
+- `board.py` is now a command and four parts beside it (`board_state.py`, `board_facts.py`, `board_edits.py`, `board_render.py`), installed together. No command line changed, and `import board` still has every name.
+- `board.py selftest` runs `tests/board_selftest.py` in the Shiro Foundry repository. A project's copy comes without the cases, says so and exits 3.
+- An edit's command line in `board.py` is read by one function, for the edit and for a held edit, so the two cannot disagree on which argument names an item.
+- The map's waiters follow `rq.py`'s own rule instead of a copy of its times.
+- The map's decision register shows whose question an entry is when someone else filed it, and the session it was relayed from. `board.py brief` has `asked_by` and `relayed_from` under `decisions_open` when the entry has them. A value of the wrong kind in either is named as a warning.
+- The tools' own test cases live in tests/<tool>_selftest.py and are no longer part of the tools installed in a project. In the repository `<tool>.py selftest` runs them as before; in a project it says `not installed here` and exits 3. `flow.py selftest` and `plan_flow.py selftest` still check the project's own roadmap, road graph and plans.
+- `flow.py selftest` no longer also runs the tool's own cases; those are `flow.py selftest --logic`, in the repository.
+- `founder.py doctor --selftest` in a project runs the checks of the roadmap and the plans, and says in one note which tools' cases are not installed. A roadmap that does not parse is now a PROBLEM there.
+- `founder.py doctor` also checks for findings.py. A test fails when a new tool or skill is in none of founder.py's lists.
+- tests/run_all.py can list a tool's selftest in named parts that run side by side.
+- CI has a coverage report of the whole suite, the processes the tests start included, on the run's summary page. It has no threshold and never fails.
+
+The skills' text, reviewed for the first time ([the trial of plan 13](docs/WORKFLOWS.md#the-trial)).
+
+- 62 places where a session that followed the text did the wrong thing or was stuck. The text is fixed in every skill.
 
 ## 0.3.0 (2026-12-23)
 

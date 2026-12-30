@@ -8,7 +8,7 @@ Commands are written relative to a project that has the Foundry installed: `pyth
 
 | Page | What it holds |
 |---|---|
-| [LESSONS.md](LESSONS.md) | What the Novel Foundry, a third project run with these tools, taught them: each lesson and whether it is done, written down, or still to port |
+| [LESSONS.md](LESSONS.md) | What the Novel Foundry, a third project run with these tools, taught them: each lesson and whether it is done, written down or still open |
 | [WORKFLOWS.md](WORKFLOWS.md) | Research on multi-agent workflows read against these tools: what the Foundry already does, the four gaps, and what does not apply (plans 13 to 17) |
 | [WHY.md](WHY.md) | Why this exists: the problem, where the rules came from, what the first outside review showed |
 | [getting-started.md](getting-started.md) | Requirements, install, `founder.py init`, the starter gym, and a complete first day with real commands and output |

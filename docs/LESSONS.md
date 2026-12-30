@@ -4,7 +4,7 @@ What a third project taught these tools, and what was done about each. The proje
 
 **How this list was made.** The project's journal is on its owner's machine and was not read directly. The lessons were reconstructed on 2026-12-13 from the transcripts of its founder's, managers', general manager's and a sample of crew sessions. The managers' sessions between 12-08 midday and 12-12 midday were seen only through their own summaries. So this list is certainly incomplete, and where it says "the project did X" that is what a session said or ran, not a diff that was read. The project has its own closing shift planned to write these lessons up; that write-up came as release 0.3.0 ([changelog](../CHANGELOG.md)), and where the two solved the same problem its wording was mostly taken. The marks below are as they stand after that merge.
 
-The marks: **done** (changed here, with a test where it is a tool), **written** (a skill or doc line, no tool), **to port** (the project built or drafted it; it needs bringing over, see the [action plans](ACTION-PLAN.md)), **open** (known, nothing done).
+The marks: **done** (changed here, with a test where it is a tool), **written** (a skill or doc line, no tool), **open** (known, nothing done).
 
 ## What the crew could not do without a workaround
 
@@ -61,8 +61,8 @@ The marks: **done** (changed here, with a test where it is a tool), **written** 
 | A check result outlived its commit | | **written**: a result counts on the commit it ran on; a code commit voids it |
 | Check output overwritten by another session | The scratchpad is shared; a hand-in quoted another run's count | **written**: output goes to the worktree's own folder, named with the badge id |
 | Parallel checks collided on a port | | **written**: such checks run one at a time |
-| The grade record always said "independence: not met" | Whoever ran it | **to port**: the project's runner takes the grader's and the builder's signed badge lines and writes the line from them (plan 11) |
-| A loop to a reviewer's "golden" verdict never ended | Thirteen rounds, no pass, the week's usage nearly spent. No round cap, and the verdict was a judgment with no measure registered before round one | **to port** as a pattern with a cap and a stop rule (plan 12) |
+| The grade record always said "independence: not met" | Whoever ran it | **done** (0.4.0): the runner takes the grader's and the builder's signed badge lines and writes the line from them (plan 11) |
+| A loop to a reviewer's "golden" verdict never ended | Thirteen rounds, no pass, the week's usage nearly spent. No round cap, and the verdict was a judgment with no measure registered before round one | **done** (0.4.0): `board.py rounds` counts them against a cap stated before round one (plans 12 and 16) |
 
 ## What the project built
 

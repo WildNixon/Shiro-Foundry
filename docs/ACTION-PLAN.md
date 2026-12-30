@@ -32,7 +32,7 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 
 ## 1. The gym and sweep on a real project
 
-**Status: done** (see the changelog's Unreleased section). Two steps were done another way than written below. Step 1: the runner leaves the records out only when the sweep tells it to (`FOUNDRY_SWEEP`), so a run by hand keeps the rule that the records before it are committed. Step 2: no new `measure.verdict_exits` key; an exit of 126 or more, or below 0, is never a verdict, and `measure.no_verdict_exits` stays as it was. The prereg finding became notes in `gym_init.py check`, since a project's own runner may have other rules.
+**Status: done** (0.4.0). Two steps were done another way than written below. Step 1: the runner leaves the records out only when the sweep tells it to (`FOUNDRY_SWEEP`), so a run by hand keeps the rule that the records before it are committed. Step 2: no new `measure.verdict_exits` key; an exit of 126 or more, or below 0, is never a verdict, and `measure.no_verdict_exits` stays as it was. The prereg finding became notes in `gym_init.py check`, since a project's own runner may have other rules.
 
 **Why first.** The starter gym and the sweep were each tested alone. Together, on a fresh project, the sweep cannot finish two lanes, and a lane that never ran is counted as having given a verdict.
 
@@ -64,7 +64,7 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 
 ## 2. One lock for every shared file
 
-**Status: done** (see the changelog's Unreleased section). Not done as written: the state has a lock of its own (`.state.lock`, always taken before the office's `.lock`) instead of sharing the office's, because held edits are replayed under the office lock from inside a state edit. A counted run entering the queue (not a freeze) between an edit's look and its write is still not excluded. The "host slept" branch of the queue is covered only by its own-beat case in the test: the 2-minute gap itself is not waited out. The repeat-50-times bar was run as 30 rounds of 12 parallel edits on Linux, none lost.
+**Status: done** (0.4.0). Not done as written: the state has a lock of its own (`.state.lock`, always taken before the office's `.lock`) instead of sharing the office's, because held edits are replayed under the office lock from inside a state edit. A counted run entering the queue (not a freeze) between an edit's look and its write is still not excluded. The "host slept" branch of the queue is covered only by its own-beat case in the test: the 2-minute gap itself is not waited out. The repeat-50-times bar was run as 30 rounds of 12 parallel edits on Linux, none lost.
 
 **Why.** Several sessions write the same files at once. The office lock can be taken from a live holder, the board does not lock at all, and the queue's mutex gives up before it would break a dead one.
 
@@ -95,7 +95,7 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 
 ## 3. The hand-in check's walls
 
-**Status: done** (see the changelog's Unreleased section). Done another way than written: step 4, `hire` refuses only an entry that reads as several paths separated by spaces, and prints the other uncheckable entries instead of refusing a badge that has none checkable (a reviewer's badge is often free text). Step 5, the main checkout's profile is read from its file on disk, and its two wall lists are added to the worktree's; `[flagged]` and `measure.handin_check` are still the worktree's own. Step 6 applies to builders only; a report-only badge on main is told as before. Step 7 ends the process tree itself rather than going through `rq.py`, and the command still runs under the system's default shell, not `resource.shell`.
+**Status: done** (0.4.0). Done another way than written: step 4, `hire` refuses only an entry that reads as several paths separated by spaces, and prints the other uncheckable entries instead of refusing a badge that has none checkable (a reviewer's badge is often free text). Step 5, the main checkout's profile is read from its file on disk, and its two wall lists are added to the worktree's; `[flagged]` and `measure.handin_check` are still the worktree's own. Step 6 applies to builders only; a report-only badge on main is told as before. Step 7 ends the process tree itself rather than going through `rq.py`, and the command still runs under the system's default shell, not `resource.shell`.
 
 **Why.** HOLES.md item 36 (item 27 at 0.2.1) named this as the wall most worth fresh eyes. Each of these is an honest mistake, not a cheat, that ends in READY.
 
@@ -127,7 +127,7 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 
 ## 4. Crash safety of the graph and of held edits
 
-**Status: done** (see the changelog's Unreleased section). `graph verify` does not write: it reports an asset one edit behind as sound, and the next edit or `graph repair` writes it. `graph repair` also discards a change made by hand, which the plan left open; a log whose own chain or signatures are broken is still the user's to settle. The chart pages were run in Chromium after the escaping change: no script error on either page.
+**Status: done** (0.4.0). `graph verify` does not write: it reports an asset one edit behind as sound, and the next edit or `graph repair` writes it. `graph repair` also discards a change made by hand, which the plan left open; a log whose own chain or signatures are broken is still the user's to settle. The chart pages were run in Chromium after the escaping change: no script error on either page.
 
 | | Finding | Where |
 |---|---|---|
@@ -151,6 +151,8 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 ---
 
 ## 5. Damaged and wrong-typed input
+
+**Status: done** (0.4.0). The state is checked against a schema at each write, one damaged file or line costs a warning, and a fuzz of the state, the roster, the clock and the plan files runs with the tests. Nothing damaged is repaired on disk; it is named.
 
 **Why.** One bad line in one shared file stops the whole crew with a traceback. The tools already have the right habit in places (`safe_state`, the profile's exit 2); it is not applied everywhere.
 
@@ -183,6 +185,8 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 
 ## 6. The hooks
 
+**Status: done** (0.4.0). One entry script (`hooks/pre_tool.py`) runs both hooks from one start of Python; doctor tries each on a sample call. The 40 ms target is not enforced by a test, and settings that name the two old scripts keep the old cost. How the harness reads matchers is from knowledge of it, not checked in a live session.
+
 | | Finding | Where |
 |---|---|---|
 | **R** Med | `no_python_stdin` misses common forms: `PYTHONPATH=. python - <<EOF`, `env python3 -`, `time python -`, `python3 -W ignore -`, and the dashless ones that read stdin just the same (`python3 <<EOF`, `echo … \| python3`, `python3 < s.py`). | `hooks/no_python_stdin.py:16` |
@@ -209,6 +213,8 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 
 ## 7. Install, version and doctor
 
+**Status: done** (0.4.0). `.foundry/installed.json`, `--uninstall`, one `VERSION`, `--version` and `--help` on every tool. The first upgrade from before 0.4.0 still needs `--force` once.
+
 | | Finding | Where |
 |---|---|---|
 | **R** Low-Med | `install.py` writes outside the project: through a dangling symlink at a destination, and with `--tools-dir ../x` or an absolute path. Its docstring says it never does. | `install.py:36-37,77-90` |
@@ -229,6 +235,8 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 ---
 
 ## 8. Speed
+
+**Status: done in part** (0.4.0). The clock and the series are read once per command, `handin` asks git once, the map's page is capped, and the suite runs longest first on a place per processor. **The done-when is not met:** the suite takes about 3 minutes here with 4 jobs, not 90 seconds. It holds twice the entries it held then, and no entry takes over a minute now.
 
 | | Finding | Now | After |
 |---|---|---|---|
@@ -252,6 +260,8 @@ Plans 1 to 3 are the ones that can make the tools say something false (a PASS-sh
 
 ## 9. Upkeep
 
+**Status: done** (0.4.0). The selftests are in `tests/`, `office.py` and `board.py` are a command line with parts beside them, one function reads an edit's command line, and one CI job reports coverage. `journal.py` and `install.py` have test files.
+
 Do this last and on its own branch: it moves a lot of lines and would make every other diff hard to read.
 
 | | Finding |
@@ -270,11 +280,11 @@ Do this last and on its own branch: it moves a lot of lines and would make every
 
 ---
 
-Plans 10 to 12 came from the [Novel Foundry's lessons](LESSONS.md), not from the review. Its smaller lessons are already in (the changelog's Unreleased section). These three are things that project built or drafted on its own copy of the tools. What is below was read off session transcripts, and the code was not seen. Release 0.3.0 then brought that project's own versions of plan 10 and of part of plan 12; each plan says what is left.
+Plans 10 to 12 came from the [Novel Foundry's lessons](LESSONS.md), not from the review. Its smaller lessons are already in (0.3.0). These three are things that project built or drafted on its own copy of the tools. What is below was read off session transcripts, and the code was not seen. Release 0.3.0 then brought that project's own versions of plan 10 and of part of plan 12; each plan says what is left.
 
 ## 10. The general manager, its inbox and size budgets
 
-**Status: shipped in 0.3.0** (steps 1, 2 and 4: `gm.py`, `office.py gm`, the `foundry-gm` skill, `.foundry/gm.toml`, `decide ask --from-inbox`). Of the faults below, the first is still open ([known hole](HOLES.md) 15); the others have not been checked against it one by one.
+**Status: shipped in 0.3.0** (steps 1, 2 and 4: `gm.py`, `office.py gm`, the `foundry-gm` skill, `.foundry/gm.toml`, `decide ask --from-inbox`). The faults below were checked against it and closed in 0.4.0; a general manager gone quiet now counts as absent.
 
 **Why.** Most slots run with the user away. The manager stalled on questions, nobody ordered the queue across shifts, and nobody watched drift, size and usage in one place. The project's owner asked for a level between founder and manager; it ran for five days.
 
@@ -306,6 +316,8 @@ Plans 10 to 12 came from the [Novel Foundry's lessons](LESSONS.md), not from the
 
 ## 11. Independence in the grade record
 
+**Status: done** (0.4.0): `run.py counted --grader --builder` and `regrade`. What `met` rests on is the roster; it proves no session's identity.
+
 **Why.** A goal that says "graded by someone who did not build it" needs the record to say so. The starter runner's grade says nothing, and the project's first version wrote "not met" whoever ran it.
 
 **What the project has.** `gym/run.py counted <lane> --grader LINE --builder LINE`, and `regrade <lane> <run id> --run-dir DIR` writing a new record beside the old one. Each line is checked by the office (`verify_line`); a line the office refuses is a refusal. The record says `independence: met` only when both are given, one is a grader's badge and the other a builder's (a fixer's counts), they are two badges, and the office holds two different sessions for them. A regrade under another prereg than the series' is refused.
@@ -319,7 +331,7 @@ Plans 10 to 12 came from the [Novel Foundry's lessons](LESSONS.md), not from the
 
 ## 12. Rotation, worktree clean-up and review rounds
 
-**Status: in part shipped in 0.3.0** (steps 1, 2 and 4: `office.py rotate`, `retire` and the branch warning). Steps 3, 5 and 6 are left.
+**Status: done**, in part in 0.3.0 (steps 1, 2 and 4: `office.py rotate`, `retire` and the branch warning) and the rest in 0.4.0: `office.py worktrees`, the rounds section with plan 16's counter, and the start-here file.
 
 **Why.** In six days the project made about forty sessions and 164 worktrees. Spent sessions were archived 33 at once, finished worktrees removed in two batches after they had slowed every check, and graded work waited hours for a session nobody had asked the user to open. Separately, a designer and a reviewer looped thirteen rounds toward a verdict that had no measure behind it.
 
@@ -334,11 +346,13 @@ Plans 10 to 12 came from the [Novel Foundry's lessons](LESSONS.md), not from the
 
 ---
 
-Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against these tools on 2026-12-30. That page gives the reasons; here is the work. None of it is built, and none of it was measured: plan 13 ends in a trial, and plans 15 to 17 should be re-read after it.
+Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against these tools on 2026-12-30. That page gives the reasons; here is the work. All of it is built in 0.4.0. Of what it rests on, only the trial of plan 13 was measured, once.
 
 **Order.** 14 first (small, stands alone, and the trial needs it), then 13 with its trial, then 17, 15 and 16. Plan 16 is the tool half of plan 12's step 5 and can ride on that branch. None of them waits on plans 5 to 9, but plan 13 adds a state key, so do it after plan 5's schema pass if that is near.
 
 ## 13. Workflows as a kind of hire
+
+**Status: done, with its trial** (0.4.0). The trial's figures and what it could not answer (a timer's turn, the share of the week's usage) are in [WORKFLOWS.md](WORKFLOWS.md#the-trial). Two things differ from the steps: the script's agents do not clock in, the session that starts it does; and a missing coverage line in the report is a warning.
 
 **Why.** A workflow starts up to eight agents at a time under one session. Today that is either eight temps against a `crew_max` of four, or nothing on the clock at all. Nothing ties a run to the user's word or to the week's usage, and nothing says its verdict is not a grade.
 
@@ -358,6 +372,8 @@ Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against the
 
 ## 14. One record for a finding, one merge
 
+**Status: done** (0.4.0): `findings.py merge`, `table` and `check`, and `handin --findings`. The trial used it.
+
 **Why.** Parallel readers hand back prose and a lead merges it by hand. The result depends on the order the reports were read in, and a double is caught only if someone notices.
 
 **Steps**
@@ -373,6 +389,8 @@ Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against the
 
 ## 15. Width, the longest chain and overlapping badges
 
+**Status: done** (0.4.0): the chain and the ready count in `flow.py` and the board's brief, and the overlap warning at `hire` and `amend`.
+
 **Why.** A headcount above the number of ready jobs buys nothing, and the manager asks for `crew_max` without either number in front of it. Two badges with overlapping files can each pass their own hand-in.
 
 **Steps**
@@ -385,6 +403,8 @@ Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against the
 **Tests to add.** A graph with a chain of three and two side jobs prints 3 and 3; two builders on `src/**` and `src/a.py` are named to each other; disjoint ones are not.
 
 ## 16. A loop that knows when to stop
+
+**Status: done** (0.4.0): `board.py rounds`. A value that goes up and down is stopped only by the cap.
 
 **Why.** Plan 12, step 5 gives the maker-and-reviewer rounds a cap in the skill's text. Nothing counts the rounds, and nothing sees a loop that has stopped gaining before it reaches the cap.
 
@@ -399,6 +419,8 @@ Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against the
 **Tests to add.** 5, 3, 3, 3 stops at the fourth; 5, 6, 7 stops at the third; a cap of 3 stops a falling series at 3; a late `open` is refused.
 
 ## 17. Effort by title, and briefs that share their opening
+
+**Status: done** (0.4.0). The `[effort]` table ships empty. The trial ran its finders at two efforts; the difference is in [WORKFLOWS.md](WORKFLOWS.md#the-trial).
 
 **Why.** Effort is whatever the session was opened at. And every brief opens with the badge's own lines, so two hires of one title share almost no prefix.
 
@@ -420,7 +442,7 @@ Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against the
 These are already listed there; the review found nothing that changes them, only reasons to do two of them sooner.
 
 - **Item 1, a fresh session on a new project.** Plan 1's first two findings are what such a run would have hit on its first counted sweep. Do the trial after plans 1 to 3, not before.
-- **Item 36, a third review.** This document is it for the tools. The skills' text (`skills/`) was not reviewed here beyond checking 26 commands they name against the tools (all exist).
+- **Item 36, a third review.** This document is it for the tools. The skills' text (`skills/`) was reviewed later, by the trial of plan 13: 62 defects, fixed in 0.4.0.
 - **Item 4, the Mermaid diagrams** are still not rendered; a CI step with the Mermaid CLI would settle it.
 
 ## What held up

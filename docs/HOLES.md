@@ -21,7 +21,7 @@ What is not verified, not enforced or still missing at 0.4.0, most important fir
 12. **Who mints the general manager.** `office.py gm` asks for the user's words but takes no `--by`, and no hook guards it. That it runs only where the user typed the words is a rule in the skill.
 13. **A bare `cd` moves the session.** It has put a manager's next command in the wrong checkout more than once. The rule is in the skills and the rules file; no hook refuses it.
 14. **Skipping git's own hooks** (`--no-verify`) and writing a line that stands for the user's sign-off are forbidden in the rules file, and nothing checks either.
-15. **A manager gone quiet still counts as present.** With a general manager badge on the clock but nobody behind it, a manager's question waits at the desk. `foundry-shift` reports the silence; no tool falls back to the user by itself.
+15. **Presence is a punch.** A general manager not heard from for `limits.manager_stale_min` counts as absent, and the manager's questions then go to the user. One that works but posts no progress reads as absent too.
 
 ## Missing
 
@@ -31,7 +31,7 @@ What is not verified, not enforced or still missing at 0.4.0, most important fir
 19. **Another harness.** `foundry-bench` and the manager's `references/app.md` describe the Claude desktop app's session tools by name. Another harness needs its own version of those two files.
 20. **Hand-in of joined work.** `handin` has no form for a badge that joins several branches: a commit already on main as a copy, or a reviewer stacked on a grader's unmerged commit, needs `--base` or `--commits` chosen by hand.
 21. **One queue for long checks.** Two full test runs at once can time each other out. Without a shared resource in the profile nothing makes them take turns.
-22. **Stale worktrees** are not listed by any tool; `rotate` lists sessions.
+22. **A squash-merged branch reads as not merged.** `office.py worktrees` says so and does not guess. It knows a badge's worktree only from a hand-in, a posted run folder, the job's text or its notes; a live badge with none of these is named in a note.
 23. **A restarted host is not noticed.** The roster shows a crew silent all at once; reading the last start time is a rule.
 24. **`gym_init.py check` reads fixture files as lanes** when they sit in `gym/lanes`, and a lane with no prereg gets no warning at the hire.
 
@@ -48,7 +48,22 @@ What is not verified, not enforced or still missing at 0.4.0, most important fir
 33. The defaults of `measure.grader_owned` and `measure.records` are written as `gym/...`. A project that moves `paths.gym` must change those two lists with it.
 34. On Windows, when Git's `bash` is not first on the PATH, the queue can find the WSL launcher's `bash.exe` instead (it fails with "no installed distributions"). Set `resource.shell` to the shell you mean.
 35. `board.py init` and `check` ignore the starter roadmap, but two commands do not: `decide ask` numbers past the starter's example decisions, and `milestone set` on an id the starter names still takes that milestone from the starter. `milestone sync` refreshes the planned ones after the founder writes the real roadmap; one already in progress keeps its starter title until it is renamed by hand.
-36. Two independent reviews of 0.2.1 found 8 High and 17 Medium defects between them; all were fixed and most fixes have a test that fails without them. A third review then found 60 more that were on no list ([the action plans](ACTION-PLAN.md)). Plans 1 to 4 are done and unreleased: the gym with the sweep, the locks, the hand-in check's walls, crash safety. Still open from that review: damaged and wrong-typed input that ends a command in a traceback (plan 5), the hooks' missed and over-eager matches (plan 6), an installer with no manifest or version check (plan 7), speed (plan 8) and the size of the two largest files (plan 9). The fixes of plans 1 to 4 have run on Linux only: the lock's check of whether a process is alive has a Windows path of its own that no run has exercised.
+36. Three reviews and one trial have gone through the tools and the skills. The third review's 60 defects and the trial's 62 are closed in 0.4.0 ([the action plans](ACTION-PLAN.md), [the trial](WORKFLOWS.md#the-trial)). Each of the four found faults the ones before had missed, so a fifth will find more.
+
+## New with 0.4.0
+
+37. **A workflow's figures are typed.** The budget and the agent counts are what the hire said; no tool counts a run's tokens or agents. The cost read from two usage points includes every other session of that time.
+38. **Whether a harness starts a workflow on a timer's turn** with only a recorded `workflow_ok` is not known ([open question 1](WORKFLOWS.md#open-questions)).
+39. **`independence: met` rests on the roster.** The manager records which session holds a badge, and the session proves nothing itself. A sweep passes no badge lines, so its records say `not checked` until `regrade` adds one. The check compares the session each badge has now, not an earlier one, and does not compare the lane a grader was hired for with the lane that ran. `regrade` does not look at the freeze, nor notice artifacts changed in the run's folder since the run.
+40. **`findings.py` joins findings by place.** Two different defects on the same lines become one record. Both texts stay in it.
+41. **A loop's values are typed**, and a mistyped round cannot be taken back. A manager can also close a loop and open another; on the same lane the new one names the old.
+42. **A missing `badge_key.json` beside a roster with badges makes a new key**, which voids every badge. Only a damaged key is refused.
+43. **The first upgrade from before 0.4.0** cannot tell a user's change from an old version: it needs `--force` once and leaves a `.bak` for each file that differs. An older Foundry also installs over a newer one without refusing.
+44. **`gm.py size --with`** measures whole branches and leaves submodules out. An area whose glob covers the gym without starting with its folder (`**/*.py`) is not taken for the gym's budget.
+45. **A finished shift's draft file still shows in the G.M.'s pulse** as "drafted, not queued": the state keeps no list of finished shifts. `ignore_shifts` under `[goal]` in `.foundry/gm.toml` hides it.
+46. **A mistyped title in `[effort]` or `[models]`** is not reported; its value is never used.
+47. **With nobody at the general manager's desk**, `decide ask` takes any `--by`, and nobody can close a duplicate inbox question until one is appointed.
+48. **The hooks do not see every writer**: a write to a graph file inside `$(...)`, behind an unknown wrapper program or in text given to `su -c` gets through. [hooks.md](hooks.md) has the list.
 
 ## The source projects
 
