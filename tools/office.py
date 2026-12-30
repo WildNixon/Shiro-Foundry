@@ -207,7 +207,7 @@ from office_clock import (  # noqa: E402
 
 # The code lies in the parts. This file is the command line, and the one module the other tools import: every name of
 # a part, a private one too, is read here as office.<name>, and a test that puts another function in a name's place
-# (office.git = fake) puts it in every part that looks the name up.
+# (office.git = fake) puts it in every part that looks the name up. `del office.<name>` takes it from them all.
 PARTS = (office_core, office_brief, office_hire, office_handin, office_round, office_clock)
 
 
@@ -218,13 +218,22 @@ def __getattr__(name):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
+_TAKEN = {}  # {a name taken away with `del office.<name>`: the parts it goes back to when it is set again}
+
+
 class _Office(types.ModuleType):
     def __setattr__(self, name, value):
-        held = [] if name.startswith("__") else [part for part in PARTS if name in vars(part)]
-        for part in held:
-            setattr(part, name, value)
-        if not held or name in vars(self):
-            super().__setattr__(name, value)
+        held = [] if name.startswith("__") else _TAKEN.pop(name, None) or [m for m in (self, *PARTS) if name in vars(m)]
+        for m in held or [self]:
+            vars(m)[name] = value
+
+    def __delattr__(self, name):
+        held = [m for m in (self, *PARTS) if name in vars(m)]
+        if name.startswith("__") or not held:
+            return super().__delattr__(name)
+        for m in held:
+            del vars(m)[name]
+        _TAKEN[name] = held
 
 
 if __name__ in sys.modules:

@@ -58,6 +58,11 @@ def one_module(root):
     check("office.git = fake is what every part that calls git() calls", {"rev-parse", "ls-tree", "log"} <= set(calls) and
           holders == [m.__name__ for m in parts if "git" in vars(m)] and len(holders) == len(ORDER), (calls, holders))
     check("and the real one is back in each", all(vars(m)["git"] is real for m in parts))
+    del office.git
+    gone = hasattr(office, "git"), [m.__name__ for m in parts if "git" in vars(m)]
+    office.git = real
+    check("del office.git takes it from every part, and setting it puts it back in each", gone == (False, [])
+          and holders == [m.__name__ for m in parts if vars(m).get("git") is real], gone)
     office.brand_new = 1
     check("a name of nobody's is office's own", vars(office).get("brand_new") == 1 and not any("brand_new" in vars(m) for m in parts))
     check("office.prof = fake reaches office_core's own callers",

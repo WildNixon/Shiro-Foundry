@@ -62,6 +62,10 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 
 **Writes.** Only in the office: `badge_key.json`, `roster.json`, `timeclock.jsonl`, `timeclock-<date>.jsonl`, `badges/<id>.svg`, `handins/<id>.md`, `handins/<id>.findings.json`, `freeze.json`, `handins-seen.json`, `manager-timers.json`, `briefs/handoff-*.md`, `briefs/<id>-start-here.md`, `adr-next.json`. It never writes the tree.
 
+**Its files.** `office.py` holds the command line. The code is in six parts beside it, installed with it; each imports only from those before it, and run by itself answers `--version` and `--help` only: `office_core.py` (the profile, times, the office's files and locks, the badge line, the queue as the office reads it, who is where), `office_brief.py` (titles, file patterns, the brief), `office_hire.py`, `office_handin.py`, `office_round.py` (the freeze, the round, rotation, worktrees, the hand-off, the timers) and `office_clock.py` (the badge and clock commands). Another tool imports `office` and reads every name of a part from it.
+
+**Its selftest.** `office.py selftest [PART ...]` runs `tests/office_selftest.py` of the Foundry repository; the parts are `crew`, `hire`, `top`, `round`, `rotate` and `limits`, all of them with no word. In a project it says that the cases are not installed there and exits 3.
+
 ### Badges and hiring
 
 | Command | Who | What it does |
@@ -681,6 +685,8 @@ It runs, several at a time (`--jobs N`, by default one for each processor and at
 | `tests/rq_start_test.py` | `rq.py`: a stop signal while the job's shell is being started ends the job, and its marker lines are written whole |
 | `tests/run_all_test.py` | The suite's runner: the order entries start and print in, a failure, the longest entry |
 | `tests/py311_syntax_test.py` | Every Python file in the repository is Python 3.11 syntax |
+| `tests/office_selftest.py` | `office.py`'s own cases, in six parts; `office.py selftest` runs it |
+| `tests/office_parts_test.py` | `office.py` and its parts as one module: names read and set through it, imports one way only, a project's copy |
 | `tests/office_wall_test.py` | The hand-in wall between builder and grader: the measure's files and a run's records, in a commit or in the branch's tree |
 | `tests/board_edits_test.py` | The board's edit commands, the freeze marker, the stage-exit reader and the starter roadmap |
 | `tests/board_guard_test.py` | The board's counted-run guard: held edits and their replay |
