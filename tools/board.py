@@ -3889,10 +3889,11 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
             qid = qid or same_in_inbox(opts["question"], qs, decs)  # one already in the inbox is linked, not left waiting
             if applied is None and gate:
                 named = office.inbox_named({"decisions": decs}, every=True)
-                twin = same_decision(opts["question"], qid, decs, qs)
+                twin = same_decision(opts["question"], decs, qs)
                 if twin and qid not in named:
                     return refuse(f"refused: {twin} already asks the user this and is still open (board.py decide list "
-                                  f"--open); one question is one entry. Answer it there: board.py decide answer {twin}", 3)
+                                  f"--open); one question is one entry. Answer it there: board.py decide answer {twin}"
+                                  + (f"; then the G.M. closes {qid} (gm.py inbox close {qid})" if qid else ""), 3)
                 why = office.ask_refusal(opts["by"].strip(), qid, exc and exc.strip(), qs, desk, named=named)
                 if why and not desk and "from-inbox" not in opts and (exc is None or exc.strip() in office.ASK_EXCEPTIONS):
                     why, free = "", gm_desk()[1]  # nobody at the desk: the question goes straight to the user
@@ -4119,13 +4120,12 @@ def same_in_inbox(question, qs, decs):
                  and same_words(q.get("question"), question)), "")
 
 
-def same_decision(question, qid, decs, qs):
+def same_decision(question, decs, qs):
     """The id of an open decision that asks this in the same words, its own or those of the inbox question it names, or
-    None. Two that name different inbox questions are two questions, however they read."""
+    None: one that came from another inbox question too, because the user would read the same line twice."""
     asks = lambda d: [d.get("question"), (qs.get(d["inbox"]) or {}).get("question") if isinstance(d.get("inbox"), str) else None]
     return next((d.get("id") for d in decs if isinstance(d, dict) and d.get("status", "open") == "open"
-                 and any(q and same_words(q, question) for q in asks(d))
-                 and not (qid and d.get("inbox") not in (None, "", qid))), None)
+                 and any(q and same_words(q, question) for q in asks(d))), None)
 
 
 def brief_warnings(warns, root=None, shift=None):
@@ -4708,7 +4708,7 @@ def selftest():
                             ("under the exception key (anything about the key)", ["--exception", "key", "--from-inbox", "Q5"]),
                             ("under the exception usage (a stop at the usage limit), its copy escalated",
                              ["--exception", "usage", "--from-inbox", "Q6"])):
-            rc, said = quiet(edit_state, mq + extra)
+            rc, said = quiet(edit_state, mq[:-1] + [f"Q? ({extra[-1]})"] + extra)
             d0 = json.loads(g["STATE"].read_text(encoding="utf-8"))["decisions"][0]
             expect(f"inbox: a manager's decide ask {what} is filed, and the entry names its inbox question",
                    rc == 0 and d0["by"] == "MGR-2" and d0.get("inbox") == extra[-1]

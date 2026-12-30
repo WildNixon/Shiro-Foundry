@@ -141,8 +141,18 @@ class Desk:
 
     def append(self, name: str, rec: dict) -> None:
         self.office.mkdir(parents=True, exist_ok=True)
+        try:
+            with open(self.office / name, "rb") as f:
+                f.seek(-1, os.SEEK_END)
+                torn = f.read(1) != b"\n"
+        except OSError:  # no file yet, or an empty one
+            torn = False
         with open(self.office / name, "a", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            # after a line cut short (a full disk, a killed write) the record starts a line of its own, or both are lost
+            line = json.dumps(rec, ensure_ascii=False)
+            for ch in "\x85\u2028\u2029":  # pasted text holds them, and the reader's splitlines() would cut the line there
+                line = line.replace(ch, f"\\u{ord(ch):04x}")
+            f.write(("\n" if torn else "") + line + "\n")
 
     def key(self):
         """The crew office's badge key, or None. Read only: a missing key is never created here."""
@@ -298,13 +308,27 @@ def glob_hit(path: list, pat: list) -> bool:
 def repo_files(root: Path):
     """The checkout's files as git sees them (tracked, and new ones it does not ignore), relative, with forward slashes;
     None outside git. git never enters an ignored folder or another worktree, where a walk of a checkout with dozens
-    of worktrees reads and counts every copy."""
-    rc, out = off.git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], root, timeout=120)
-    if rc != 0:
-        return None
-    if not out and off.git(["check-ignore", "-q", "."], root, timeout=30)[0] == 0:
-        return None  # the checkout itself lies in another repository's ignored folder
-    return sorted({x for x in out.split("\0") if x})
+    of worktrees reads and counts every copy. A submodule that is checked out is part of the tree, so its files count."""
+    with off.fp.env_kept():
+        for k in GIT_PLACE:  # set when a hook runs this: `root` is the checkout to read, whatever they name
+            os.environ.pop(k, None)
+        rc, out = off.git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], root, timeout=120)
+        if rc != 0:
+            return None
+        if not out and off.git(["check-ignore", "-q", "."], root, timeout=30)[0] == 0:
+            return None  # the checkout itself lies in another repository's ignored folder
+        subs = submodules(root)
+    files = {x for x in out.split("\0") if x}
+    for s in subs:
+        if (Path(root) / s / ".git").exists():
+            files |= {f"{s}/{x}" for x in repo_files(Path(root) / s) or []}
+    return sorted(files)
+
+
+def submodules(root: Path) -> list:
+    """The submodules git's index names under `root`, relative: checked out or not."""
+    rc, out = off.git(["ls-files", "-z", "--stage"], root, timeout=120)
+    return sorted({x.split("\t", 1)[1] for x in out.split("\0") if x.startswith("160000 ") and "\t" in x}) if rc == 0 else []
 
 
 def area_files(root: Path, a: dict, files) -> list:
@@ -487,6 +511,10 @@ def size_with(d: Desk, branches: list):
         info = Path(t) / ".git" / "objects" / "info"
         info.mkdir(parents=True, exist_ok=True)
         (info / "alternates").write_text(objects.as_posix() + "\n", encoding="utf-8", newline="\n")
+        # a shallow clone's history ends where this file says; without it the scratch repository looks for older commits
+        shallow = Path(d.root, g(["rev-parse", "--git-path", "shallow"], d.root, "git names no shallow file"))
+        if shallow.is_file():
+            (Path(t) / ".git" / "shallow").write_bytes(shallow.read_bytes())
         quiet = ["-c", f"core.hooksPath={os.devnull}", "-c", "user.name=size", "-c", "user.email=size@example.invalid",
                  "-c", "commit.gpgSign=false", "-c", "core.longpaths=true"]
         g([*quiet, "checkout", "-q", "--detach", shas[0]], t, f"the tree at {shas[0][:8]} could not be read into a scratch folder")
@@ -496,9 +524,10 @@ def size_with(d: Desk, branches: list):
               "rebased, then measure again")
         m = Desk(Path(t).resolve() / inside)
         m.cfg = d.cfg
-        rows = size(m)
+        rows, subs = size(m), submodules(m.root)
     return rows, (f"as it would be: {shas[0][:8]} with " + ", ".join(f"{x} ({s[:8]})" for x, s in zip(branches, shas[1:]))
-                  + " merged (commits only: work not committed is not counted)")
+                  + " merged (commits only: work not committed is not counted"
+                  + (f"; nor are the files of its submodules: {', '.join(subs)}" if subs else "") + ")")
 
 
 # ---------------------------------------------------------------- the inbox
@@ -511,7 +540,7 @@ def next_question(d: Desk) -> str:
         text = (d.office / "inbox.jsonl").read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
         text = ""
-    return "Q%d" % (max([int(n) for n in re.findall(r'"id": "Q([0-9]{1,9})"', text)] or [0]) + 1)
+    return "Q%d" % (max([int(n) for n in re.findall(r'"id"\s*:\s*"Q([0-9]{1,9})"', text)] or [0]) + 1)
 
 
 def cmd_inbox(a, d: Desk):

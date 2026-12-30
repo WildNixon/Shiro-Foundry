@@ -184,6 +184,19 @@ def one_entry(base):
         f.write('{"ev": "ask", "id": "Q2", "question": "torn\n')
     rc, out = p.gm("inbox", "ask", "--from", "MGR-1", "--question", "Which port?")
     check("a question after a damaged line gets a number of its own", rc == 0 and out.startswith("Q3 "), out)
+    with open(inbox, "a", encoding="utf-8", newline="\n") as f:
+        f.write('{"ev":"ask","id":"Q7","question":"cut sho')  # tight JSON, and no line end
+    rc, out = p.gm("inbox", "ask", "--from", "MGR-2", "--question", "which PORT?")
+    listed = p.gm("inbox", "list", "--open")[1]
+    check("... and one after a line cut short is kept, on a line of its own", rc == 0 and out.startswith("Q8 ") and "Q8 [open]" in listed, listed)
+    rc, out = p.gm("inbox", "ask", "--from", "MGR-2", "--question", "Pasted\u2028text?")
+    listed = p.gm("inbox", "list", "--open")[1]
+    check("a question with a line separator pasted into it is not lost", rc == 0 and "Q9 [open]" in listed, listed)
+    for q in ("Q3", "Q8"):
+        p.gm("inbox", "escalate", q, "--by", line, "--why", "the user's")
+    first, second = (p.ask("GM-1", "Which port?", "--from-inbox", q) for q in ("Q3", "Q8"))
+    check("two inbox questions in the same words are one entry for the user",
+          first[0] == 0 and second[0] == 3 and "already asks the user this" in second[1] and "inbox close Q8" in second[1], second)
 
 
 SIZE = '[size.src]\nglobs = ["src/**/*.py", "src/*.py"]\nexpect = 5\nmax = 20\n'
@@ -238,6 +251,29 @@ def the_size(base):
     p.write(".foundry/gm.toml", '[size.all]\nglobs = ["**/*.py"]\nexpect = 1000\nmax = 2000\n')
     rc, out = p.gm("size")
     check("git-ignored folders are not counted, a new file not yet added is", " 2 files" in out and "11 lines" in out, out)
+
+    # a clone with its history cut off still merges; a submodule's files are part of the tree
+    q = Project(base, "cut")
+    q.write(".foundry/gm.toml", SIZE)
+    for n in range(4):
+        q.write(f"src/f{n}.py", "x\n")
+        q.commit(f"c{n}")
+    q.git("checkout", "-q", "-b", "side", "main~1")
+    q.write("src/s.py", "x\n")
+    q.commit("s")
+    q.git("checkout", "-q", "main")
+    # depth 2 from each tip keeps the commit the two share, and drops its parent
+    q.git("clone", "-q", "--depth", "2", "--no-single-branch", q.root.as_uri(), str(base / "shallow"))
+    rc, out = p.gm("size", "--root", str(base / "shallow"), "--with", "origin/side")
+    check("size --with works in a shallow clone", rc == 0 and "5 lines" in out, out)
+    q.write(".foundry/gm.toml", '[size.lib]\nglobs = ["lib/**/*.py"]\nmax = 20\n')
+    q.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", p.root.as_uri(), "lib")
+    q.commit("a submodule")
+    q.write("lib/src/more.py", "m\n" * 30)
+    rc, out = q.gm("size")
+    check("a submodule's files are counted, against the most too", rc == 1 and "40 lines" in out and "over the most" in out, out)
+    out = q.gm("size", "--with", "side")[1]
+    check("... and size --with says that it leaves them out", "nor are the files of its submodules: lib" in out, out)
 
 
 def the_goal(base):
