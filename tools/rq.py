@@ -84,7 +84,9 @@ back to a known state: clean what the last holder built, reset a device. Its exi
 `run --no-prepare` skips it.
 
 The shell: commands run as `<shell> -c "<line>"`. The shell is resource.shell when set, else bash from the PATH, else
-sh. Exit 2: the project names no shared resource, or a usage error.
+sh. Exit 2: the project names no shared resource, a usage error, or a fault nothing foresaw (one line;
+FOUNDRY_DEBUG=1 prints the traceback). A queue entry or a hold with a missing or wrong-typed field is read with the
+default in its place, never a traceback.
 """
 import argparse
 import json
@@ -155,7 +157,7 @@ def seats():
     try:
         ls = [l.strip() for l in seats_file().read_text(encoding="utf-8").splitlines()
               if l.strip() and not l.startswith("#")]
-    except OSError:
+    except (OSError, ValueError):
         ls = []
     if not ls:
         conf = RES.get("seats") or []
@@ -354,11 +356,47 @@ class Mutex:
         _leave_mutex()
 
 
+def num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and 0 <= v < 1e11
+
+
+def mended(e):
+    """A queue entry with every field the queue reads, or None when it names no one or nothing says when it last
+    polled. One without `at` waits since its last beat (its next poll writes that down); a prio, a limit or a job of
+    the wrong kind gets the default."""
+    if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not e["id"]:
+        return None
+    beat = e.get("beat") if num(e.get("beat")) else e.get("at")
+    if not num(beat):
+        return None
+    prio = e.get("prio")
+    if isinstance(prio, str) and re.fullmatch(r"\s*\d{1,6}\s*", prio):
+        prio = int(prio)
+    e = {**e, "beat": beat, "at": e.get("at") if num(e.get("at")) else beat, "prio": prio if num(prio) else 5}
+    if not isinstance(e.get("job"), str):
+        e["job"] = "?" if e.get("job") is None else str(e["job"])
+    if e.get("max") is not None and not num(e["max"]):
+        e["max"] = None
+    if "lane" in e and not isinstance(e["lane"], str):
+        e.pop("lane")
+    return e
+
+
+def read_table(f):
+    """A {id: time} file of the queue's; {} when it is missing or damaged. Values that are no time are left out."""
+    try:
+        doc = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in doc.items() if num(v)} if isinstance(doc, dict) else {}
+
+
 def read_queue():
     try:
-        return json.loads(queue_file().read_text(encoding="utf-8"))
+        q = json.loads(queue_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
+    return [e for e in map(mended, q) if e] if isinstance(q, list) else []
 
 
 def write_queue(q):
@@ -370,11 +408,18 @@ def holder(seat=None):
     lk = lock_of(seat)
     if not lk.is_dir():
         return None
-    h = {"id": (lk / "holder").read_text(encoding="utf-8").strip() if (lk / "holder").exists() else "?", "lane": seat}
+    h = {"id": (lk / "holder").read_text(encoding="utf-8", errors="replace").strip() if (lk / "holder").exists() else "?",
+         "lane": seat}
     try:
-        h.update(json.loads((lk / "hold.json").read_text(encoding="utf-8")))
+        doc = json.loads((lk / "hold.json").read_text(encoding="utf-8"))
+        h.update({k: v for k, v in doc.items() if k not in ("id", "job", "token", "via") or isinstance(v, str)}
+                 if isinstance(doc, dict) else {})
     except (OSError, ValueError):
-        h.setdefault("since", lk.stat().st_mtime)
+        pass
+    if not num(h.get("since")):
+        h["since"] = lk.stat().st_mtime
+    if "max" in h and not num(h["max"]):
+        h.pop("max")
     return h
 
 
@@ -447,10 +492,7 @@ def take(a, any_seat=False, via="take"):
     seat_env = str(RES.get("seat_env") or "FOUNDRY_SEAT")
     global HOLD_TOKEN, QUEUED
     with Mutex():
-        try:
-            rq = json.loads(requeue_file().read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            rq = {}
+        rq = read_table(requeue_file())
         waiting = next((e for e in live(read_queue(), t0) if e["id"] == a.id), None)
         holds = held_seat(a.id)
         # One job per badge: a second job under one id would replace the first one's queue entry, and its release
@@ -548,7 +590,7 @@ def take(a, any_seat=False, via="take"):
                 print(f"rq: {a.id} holds seat{'s ' + ', '.join(held) if len(held) > 1 else ' ' + seat} "
                       f"({seat_env}={seat}) from {hhmm(now)} for up to {brief(a.max)} "
                       f"(waited {brief(now - t0)}). {last.name}:", flush=True)
-                print(last.read_text(encoding="utf-8") if last.exists() else "(none)", flush=True)
+                print(last.read_text(encoding="utf-8", errors="replace") if last.exists() else "(none)", flush=True)
                 return 0, seat
             write_queue(q)
         if now - t0 > a.wait:
@@ -560,10 +602,7 @@ def take(a, any_seat=False, via="take"):
 
 
 def read_released():
-    try:
-        return json.loads(released_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    return read_table(released_file())
 
 
 def requeued(who, t0):
@@ -600,7 +639,7 @@ def last_parts(seat):
     """(holder id, note line, touched) from the seat's rq.last; three empty strings when there is none."""
     last = last_of(seat)
     try:
-        lines = last.read_text(encoding="utf-8").splitlines()
+        lines = last.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return "", "", ""
     note = lines[0] if lines else ""
@@ -1277,7 +1316,7 @@ def status(a):
     for seat in seats():
         last = last_of(seat)
         if last.exists():
-            print(f"{last.name}: " + last.read_text(encoding="utf-8").strip().replace("\n", " | "))
+            print(f"{last.name}: " + last.read_text(encoding="utf-8", errors="replace").strip().replace("\n", " | "))
     if getattr(a, "resource", False):
         print(f"{RES.get('name') or 'resource'}: {resource_status()}")
     return 0
@@ -1901,6 +1940,12 @@ def main():
         quiet_signals()
         print("rq: interrupted", flush=True)
         return 130
+    except Exception as e:  # noqa: BLE001 - the last resort (the cleanup has run by now): one line, not a traceback
+        if os.environ.get("FOUNDRY_DEBUG") == "1":
+            raise
+        print(f"rq: {a.cmd_name} failed: {type(e).__name__}: {' '.join(str(e).split())[:300]} (office "
+              f"{office().as_posix()}; FOUNDRY_DEBUG=1 prints the traceback)", file=sys.stderr)
+        return 2
 
 
 def dispatch(a):

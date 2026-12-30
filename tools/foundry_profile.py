@@ -366,6 +366,52 @@ def atomic_write(path, text, keep_mode=True):
         raise
 
 
+def read_jsonl(path):
+    """(rows, notes) of a file with one JSON object a line: the objects in order, and one note, "line N: ...", for
+    each line that is not a JSON object (cut off, not UTF-8, another kind of value), which is left out. Blank lines
+    are neither. A missing file is ([], [])."""
+    try:
+        raw = Path(path).read_bytes()
+    except FileNotFoundError:
+        return [], []
+    rows, notes = [], []
+    # split at the newline alone: str.splitlines() would also cut a line at a U+2028 inside its text
+    for n, line in enumerate(raw.split(b"\n"), 1):
+        if not line.strip():
+            continue
+        try:
+            v = json.loads(line.decode("utf-8-sig" if n == 1 else "utf-8"))
+        except UnicodeDecodeError:
+            notes.append(f"line {n}: not UTF-8 text")
+        except (ValueError, RecursionError):
+            notes.append(f"line {n}: not JSON (cut off or damaged)")
+        else:
+            if isinstance(v, dict):
+                rows.append(v)
+            else:
+                notes.append(f"line {n}: a JSON {type(v).__name__}, not an object")
+    return rows, notes
+
+
+def append_jsonl(path, obj):
+    """Add one object as the last line of a line file, on disk before this returns. A file whose last line was cut
+    off gets a newline first, so the new line is never glued to it. Call it holding the file's lock."""
+    path = Path(path)
+    data = (json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+b") as fh:
+        if fh.seek(0, os.SEEK_END):
+            fh.seek(-1, os.SEEK_END)
+            if fh.read(1) != b"\n":
+                data = b"\n" + data
+        fh.write(data)
+        fh.flush()
+        try:
+            os.fsync(fh.fileno())
+        except OSError:  # a file system without fsync: the line is written all the same
+            pass
+
+
 def _run_git(args, cwd):
     try:
         r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=20)

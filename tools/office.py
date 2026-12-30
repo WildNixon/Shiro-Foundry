@@ -100,13 +100,19 @@
     office.py timers show                           print the list and check its shape (exit 1: a bad entry, or no
                                                     file). The tool creates no timer: the manager creates them in
                                                     its session, and this file is the list
+    office.py clock archive --before DATE --by MGR_LINE
+                                                    move the progress posts nothing reads any more (of badges off the
+                                                    clock, from before DATE, YYYY-MM-DD) out of timeclock.jsonl into
+                                                    timeclock-<DATE>.jsonl. Every other punch stays, so the roster,
+                                                    the map and the flow page read the same after it
     office.py verify LINE | badge ID                check a line; redraw a plate
     journal.py ...                                  the shift journal (holes, failures, improvements and their
                                                     action plan), its own script on this office's badges
     office.py selftest
 
 Exit codes: 0 done; 1 a check that found something (handin NOT READY, timers show with a bad entry or no file);
-2 a command line that cannot be read, or a --files path whose folder is missing; 3 refused (the message says why).
+2 a command line that cannot be read, a --files path whose folder is missing, or a failure nothing foresaw (one
+line; FOUNDRY_DEBUG=1 prints the traceback); 3 refused (the message says why; a damaged roster or key is refused).
 
 Titles. A badge is hired on a card. The built-in cards: builder and fixer (role BUILDER, session or temp), grader
 (GRADER, session only, independent), reviewer (REVIEWER, session or temp, independent), scout, triager and cleaner
@@ -284,6 +290,11 @@ class Refused(Exception):
     """A punch or a hire the office will not take; the message says why."""
 
 
+class Damaged(Refused, ValueError):
+    """A file of the office, or the state, that is there and cannot be used. Refused, never replaced; a ValueError
+    too, which is what the readers of these files raised before."""
+
+
 def main_checkout():
     return prof().main
 
@@ -308,6 +319,18 @@ def now_ts():
 
 def local(ts):
     return dt.datetime.fromtimestamp(ts).astimezone()
+
+
+TIME_MIN, TIME_MAX = 946684800.0, 4102444800.0  # 2000-01-01 .. 2100-01-01 UTC: seconds, not milliseconds
+
+
+def is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf")
+
+
+def sane_time(v):
+    """`v` when it is a time that can be real and shown, else None (hhmm prints that as a dash)."""
+    return v if is_num(v) and TIME_MIN <= v <= TIME_MAX else None
 
 
 def hhmm(ts, ref=None):
@@ -336,10 +359,22 @@ def parse_dur(s, unit=False):
     m = re.fullmatch(r"\s*(?:(\d+(?:\.\d+)?)h)?\s*(?:(\d+)m?)?\s*", str(s))
     if not m or not (m.group(1) or m.group(2)) or (unit and m.group(2) and not str(s).strip().endswith("m")):
         raise Refused(f"cannot read the duration {s!r}; write 90m, 2h or 1h30m")
-    return int(float(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60)
+    try:
+        return int(float(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60)
+    except (ValueError, OverflowError):  # more digits than a number holds
+        raise Refused(f"cannot read the duration {str(s)[:40]!r}...; write 90m, 2h or 1h30m") from None
 
 
 ETA_MAX_S = 14 * 86400  # no job's estimate is further off than this: a larger figure is a mistake (an epoch, say)
+
+
+def parse_job_eta(s):
+    """The --eta of hire and amend: a duration no longer than ETA_MAX_S. A larger one went into the roster and then
+    stopped every roster from printing once the badge clocked in."""
+    v = parse_dur(s)
+    if v > ETA_MAX_S:
+        raise Refused(f"--eta {s!r} is more than {ETA_MAX_S // 86400} days: write a duration (90m, 2h, 1h30m)")
+    return v
 
 
 def parse_eta(s, now):
@@ -373,13 +408,45 @@ def parse_eta(s, now):
 # --- the state the manager keeps (the shift, its headcount, the rota's slots) ---
 
 def read_state():
-    f = state_file()
-    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    """The state file as a dict, {} when there is none. One that cannot be used is refused (safe_state goes on)."""
+    s, why = safe_state()
+    if why and state_file().exists():
+        raise Damaged(f"{why}. Mend it, or restore it from git, then run this again; nothing was written")
+    return s
+
+
+def rota_slots(state):
+    """rota.slots as the state has it, None when there is none (or no rota that can be read)."""
+    rota = state.get("rota") if isinstance(state, dict) else None
+    return rota.get("slots") if isinstance(rota, dict) else None
+
+
+_SLOT_SAID = set()
+
+
+def clean_slots(slots):
+    """The rota's slots in clock order, each {"id", "start": "HH:MM"}. A start written as an hour alone ("6", 6) or
+    without its leading zero reads as that time. A slot that cannot be read is left out and named once on stderr;
+    with none left the profile's slots stand."""
+    out = []
+    for s in slots if isinstance(slots, list) else []:
+        m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*", str(s.get("start"))) if isinstance(s, dict) else None
+        if m and int(m.group(1)) < 24 and int(m.group(2) or 0) < 60 and isinstance(s.get("id"), str) and s["id"]:
+            out.append({**s, "start": f"{int(m.group(1)):02d}:{m.group(2) or '00'}"})
+        elif repr(s) not in _SLOT_SAID:
+            _SLOT_SAID.add(repr(s))
+            print(f"office.py: the rota's slot {str(s)[:120]} cannot be read (it needs an id and a start HH:MM) and is "
+                  "left out", file=sys.stderr)
+    if not out:
+        out = [dict(s) for s in default_slots()]
+        if any(not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(s["start"])) for s in out):
+            out = [dict(s) for s in _SLOTS]
+    return sorted(out, key=lambda s: s["start"])
 
 
 def slot_at(slots, ts):
     """(slot id, start, end) of the rota slot holding ts; slots are daily start times, the last wraps past midnight."""
-    slots = sorted(slots or default_slots(), key=lambda s: s["start"])
+    slots = clean_slots(slots)
     d = local(ts)
     starts = []
     for back in (1, 0, -1):
@@ -407,10 +474,11 @@ def manager_slot(slots, ts, lead=APPOINT_LEAD_S):
 def named_slot(slots, sid, ts):
     """(slot id, start, end) of the slot `sid` holding ts, or its next start after ts (appoint --slot); None
     when the rota has no such slot."""
-    if sid not in {s["id"] for s in (slots or default_slots())}:
+    slots = clean_slots(slots)
+    if sid not in {s["id"] for s in slots}:
         return None
     cur = slot_at(slots, ts)
-    for _ in range(len(slots or default_slots()) + 1):
+    for _ in range(len(slots) + 1):
         if cur[0] == sid:
             return cur
         cur = slot_at(slots, cur[2])
@@ -467,8 +535,23 @@ def badge_slot(slots, b, lead=APPOINT_LEAD_S):
 
 
 def shift_facts(state):
-    sh = state.get("shift", {})
+    sh = state.get("shift")
+    sh = sh if isinstance(sh, dict) else {}
     return sh.get("id", "none"), sh.get("crew_max")
+
+
+def crew_max_of(state):
+    """The shift's crew_max as a whole number, None when the shift has none. Text that is no number is refused."""
+    v = shift_facts(state)[1]
+    if v is None:
+        return None
+    try:
+        if isinstance(v, bool):
+            raise ValueError
+        return int(v)
+    except (TypeError, ValueError, OverflowError):
+        raise Refused(f"the shift's crew_max in state.json is {v!r}, not a number; the manager sets it "
+                      f"(`{tool('board.py')} shift set --crew-max <n>`) before the next hire") from None
 
 
 # --- the office's files ---
@@ -505,12 +588,58 @@ def load_key(d):
             if not f.exists():
                 fp.atomic_write(f, json.dumps({"v": 1, "key": secrets.token_hex(32), "created": int(time.time()),
                                                "note": "crew badges; never replace"}) + "\n")
-    return bytes.fromhex(json.loads(f.read_text(encoding="utf-8"))["key"])
+    try:
+        key = bytes.fromhex(json.loads(f.read_text(encoding="utf-8"))["key"])
+        if len(key) < 16:
+            raise ValueError("the key is empty or cut short")
+        return key
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as e:
+        raise Damaged(f"the badge key {f.as_posix()} is damaged ({type(e).__name__}: {str(e)[:80]}). It is never "
+                      "replaced: a new key would void every badge. Restore the file from a copy; nothing was "
+                      "written") from None
+
+
+ROSTER_NEED = {"id": str, "line": str, "name": str, "role": str, "kind": str, "issued": "time"}
+ROSTER_MAY = {"session": str, "revoked": "time", "revoked_why": str, "shift": str, "slot": str, "slot_start": "time",
+              "eta_s": "num", "job": str, "done_when": str, "files": str, "lane": str, "vmdir": str, "title": str,
+              "by": str, "model": str, "adr": str, "host_badge": str, "host_session": str, "base_check": list,
+              "limit": dict}
+
+
+def _is_a(v, want):
+    return is_num(v) and 0 <= v <= TIME_MAX if want == "time" else is_num(v) if want == "num" else isinstance(v, want)
 
 
 def read_roster(d):
+    """roster.json, or a new roster when there is no file. A file that is empty, cut off or holds a badge the office
+    cannot read is refused with what is wrong: taken for a new roster, the next hire would write over every badge."""
     f = d / "roster.json"
-    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"v": 1, "manager": None, "badges": {}}
+    if not f.exists():
+        return {"v": 1, "manager": None, "badges": {}}
+    try:
+        text = f.read_text(encoding="utf-8")
+        if not text.strip():
+            raise ValueError("the file is empty")
+        r = json.loads(text)
+        if not isinstance(r, dict) or not isinstance(r.get("badges"), dict):
+            raise ValueError("it has no table of badges")
+        for bid, b in r["badges"].items():
+            if not isinstance(b, dict) or b.get("id") != bid or not re.fullmatch(r"[A-Z]+-\d+", bid):
+                raise ValueError(f"the entry {bid[:40]!r} is no badge record")
+            b.setdefault("kind", "SESSION")  # a record written by hand or by another tool may lack these two
+            b.setdefault("issued", 0)
+            wrong = [k for k, t in ROSTER_NEED.items() if not _is_a(b.get(k), t)]
+            wrong += [k for k, t in ROSTER_MAY.items() if b.get(k) is not None and not _is_a(b[k], t)]
+            if wrong:
+                raise ValueError(f"{bid}'s `{wrong[0]}` is missing or not usable")
+        for k in ("manager", "founder", "gm"):
+            if r.get(k) is not None and not isinstance(r[k], str):
+                raise ValueError(f"`{k}` is not a badge id")
+        return r
+    except (OSError, ValueError, RecursionError) as e:
+        raise Damaged(f"the roster {f.as_posix()} is damaged ({type(e).__name__}: {str(e)[:120]}). It is never "
+                      "replaced: a new one would lose every badge. Mend it, or restore it from a copy; nothing was "
+                      "written") from None
 
 
 def write_roster(d, roster):
@@ -519,20 +648,91 @@ def write_roster(d, roster):
     fp.atomic_write(d / "roster.json", json.dumps(roster, indent=1, ensure_ascii=False) + "\n")
 
 
-def read_events(d):
-    f = d / "timeclock.jsonl"
-    if not f.exists():
-        return []
-    return [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
+CLOCK_FILE = "timeclock.jsonl"
+EVENT_TEXT = ("note", "run", "waiting_on", "result", "what", "lane", "run_id", "verdict", "plan", "for", "new", "old",
+              "session", "branch", "worktree", "tip", "why", "how", "file")
+_CLOCK = {}  # {the clock's path: (its stamp, the events, the notes on damaged lines, how many lines hold something)}
+
+
+def clean_event(e):
+    """(the event, None or a note): a line of the time clock as every reader may use it, or (None, why) for one
+    that is no punch. A value of the wrong kind (an estimate in the year 60000, a pct that is text) is left out of
+    the event, so one bad line written by an older tool or by hand stops nobody's roster."""
+    name = f"event {e.get('seq', '?')} of {e.get('id', '?')}"[:80]
+    if sane_time(e.get("at")) is None or not isinstance(e.get("id"), str) or not isinstance(e.get("ev"), str):
+        return None, f"{name}: no usable `at`, `id` and `ev`"
+    seq_ok = isinstance(e.get("seq"), int) and not isinstance(e["seq"], bool)
+    if e["ev"] == "fail" and not seq_ok:
+        return None, f"{name}: a failure report with no number"
+    drop = [k for k in EVENT_TEXT if e.get(k) is not None and not isinstance(e[k], str)]
+    drop += ["seq"] if "seq" in e and not seq_ok else []
+    drop += ["pct"] if "pct" in e and not is_num(e["pct"]) else []
+    drop += ["eta"] if e.get("eta") is not None and sane_time(e["eta"]) is None else []
+    drop += ["was"] if e.get("was") is not None and not isinstance(e["was"], dict) else []
+    if not drop:
+        return e, None
+    return {k: v for k, v in e.items() if k not in drop}, f"{name}: `{'`, `'.join(drop)}` cannot be used and is left out"
+
+
+def _stamp(f):
+    try:
+        st = f.stat()
+    except FileNotFoundError:
+        return None
+    return st.st_ino, st.st_size, st.st_mtime_ns
+
+
+def clock(d):
+    """(events, notes, lines) of the time clock, read once for as long as the file stays as it is: a command that asks
+    five times reads it once, and a punch by another session is seen because it changes the file's size."""
+    f = Path(d) / CLOCK_FILE
+    stamp = _stamp(f)  # before the read: a line that lands in between makes the next call read again
+    got = _CLOCK.get(str(f))
+    if stamp is None or not got or got[0] != stamp:
+        rows, notes = fp.read_jsonl(f)
+        lines, events = len(rows) + len(notes), []
+        for row in rows:
+            e, why = clean_event(row)
+            events += [e] if e else []
+            notes += [why] if why else []
+        got = _CLOCK[str(f)] = (stamp, events, notes, lines)
+    return got[1:]
+
+
+def clock_note(d):
+    """One line for the roster and the round when the time clock holds lines that were skipped or mended, else ''."""
+    notes = clock(d)[1]
+    return (f"{CLOCK_FILE} has {len(notes)} damaged line(s), skipped or read without the bad value: "
+            + "; ".join(notes[:3]) + (" ..." if len(notes) > 3 else "")) if notes else ""
+
+
+def read_events(d, archived=False):
+    """The time clock's events in order. archived=True adds what `clock archive` moved out (posts only a count or a
+    history asks for); an event still in the clock too, after an archive that was cut off, counts once."""
+    events = list(clock(d)[0])
+    if archived:
+        same = lambda e: json.dumps(e, sort_keys=True)
+        have, old = {same(e) for e in events}, []
+        for f in sorted(Path(d).glob("timeclock-*.jsonl")):
+            for e in filter(None, (clean_event(r)[0] for r in fp.read_jsonl(f)[0])):
+                if same(e) not in have:
+                    have.add(same(e))
+                    old.append(e)
+        if old:
+            events = sorted(old + events, key=lambda e: e["at"])
+    return events
 
 
 def append_event(d, ev):
-    """Call under the lock: numbers the event (its seq is its line number) and appends it."""
-    f = d / "timeclock.jsonl"
-    seq = 1 + (sum(1 for l in f.read_text(encoding="utf-8").splitlines() if l.strip()) if f.exists() else 0)
-    ev = {"seq": seq, **ev}
-    with open(f, "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(ev, ensure_ascii=False) + "\n")
+    """Call under the lock: numbers the event and appends it on a line of its own. The number is past every number in
+    the clock (`clock archive` leaves the highest there) and past its count of lines, damaged ones included, so no
+    R<seq> ever names two reports."""
+    f = Path(d) / CLOCK_FILE
+    events, notes, lines = clock(d)
+    ev = {"seq": 1 + max([lines, *(e["seq"] for e in events if "seq" in e)]), **ev}
+    fp.append_jsonl(f, ev)
+    kept, why = clean_event(json.loads(json.dumps(ev)))  # what a fresh read would give, without reading it all again
+    _CLOCK[str(f)] = (_stamp(f), events + ([kept] if kept else []), notes + ([why] if why else []), lines + 1)
     return ev
 
 
@@ -665,7 +865,9 @@ def rq_facts(d, now):
         try:
             since = float(h.get("since") or lk.stat().st_mtime)
             mx = float(h.get("max") or RQ_MAX_S)
-        except (OSError, TypeError, ValueError):
+            if sane_time(since) is None or not is_num(mx):
+                raise ValueError("no time")
+        except (OSError, TypeError, ValueError, OverflowError):
             since, mx = now, RQ_MAX_S
         out["holds"].append({"lane": seat, "id": who, "job": str(h.get("job") or ""), "since": since, "max": mx,
                              "all": bool(h.get("all")), "prio": h.get("prio"), "overdue": now - since > mx})
@@ -675,18 +877,28 @@ def rq_facts(d, now):
         q = []
     for e in q if isinstance(q, list) else []:
         try:
-            if now - float(e["beat"]) <= RQ_STALE_S:
+            beat = e.get("beat") if sane_time(e.get("beat")) else e["at"]
+            if sane_time(beat) and now - beat <= RQ_STALE_S:  # as rq.py: an entry with no `at` waits since its beat
                 out["queue"].append({"id": str(e["id"]), "job": str(e.get("job") or ""), "prio": e.get("prio", 5),
-                                     "at": float(e["at"]), "beat": float(e["beat"]), "all": bool(e.get("all")),
-                                     "max": float(e.get("max") or RQ_MAX_S),
+                                     "at": float(e["at"] if sane_time(e.get("at")) else beat), "beat": float(beat),
+                                     "all": bool(e.get("all")),
+                                     "max": float(e["max"] if is_num(e.get("max")) and e["max"] > 0 else RQ_MAX_S),
                                      # rq.py: an entry with neither `any` nor `all` waits for one seat, the default
                                      # seat when it names none
                                      "lane": None if e.get("any") or e.get("all") else (e.get("lane") or first)})
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
             continue
-    out["queue"].sort(key=lambda e: (e["prio"], e["at"]))
+    out["queue"].sort(key=lambda e: (prio_num(e["prio"]), e["at"]))
     out["seats"] = names
     return out
+
+
+def prio_num(v):
+    """A waiter's prio as a number: a hand-edited queue may hold "0", and one that is no number ranks as the default."""
+    try:
+        return float(v) if float(v) == float(v) else 5.0
+    except (TypeError, ValueError, OverflowError):
+        return 5.0
 
 
 vm_facts = rq_facts  # the name the other tools knew it by
@@ -873,7 +1085,7 @@ def crew(d, now=None):
         pct = 100 if out_ev and out_ev.get("result") == "done" else prog[-1].get("pct", 0) if prog else 0
         eta = next((e["eta"] for e in reversed(prog) if e.get("eta")), None)
         if eta is None and in_at is not None:
-            eta = in_at + rec.get("eta_s", 0)
+            eta = sane_time(in_at + (rec.get("eta_s") or 0))
         heard = max((e["at"] for e in evs), default=None)
         rq_text, rq_alive = rq_of(rq, bid) if on else (None, None)
         # the last progress post's --waiting-on names whose queued job this badge waits for (a badge id or a queue
@@ -1114,7 +1326,7 @@ def push_text():
 # --- the freeze: the main checkout held still for a counted run, with or without a queue ---
 
 FREEZE_FILE = "freeze.json"
-FREEZE_AT_MIN, FREEZE_AT_MAX = 946684800.0, 4102444800.0  # 2000-01-01 .. 2100-01-01 UTC: seconds, not milliseconds
+FREEZE_AT_MIN, FREEZE_AT_MAX = TIME_MIN, TIME_MAX
 FREEZE_MAX_S = 366 * 86400  # no freeze is meant to last past a year
 SEEN_FILE = "handins-seen.json"
 TIMERS_FILE = "manager-timers.json"
@@ -1403,7 +1615,7 @@ def next_id(roster, prefix, floor=0):
 
 def mint(d, key, roster, *, prefix, name, role, kind, state, now, slot=None, id_floor=0, **extra):
     shift_id, _ = shift_facts(state)
-    slot = slot or slot_at(state.get("rota", {}).get("slots"), now)[0]
+    slot = slot or slot_at(rota_slots(state), now)[0]
     bid = next_id(roster, prefix, id_floor)
     fields = {"ID": bid, "NAME": token(name, 20), "ROLE": role, "KIND": kind, "SHIFT": token(shift_id, 24),
               "SLOT": token(slot, 8), "ISSUED": str(int(now))}
@@ -1542,7 +1754,7 @@ def cmd_appoint(a, d, now):
         # every refusal (the slot checks below too) comes before the old manager is clocked out or revoked.
         # A manager's finish is its slot's end; appointed just before a boundary, its slot is the next one, unless
         # --this-slot keeps the current one (re-appointing this slot's manager, whose rota `ends` then still reads)
-        slots = state.get("rota", {}).get("slots")
+        slots = rota_slots(state)
         here = slot_at(slots, now)
         picked = {}
         if a.slot:
@@ -1550,7 +1762,7 @@ def cmd_appoint(a, d, now):
             chosen = named_slot(slots, a.slot.lower(), now)
             if chosen is None:
                 raise Refused(f"--slot {a.slot}: the rota's slots are "
-                              + ", ".join(s["id"] for s in (slots or default_slots())))
+                              + ", ".join(s["id"] for s in clean_slots(slots)))
             if chosen[0] != here[0] and not (chosen[1] == here[2] and here[2] - now <= SLOT_PICK_LEAD_S):
                 # only the slot now, or the next one in the last hour before it starts
                 raise Refused(f"--slot {a.slot}: name the slot now ({here[0]}) or, in the last "
@@ -1628,9 +1840,10 @@ def reserve_adr(d, repo, now, taken=None):
     counter alone keeps two hires apart."""
     f = d / ADR_COUNTER
     try:
-        last = int(json.loads(f.read_text(encoding="utf-8")).get("last", 0))
-    except (OSError, ValueError, AttributeError, TypeError):
-        last = 0
+        last = int(json.loads(f.read_text(encoding="utf-8")).get("last", 0)) if f.exists() else 0
+    except (OSError, ValueError, AttributeError, TypeError, OverflowError) as e:  # read as 0, a reserved number would go twice
+        raise Damaged(f"the decision-record counter {f.as_posix()} is damaged ({type(e).__name__}): write "
+                      "{\"last\": <the highest number given out>} into it, then hire again; nothing was written") from None
     n = max([last, *(adr_numbers(repo) if taken is None else taken)]) + 1
     fp.atomic_write(f, json.dumps({"last": n, "at": now}) + "\n")
     return f"{n:04d}"
@@ -1703,10 +1916,16 @@ def limit_lines(top, base, limit, own=None):
     sum of those commits; a merge counts only the files it settled by hand, against its first parent."""
     globs, bad, facts = gm_cfg_globs(top), [], {}
     rows = []
-    for s, args in ([(None, ["diff", f"{base}...HEAD"])] if own is None else [(s, ["show", "--format=", s]) for s in own]):
-        rc, out = git([args[0], "--numstat", "--no-renames", *args[1:]], top)
+    if own is None:
+        rc, out = git(["diff", "--numstat", "--no-renames", f"{base}...HEAD"], top)
+        parts = {None: out}
+    else:
+        rc, parts = show_commits(top, ["--numstat"], list(own))
+    if rc != 0:
+        bad.append("could not check the brief's line limit: git did not count the branch's lines")
+    for s, out in parts.items():
         rows += [r for r in (l.split("\t", 2) for l in out.splitlines() if l.count("\t") >= 2)
-                 if rc == 0 and (s is None or r[2] in own[s])]
+                 if rc == 0 and (s is None or r[2] in own.get(s, ()))]
     pat = lambda g: re.compile(re.escape(g).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*")
                                .replace(r"\*", "[^/]*").replace(r"\?", "[^/]") + "$")
     for area, most in limit.items():
@@ -1815,7 +2034,7 @@ def cmd_hire(a, d, now):
     if a.base_check is not None and not shas:
         raise Refused("--base-check names no commit: give one sha or more, with commas between")
     forced = refuse_bad_files(a.files, a.force_files)
-    eta_s = parse_dur(a.eta)  # refused here, before anything is reserved
+    eta_s = parse_job_eta(a.eta)  # refused here, before anything is reserved
     adr_taken = adr_numbers(main_checkout()) if a.adr else None  # git, asked before the lock: it can be slow
     files = a.files or ""
     limit = parse_limit(a.limit)
@@ -1830,11 +2049,11 @@ def cmd_hire(a, d, now):
         roster = read_roster(d)
         c = crew(d, now)
         mgr = manager_of(d, key, roster, a.by, c)
-        shift_id, crew_max = shift_facts(state)
+        shift_id, crew_max = shift_facts(state)[0], crew_max_of(state)
         if crew_max is None:
             raise Refused(f"the shift {shift_id} has no crew_max in state.json; the manager sets the headcount per shift first")
         hc = headcount(c)
-        if len(hc) >= int(crew_max):
+        if len(hc) >= crew_max:
             raise Refused(f"the shift {shift_id} is at its crew_max of {crew_max} "
                           f"({', '.join(b['id'] + ' ' + b['name'] for b in hc)}); clock someone out or raise crew_max with a note")
         if role == "GRADER" and any(b.get("lane") == a.lane and b["role"] == "GRADER" for b in hc):
@@ -1847,7 +2066,7 @@ def cmd_hire(a, d, now):
         # a manager re-appointed with --this-slot keeps hiring for its slot near the boundary, and one appointed
         # with --slot hires for the slot it named from the appointment on; never a slot that has ended. A manager
         # badge with no slot recorded falls back to the clock look-ahead (hire_slot).
-        hslot = hire_slot(state.get("rota", {}).get("slots"), mgr, now)
+        hslot = hire_slot(rota_slots(state), mgr, now)
         # last of all under the lock, so a hire refused above uses no number up
         adr = {"adr": reserve_adr(d, main_checkout(), now, adr_taken)} if a.adr else {}
         # a temp works in the session of the badge whose signed line hired it, as the roster holds it
@@ -2326,7 +2545,7 @@ def brief(rec, mgr, state=None):
                      "--waiting-on <its badge or queue id>` now, as soon as you wait, not later; until you do, the roster "
                      "counts you STALE.")
     lines += [
-        f"Approximate time: {ago(rec['eta_s'])} from your clock-in. Post progress at each step and at least every 30 min:",
+        f"Approximate time: {ago(rec.get('eta_s') or 0)} from your clock-in. Post progress at each step and at least every 30 min:",
         f"    {cmd} progress --badge \"<your line>\" --pct N --eta 40m --note \"what you are on\"",
         f"Report every failure for the manager's list:  {cmd} fail --badge \"<your line>\" --what \"...\" [--lane L --run-id R --verdict V]",
         f"When the job ends:  {cmd} clock-out --badge \"<your line>\" --result done|partial|failed|handed-off --note \"...\" --commits a,b",
@@ -2439,6 +2658,7 @@ def cmd_amend(a, d, now):
     """The manager widens or rewords a badge's job mid-shift: the roster record changes and the time clock
     keeps what it was. The event is logged under the manager's id, so it does not count as the employee being heard."""
     limit = parse_limit(a.limit)
+    eta_s = parse_job_eta(a.eta) if a.eta else None  # every argument is read before the lock is taken
     if not (a.job or a.add_files or a.set_files or a.done_when or a.eta or a.seat or a.rq or limit):
         raise Refused("amend needs at least one of --job, --add-files, --set-files, --done-when, --eta, --seat, --rq, --limit")
     if a.add_files and a.set_files:
@@ -2473,7 +2693,7 @@ def cmd_amend(a, d, now):
         if a.set_files:  # a wrong pattern is dropped, not only joined by the right one
             was["files"], rec["files"] = rec.get("files", ""), a.set_files
         if a.eta:
-            was["eta_s"], rec["eta_s"] = rec.get("eta_s", 0), parse_dur(a.eta)
+            was["eta_s"], rec["eta_s"] = rec.get("eta_s", 0), eta_s
         seat = seat_arg(a)
         if seat:
             if seat != RQ and any(b.get("vmdir") == seat and b["id"] != a.id for b in headcount(c)):
@@ -2509,7 +2729,7 @@ def print_brief(rec, mgr):
     """The badge line and the brief as `hire` printed it, from the roster record as it is now."""
     print(f"badge: {rec['line']}")
     print("\n--- brief (paste into start_session's prompt or the Agent prompt) ---")
-    print(brief(rec, {"id": rec.get("by") or mgr["id"]}, read_state()))
+    print(brief(rec, {"id": rec.get("by") or mgr["id"]}, safe_state()[0]))
 
 
 def cmd_brief(a, d, now):
@@ -2540,7 +2760,7 @@ def cmd_clock_in(a, d, now):
                           + CLOSED_REMEDY.get(rec["role"], CLOSED_REMEDY[None]))
         append_event(d, {"at": now, "id": rec["id"], "ev": "in"})
     print(f"{rec['id']} {rec['name']} clocked in at {hhmm(now, now)}"
-          + ("" if rec["role"] in SOLO else f"; approximate finish {hhmm(now + rec.get('eta_s', 0), now)}"))
+          + ("" if rec["role"] in SOLO else f"; approximate finish {hhmm(sane_time(now + (rec.get('eta_s') or 0)), now)}"))
     return 0
 
 
@@ -2584,6 +2804,24 @@ def git(args, cwd=None, timeout=60):
     except (OSError, subprocess.SubprocessError):
         return None, ""
     return r.returncode, r.stdout
+
+
+def show_commits(top, args, shas):
+    """(exit code, {sha: what `git show` prints for it}), from one git for up to 400 of them (a command line has a
+    limit). It is `git show`, never `git log`: log prints nothing for a merge, and show prints what a merge changed
+    against both its parents, which is how a walled file edited inside a merge is seen. Each commit's part follows
+    a word only this call can know, so no file name or message passes for one."""
+    shas, got = list(dict.fromkeys(shas)), {}
+    mark = f"commit-{secrets.token_hex(12)}-"
+    form = f"--format=tformat:{mark}%H" + ("%n%B" if "-s" in args else "")
+    for i in range(0, len(shas), 400):
+        some = shas[i:i + 400]
+        rc, out = git(["show", "--no-renames", *args, form, *some, "--"], top, timeout=60 + len(some))
+        if rc != 0:
+            return rc, {}
+        n = len(some[0])  # a full sha: 40 digits, or 64 in a sha256 repository
+        got.update({part[:n]: part[n:] for part in out.split(mark)[1:]})
+    return 0, got
 
 
 _FOLD = {}
@@ -2910,17 +3148,20 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     top = Path(top.strip())
     unchecked = []
 
+    def failed(args, rc, what):
+        line = (f"could not check {what}: `git {' '.join(args[:3])}` "
+                + ("gave no answer in time or could not run" if rc is None else f"exited {rc}"))
+        if line not in unchecked:
+            unchecked.append(line)
+            bad.append(line + ". Nothing is taken as clean that was not looked at: find out why git fails here "
+                       "(`git status` in this worktree), then run handin again")
+
     def need(args, what):
         """git's answer, for a check that cannot be made without it. A git that fails or gives no answer in time
         is a PROBLEM that names what was not checked: a check that did not run never reads as a clean one."""
         rc, out = git(args, top)
         if rc != 0:
-            line = (f"could not check {what}: `git {' '.join(args[:3])}` "
-                    + ("gave no answer in time or could not run" if rc is None else f"exited {rc}"))
-            if line not in unchecked:
-                unchecked.append(line)
-                bad.append(line + ". Nothing is taken as clean that was not looked at: find out why git fails here "
-                           "(`git status` in this worktree), then run handin again")
+            failed(args, rc, what)
             return ""
         return out
     # the main checkout is the one whose git dir is the common dir; a linked worktree's is not
@@ -2984,12 +3225,36 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     def names(out):
         return [f.lstrip("\n") for f in out.split("\0") if f.strip("\n")]
 
+    def per_commit(args, sha_list, what):
+        """show_commits, as `need` asks: a git that fails, or that leaves a sha out, is a PROBLEM."""
+        rc, got = show_commits(top, args, sha_list)
+        lost = [s[:8] for s in sha_list if s not in got]
+        if rc != 0:
+            failed(["show", "--no-renames", *args], rc, what)
+        elif lost:
+            bad.append(f"could not check {what}: git gave no answer for {', '.join(lost[:6])}. Nothing is taken as clean "
+                       "that was not looked at")
+        return got
+
+    files_of = {}  # {sha: its files}: each commit is asked for once
+
     def commit_files(sha_list):
-        out_ = []
-        for s in sha_list:
-            out_ += names(need(["show", "--no-renames", "--name-only", "-z", "--format=", s],
-                               f"the files of commit {s[:8]}"))
-        return sorted(set(out_))
+        for s, out in per_commit(["--name-only", "-z"], [s for s in sha_list if s not in files_of],
+                                 "the files of the commits").items():
+            files_of[s] = names(out)
+        return sorted({f for s in sha_list for f in files_of.get(s, ())})
+
+    def alone(rng):
+        """The commits of a range that no other local branch holds, from one git; None when it cannot say."""
+        rc, out = git(["rev-list", *rng, "--not", f"--exclude={branch.strip()}", "--branches"], top)
+        return set(out.split()) if rc == 0 else None
+
+    def held_by(s, lone):
+        """The other branches that hold commit s; git is asked only when the range's own answer does not say none."""
+        if lone is not None and s in lone:
+            return []
+        _, refs = git(["for-each-ref", "--contains", s, "--format=%(refname:short)", "refs/heads"], top)
+        return [r for r in refs.split() if r != branch.strip()]
 
     changed = commit_files(shas)
     facts["files"] = changed
@@ -2997,9 +3262,11 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     if commits and not in_main:  # --commits narrows what is judged; what it leaves out is still shown
         _, out = git(["log", "--reverse", "--format=%H %s", f"{base}..HEAD"], top)
         mine, others = [], []
-        for s, _, subject in (l.partition(" ") for l in out.split("\n") if l and l.split(" ")[0] not in shas):
-            _, refs = git(["for-each-ref", "--contains", s, "--format=%(refname:short)", "refs/heads"], top)
-            held = [r for r in refs.split() if r != branch.strip()]
+        unnamed_ = [l.partition(" ") for l in out.split("\n") if l and l.split(" ")[0] not in shas]
+        lone = alone([f"{base}..HEAD"]) if unnamed_ else set()
+        commit_files([s for s, _, _ in unnamed_ if lone is None or s in lone])  # one git for all, before each is asked for
+        for s, _, subject in unnamed_:
+            held = held_by(s, lone)
             merged_from.update(held)
             where = ("on " + (main_branch() if main_branch() in held else held[0]) if held else
                      "on no other branch" if commit_files([s]) else "a merge or an empty commit")
@@ -3013,9 +3280,9 @@ def handin_checks(rec, repo, base, commits, c, report=None):
         _, fork = git(["merge-base", base, "HEAD"], top)
         rc, out = git(["log", "--format=%H %s", fork.strip(), f"^{main_branch()}"], top)
         under = []
+        lone = alone([fork.strip(), f"^{main_branch()}"]) if rc == 0 and out.strip() else set()
         for s, _, subject in (l.partition(" ") for l in out.split("\n") if rc == 0 and l):
-            _, refs = git(["for-each-ref", "--contains", s, "--format=%(refname:short)", "refs/heads"], top)
-            if not [r for r in refs.split() if r != branch.strip()]:
+            if not held_by(s, lone):
                 under.append(f"{s[:8]} {subject[:60]!r}")
         if under:
             warn.append(f"{len(under)} commit(s) on no other branch lie below --base {base} and were not judged: "
@@ -3227,8 +3494,7 @@ def handin_checks(rec, repo, base, commits, c, report=None):
                        "worktree, which rewrites every checkout's identity; tell the manager (do not unset it yourself "
                        "unless you set it), and set a scratch identity by GIT_AUTHOR_*/GIT_COMMITTER_* env instead")
     hits = []
-    for s in shas:
-        out = need(["show", "--no-renames", "--format=", "--unified=0", s], f"what commit {s[:8]} adds")
+    for s, out in per_commit(["--unified=0"], shas, "what the commits add").items():
         cur = ""
         for l in out.splitlines():
             if l.startswith("+++ b/"):
@@ -3249,9 +3515,9 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     fl = flagged_of(title_of(rec))
     if fl and fl["trailer"] and shas:
         bare = []
+        said = per_commit(["-s"], shas, "the messages of the commits")
         for s in shas:
-            msg = need(["log", "-1", "--format=%B", s], f"the message of commit {s[:8]}")
-            if fl["trailer"] not in [l.strip() for l in msg.splitlines()]:
+            if fl["trailer"] not in [l.strip() for l in said.get(s, "").splitlines()]:
                 bare.append(s[:8])
         if bare:
             bad.append(f"{len(bare)} commit(s) lack the trailer line `{fl['trailer']}` ({', '.join(bare[:6])}"
@@ -3479,13 +3745,15 @@ def cmd_me(a, d, now):
     key = load_key(d)
     roster = read_roster(d)
     rec = verify_line(key, roster, a.badge)
-    state = read_state()
+    state, missing = safe_state()
     c = crew(d, now)
     me = next(b for b in c["badges"] if b["id"] == rec["id"])
     mgr = next((b for b in c["badges"] if b["id"] == c["manager"]), None)
     eta = f"finish ~{hhmm(me['eta'], now)}" if me.get("eta") else "no estimate"
     print(f"{rec['id']} {rec['name']} ({title_text(rec)}, {rec['kind'].lower()}): {me['status']} {me['pct']}% {eta}; "
           f"last heard {hhmm(me['heard'], now)}; session {rec.get('session') or 'not recorded'}")
+    if missing and state_file().exists():
+        print(f"note: {missing}")
     if rec["kind"] == "TEMP":
         print(f"your host: {host_words(rec)} (the session you work in; `office.py host {rec['id']}` says how it is known)")
     m_id, m_from = model_of(rec)
@@ -3634,15 +3902,18 @@ def cmd_clock_out(a, d, now):
 
 
 def cmd_roster(a, d, now):
-    state = read_state()
+    state, missing = safe_state()
     c = crew(d, now)
     if a.json:
         print(json.dumps(c, indent=1, ensure_ascii=False))
         return 0
     shift_id, crew_max = shift_facts(state)
-    slot, s0, s1 = slot_at(state.get("rota", {}).get("slots"), now)
+    slot, s0, s1 = slot_at(rota_slots(state), now)
     hc = headcount(c)
     print(f"Crew office {d.as_posix()} at {local(now):%Y-%m-%d %H:%M}")
+    for n in (missing if state_file().exists() else "", clock_note(d)):
+        if n:
+            print(f"  note: {n}")
     print(f"  slot {slot} {hhmm(s0, now)}-{hhmm(s1, now)}; shift {shift_id}; crew {len(hc)} of {crew_max if crew_max is not None else '(no crew_max)'}")
     fdr = next((b for b in c["badges"] if b["id"] == c.get("founder")), None)
     if fdr:  # outside the headcount, on its own line above the manager; a project may run with none
@@ -3744,7 +4015,7 @@ def end_shift_checks(timeout=90):
 def cmd_end_shift(a, d, now):
     key = load_key(d)
     state = read_state()
-    slot, s0, s1 = slot_at(state.get("rota", {}).get("slots"), now)
+    slot, s0, s1 = slot_at(rota_slots(state), now)
     if a.out and not Path(a.out).resolve().parent.is_dir():
         # checked before any event is written, so a bad --out never leaves a half-done end-shift to repeat
         raise Refused(f"--out {a.out}: its folder does not exist")
@@ -3820,6 +4091,8 @@ def cmd_freeze(a, d, now):
         if not why:
             raise Refused("freeze on needs --why: the run it covers, in a few words (\"counted run of G1\")")
         max_s = parse_dur(a.max, unit=True) if a.max else None
+        if max_s is not None and max_s > FREEZE_MAX_S:  # freeze_facts reads a longer one as a damaged file
+            raise Refused(f"--max {a.max!r} is more than {FREEZE_MAX_S // 86400} days: write how long the run may take (3h)")
         # the state's lock first (board.py holds it from its look for a freeze to its write), then the office's
         with state_locked(d), locked(d):
             roster = read_roster(d)
@@ -3858,6 +4131,12 @@ def cmd_freeze(a, d, now):
     return 0
 
 
+STATE_KINDS = [("shift", dict), ("rota", dict), ("usage", dict), ("now", dict), ("shift.blocks", list), ("rota.slots", list),
+               ("usage.points", list), ("decisions", list), ("blockers", list), ("failures", list), ("queue", list),
+               ("tooling_known", list)]
+_STATE_SAID = set()
+
+
 def safe_state():
     """(state, what is missing): the state file as a dict, or {} and one sentence when it is absent or unreadable."""
     f = state_file()
@@ -3866,10 +4145,19 @@ def safe_state():
                     f"read; `{tool('board.py')} init` writes one")
     try:
         s = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         return {}, f"the state file cannot be read ({f.as_posix()}: {type(e).__name__}): nothing in it was checked"
     if not isinstance(s, dict):
         return {}, f"the state file is not an object ({f.as_posix()}): nothing in it was checked"
+    for path, kind in STATE_KINDS:  # one value of the wrong kind stops no roster: it reads as absent, and is named
+        *up, k = path.split(".")
+        at = s.get(up[0]) if up else s
+        if isinstance(at, dict) and at.get(k) is not None and not isinstance(at[k], kind):
+            at.pop(k)
+            if path not in _STATE_SAID:
+                _STATE_SAID.add(path)
+                print(f"office.py: `{path}` in the state file is not {'a list' if kind is list else 'an object'} and was "
+                      f"read as absent ({f.as_posix()})", file=sys.stderr)
     return s, None
 
 
@@ -3930,7 +4218,7 @@ def inbox_fold(events):
     """{Q<n>: the question with its status: open, ruled, escalated or closed}, from the inbox's events in order."""
     qs = {}
     for e in events:
-        if not isinstance(e, dict) or "id" not in e:
+        if not isinstance(e, dict) or not isinstance(e.get("id"), str):
             continue
         if e.get("ev") == "ask":
             qs[e["id"]] = dict(e, status="open")
@@ -3944,7 +4232,7 @@ def jsonl(path):
     """(rows, skipped): a JSON-lines file's objects, and how many other non-blank lines (torn, too deep, not an object)
     were skipped. No file is ([], 0); one that cannot be read or decoded raises. One reader: inbox, gm.py, board.py."""
     try:
-        lines = [ln for ln in Path(path).read_text(encoding="utf-8").splitlines() if ln.strip()]
+        lines = [ln for ln in Path(path).read_text(encoding="utf-8").split("\n") if ln.strip()]
     except FileNotFoundError:
         return [], 0
     rows = []
@@ -4100,7 +4388,7 @@ def round_facts(d, state, missing, now):
     "seats", "first", "handins"}. `act` False marks a line that is there to be known, not acted on (a counted run or
     a freeze going as it should)."""
     c = crew(d, now)
-    needs, notes = [], ([missing] if missing else [])
+    needs, notes = [], [n for n in (missing, clock_note(d)) if n]
     cmd, board = tool(), tool("board.py")
 
     def need(kind, text, act=True):
@@ -4356,7 +4644,8 @@ def rotate_facts(d, state, now, quick=False, c=None):
     clock, the hand-ins folder, the state and git, and writes nothing. quick: stop at a row's first HOLD reason (the
     round's one line needs only the words)."""
     c = c or crew(d, now)
-    events = [e for e in read_events(d) if e["at"] <= now]
+    # the whole list prints how many notes a badge posted, so it reads what `clock archive` moved out too
+    events = [e for e in read_events(d, archived=not quick) if e["at"] <= now]
     retired = retired_sessions(events)
     fz, vm = c["freeze"], c["vm"]
     counted = {t.split(" ")[0] for t in vm["sweeps"]} | set(vm.get("unmarked") or [])
@@ -4536,8 +4825,7 @@ def cmd_handoff(a, d, now):
     key = load_key(d)
     c = crew(d, now)
     mgr = manager_of(d, key, read_roster(d), a.by, c)
-    slots = (state.get("rota") or {}).get("slots") if isinstance(state.get("rota"), dict) else None
-    slot = mgr.get("slot") or slot_at(slots, now)[0]
+    slot = mgr.get("slot") or slot_at(rota_slots(state), now)[0]
     if a.out:
         out = Path(a.out).expanduser()
         out = out if out.is_absolute() else Path.cwd() / out
@@ -4631,10 +4919,7 @@ def cmd_handoff(a, d, now):
 
 def timer_slots(state):
     """The rota's slots in clock order, each with its end (the next slot's start): state.json's, else the profile's."""
-    rota = state.get("rota") if isinstance(state.get("rota"), dict) else {}
-    slots = [s for s in (rota.get("slots") or default_slots())
-             if isinstance(s, dict) and re.fullmatch(r"\d{2}:\d{2}", str(s.get("start", ""))) and s.get("id")]
-    slots = sorted(slots or _SLOTS, key=lambda s: s["start"])
+    slots = clean_slots(rota_slots(state))
     return [{"id": str(s["id"]), "start": s["start"], "end": slots[(i + 1) % len(slots)]["start"]}
             for i, s in enumerate(slots)]
 
@@ -4831,6 +5116,63 @@ def cmd_host(a, d, now):
             for bid, how in filled:
                 append_event(d, {"at": now, "id": mgr["id"], "ev": "host", "for": bid, "how": how})
     print(f"host --backfill: {len(filled)} filled of {len(todo)}")
+    return 0
+
+
+def cmd_clock(a, d, now):
+    """clock archive: move the progress posts nothing reads any more into timeclock-<DATE>.jsonl. A post stays when
+    its badge is not on the roster, is on the clock or has not clocked in; when it names a run folder, who it waits
+    on, a BENCH-READY line; and when it is the badge's last post, last note, last context note or last word. Every
+    other kind of punch stays. So the readers of the clock alone (crew, round, the map, the flow page) say the same
+    before and after. The archive is written first: cut off in between, the posts are in both and count once."""
+    try:
+        day = dt.datetime.strptime(a.before, "%Y-%m-%d")
+        before = day.astimezone().timestamp()
+    except (ValueError, OverflowError, OSError):
+        raise Refused(f"--before {a.before!r}: write a date, YYYY-MM-DD") from None
+    if before > now:
+        raise Refused(f"--before {a.before} is not past yet")
+    f = d / CLOCK_FILE
+    dest = d / f"timeclock-{day:%Y-%m-%d}.jsonl"
+    key = load_key(d)
+    with locked(d):
+        c = crew(d, now)
+        mgr = manager_of(d, key, read_roster(d), a.by, c)
+        off = {b["id"] for b in c["badges"] if b["status"] in ("OUT", "REVOKED")}
+        events = clock(d)[0]
+        keep = {max((e["seq"] for e in events if "seq" in e), default=0)}  # append_event numbers past the highest
+        for bid in off:
+            mine = [e for e in events if e["id"] == bid and "seq" in e]
+            posts = [e for e in mine if e["ev"] == "progress"]
+            for some in (posts, [e for e in mine if e.get("note")], [e for e in posts if CONTEXT_NOTE.search(e.get("note") or "")]):
+                keep.update(e["seq"] for e in some[-1:])
+            keep.update([max(mine, key=lambda e: e["at"])["seq"]] if mine else [])
+        seen = set()  # the numbers met so far
+        # one number on two events (an older tool numbered by the count of lines): neither is moved by it
+        keep.update(e["seq"] for e in events if "seq" in e and (e["seq"] in seen or seen.add(e["seq"])))
+        go = {e["seq"] for e in events if "seq" in e and e["ev"] == "progress" and e["id"] in off and e["at"] < before
+              and e["seq"] not in keep and not e.get("run") and not e.get("waiting_on")
+              and "BENCH-READY" not in (e.get("note") or "")}
+        stay, moved = [], []
+        for raw in f.read_bytes().split(b"\n") if go else []:
+            line = raw.decode("utf-8", "replace")  # a damaged line stays, in its place
+            try:
+                e = json.loads(line)
+            except (ValueError, RecursionError):
+                e = None
+            seq = e.get("seq") if isinstance(e, dict) else None
+            one = isinstance(seq, int) and seq in go and e.get("ev") == "progress" and e.get("id") in off
+            (moved if one else stay).append(line)
+        if moved:
+            had = dest.read_text(encoding="utf-8").split("\n") if dest.is_file() else []
+            fp.atomic_write(dest, "\n".join([x for x in had if x] + [x for x in moved if x not in had]) + "\n")
+            fp.atomic_write(f, "\n".join(stay))
+            append_event(d, {"at": now, "id": mgr["id"], "ev": "archive", "file": dest.as_posix(), "n": len(moved)})
+    if not moved:
+        print(f"nothing to move: no post from before {a.before} that nothing reads any more")
+        return 0
+    print(f"{len(moved)} progress post(s) from before {a.before} moved to {dest.as_posix()}; "
+          f"{len(clock(d)[0])} punches stay in the clock, and the roster reads as before")
     return 0
 
 
@@ -8058,6 +8400,10 @@ def main(argv):
     s = sub.add_parser("timers", help="the manager's timer list: init writes it, show prints and checks it")
     s.add_argument("action", choices=("init", "show"))
     s.add_argument("--by", help="the manager's line (init)")
+    s = sub.add_parser("clock", help="archive: move the old progress posts nothing reads out of the time clock (the manager)")
+    s.add_argument("action", choices=("archive",))
+    s.add_argument("--before", required=True, metavar="DATE", help="only posts from before this day, YYYY-MM-DD")
+    s.add_argument("--by", required=True, help="the manager's line")
     s = sub.add_parser("verify")
     s.add_argument("line")
     s = sub.add_parser("badge")
@@ -8077,13 +8423,19 @@ def main(argv):
           "fail": cmd_fail, "clock-out": cmd_clock_out, "roster": cmd_roster, "end-shift": cmd_end_shift,
           "verify": cmd_verify, "badge": cmd_badge, "me": cmd_me, "runs": cmd_runs, "handin": cmd_handin,
           "freeze": cmd_freeze, "round": cmd_round, "handoff": cmd_handoff, "timers": cmd_timers,
-          "rotate": cmd_rotate, "retire": cmd_retire, "host": cmd_host,
+          "rotate": cmd_rotate, "retire": cmd_retire, "host": cmd_host, "clock": cmd_clock,
           "status": cmd_me if getattr(a, "badge", None) else cmd_roster}[a.cmd]
     try:
         return fn(a, office_dir(), now_ts())
     except Refused as e:
         print(f"refused: {e}", file=sys.stderr)
         return getattr(e, "code", 3)
+    except Exception as e:  # noqa: BLE001 - the last resort: a fault nobody foresaw is one line, not a traceback
+        if os.environ.get("FOUNDRY_DEBUG") == "1":
+            raise
+        print(f"office.py: {a.cmd} failed: {type(e).__name__}: {' '.join(str(e).split())[:300]} (office "
+              f"{office_dir().as_posix()}; FOUNDRY_DEBUG=1 prints the traceback)", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

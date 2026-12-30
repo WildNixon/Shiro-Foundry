@@ -12,6 +12,7 @@ One rule covers all of them: **a refusal means stop.** A tool, a hook or a permi
 - [Hand-in PROBLEMs](#hand-in-problems)
 - [The hooks' refusals](#the-hooks-refusals)
 - [The charts](#the-charts)
+- [A file of the office is damaged](#a-file-of-the-office-is-damaged)
 - [The profile does not parse](#the-profile-does-not-parse)
 - [Doctor's PROBLEM lines](#doctors-problem-lines)
 - [FAQ](#faq)
@@ -616,6 +617,26 @@ NOTE the road graph is not seeded yet, so its links are guessed from the roadmap
 Not a problem. The founder or the manager seeds it once: `flow.py graph seed --by "<line>"`.
 
 A `flow.py graph` edit with a crew badge is refused: only the manager on the clock and the founder edit the graph. During a freeze it is refused for them too ([above](#a-graph-edit-or-gym_initpy-refused-during-a-freeze)). When `flow.py graph verify` or the page says the graph was changed by hand, stop editing, find who changed the file (`git log -- docs/flow`), and ask the user to restore the last good version themselves.
+
+## A file of the office is damaged
+
+```
+refused: the roster ~/myproject/out/foundry/roster.json is damaged (ValueError: the file is empty). It is never replaced: a new one would lose every badge. Mend it, or restore it from a copy; nothing was written
+```
+
+Exit 3. The same is said of `badge_key.json`, `adr-next.json` and the state file. Nothing was written, so a copy put back in place is all it needs. Do not delete the file to get past the refusal: a new key voids every badge, and a new roster forgets them.
+
+```
+  note: timeclock.jsonl has 1 damaged line(s), skipped or read without the bad value: line 212: not JSON (cut off or damaged)
+```
+
+Nothing to do for the crew: every other punch counts, and new ones are safe. If the line was a clock-out or a report, have its badge post it again.
+
+```
+office.py: roster failed: PermissionError: [Errno 13] Permission denied: '~/myproject/out/foundry/timeclock.jsonl' (office ~/myproject/out/foundry; FOUNDRY_DEBUG=1 prints the traceback)
+```
+
+Exit 2, from `office.py` and `rq.py`: something no message foresaw. The line names the command and the error. Set `FOUNDRY_DEBUG=1` and run it again for the traceback, and report it.
 
 ## The profile does not parse
 
