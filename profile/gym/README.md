@@ -10,6 +10,10 @@ read it before changing a grader.
     python gym/run.py selftest          the kit's, the runner's and every lane's selftest
     python gym/run.py dev G1            an uncounted run: collects, grades dry, publishes nothing
     python gym/run.py counted G1        a counted run: one point in gym/series/G1.json
+        --grader LINE --builder LINE    the two signed badge lines: the record then says whether they show that the
+                                        one who graded did not build (`independence: met`, `not met`, `not checked`)
+    python gym/run.py regrade G1 <run id> --run-dir DIR
+                                        grade a counted run's folder again: a new file in gym/grades/, no new point
 
 Exit codes:
 
@@ -40,7 +44,7 @@ absolute path elsewhere, or one whose `..` leaves it).
 | `lanes/<lane>_*.py` | the same grader | with the prereg |
 | `run.py`, `gym_kit.py` | a grader | when the runner itself must change |
 | `lane-inputs.toml` | the lane's grader, its own row; the manager for the rest | with the lane, and when its inputs change |
-| `series/`, `grades/`, `charts/` | `run.py counted` only | never by hand |
+| `series/`, `grades/`, `charts/` | `run.py counted` only (`run.py regrade` adds a file to `grades/`) | never by hand |
 
 The grader is never the builder, and never the manager who directed the build. The grader does not open the
 builder's code: a lane reads the run folder, and what the contract says is in it.

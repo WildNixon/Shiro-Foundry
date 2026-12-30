@@ -21,7 +21,7 @@ The gym skill applies in full (the profile's `skills.gym`). You are independent 
 - A rewrite of a graded function can pass or fail falsely: ask the manager for a read of the lane commit before the next grade.
 - Before you call a lane affected by a product behaviour, ask the builder whether the lane's harness runs the product in the way that has that behaviour. Only then write a contract or lane amendment.
 - Where the profile names a shared resource: a dev run on one seat shares the machine with other jobs. For a timing bar, say which bars such a run cannot decide, and ask for a whole-resource run (`--all-seats`) where the bar needs it.
-- The manager asks you for the counted run's exact command (the profile's `measure.counted` plus every environment variable and flag your prereg pins) before it queues the run, or freezes the main checkout for it. Give it in writing, with no badge line in it: where the runner takes `--grader` and `--builder`, the manager adds both signed lines (without them the record says `independence: not met`).
+- The manager asks you for the counted run's exact command (the profile's `measure.counted` plus every environment variable and flag your prereg pins) before it queues the run, or freezes the main checkout for it. Give it in writing, with no badge line in it: where the runner takes `--grader` and `--builder`, the manager adds both signed lines (without them the record says `independence: not checked`; `not met` means the lines were read and a rule failed, and the record says which). `gym/run.py regrade <lane> <run id> --run-dir DIR` grades a counted run's folder again into a new file and leaves the published verdict as it is.
 
 ## Results
 

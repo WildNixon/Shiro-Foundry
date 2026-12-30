@@ -54,6 +54,12 @@ The method below is the same everywhere; a Foundry project adds who writes what,
   sampled the commit it names: the tree is not clean after the collect, or HEAD moved during it. Its exit code: 0 PASS, 1
   any other verdict word, 2 a refusal, 3 the runner itself failed or a lane called `sys.exit` (no verdict: never read it as
   a FAIL), 130 an interrupt.
+- `counted <lane> --grader LINE --builder LINE` takes the two signed badge lines and records what they show: `independence:
+  met` only for a grader's and a builder's badge that the office holds two different sessions for, else `not met` with the
+  rule that failed, or `not checked` when a line or the office is missing. A line the office refuses is a refusal. It rests
+  on the roster, not on a proof from the session. It never changes the verdict word.
+- `regrade <lane> <run id> --run-dir DIR` grades a counted run's folder again into a new file under `gym/grades/`. It edits
+  no old grade and adds no point, and it is refused under another prereg than the series'. A new verdict takes a new counted run.
 
 ## The Build sequence
 

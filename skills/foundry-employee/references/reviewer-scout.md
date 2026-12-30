@@ -7,6 +7,20 @@ You read; you do not build. You touch only your report file, use the shared reso
 - A session writes and commits its report in its own worktree, at the path its brief names (under the profile's `paths.reviews` for a review, `paths.research` for research). The manager merges it. Then `office.py handin --file <report>` puts a copy in the crew office.
 - A temp (a subagent) with no worktree of its own and no commits returns the report as its final message and skips `handin` (`office.py handin` checks a branch, and such a temp has none). It writes no file in the main checkout unless the brief names one and the main checkout is not frozen (`office.py me` says FREEZE for a counted run in the queue and for the manager's freeze). A temp started in its own worktree that commits its report or a patch runs `office.py handin` there, like a session.
 
+## Findings as records
+
+When your brief names a findings file, write each finding there as one JSON object too, in a list or one a line:
+
+```json
+{"where": "src/a.py:40-52", "what": "the last row is dropped", "severity": "high", "mark": "R",
+ "by": "EMP-07", "repro": "python tests/a.py --rows 3"}
+```
+
+- `where`: `path:line` or `path:line-line` with no column, the path from the checkout's top (never an absolute one: another reader's worktree has another). Name the lines the defect is on, not the whole function: findings whose lines overlap are joined into one.
+- `severity`: high, med or low. `by`: your badge id. No field but these six.
+- `mark`: R only when you made it happen, with the command in `repro`. S when you read it and did not run it. X when you looked into a finding and it is not one: say why in `what`.
+- Run `findings.py check <file>` before you hand in. It prints one PROBLEM line for each wrong field, and one is enough to stop the manager's merge. Nothing found is an empty list, `[]`.
+
 ## Reviewer
 
 **Your card.** You read a commit range before it merges. You write only your report. You did not build what you review. You hand in findings by severity with `file:line`, then one word.

@@ -4,7 +4,10 @@
     python gym/run.py list                 the lanes, one per line: name, file, title
     python gym/run.py selftest             gym_kit's selftest, this runner's own, then every lane's
     python gym/run.py dev <lane>           an uncounted run: collects, grades dry; nothing is published
-    python gym/run.py counted <lane>       a counted run: one point in gym/series/<lane>.json, a grade, a chart
+    python gym/run.py counted <lane> [--grader LINE] [--builder LINE]
+                                           a counted run: one point in gym/series/<lane>.json, a grade, a chart
+    python gym/run.py regrade <lane> <run id> --run-dir DIR [--grader LINE] [--builder LINE]
+                                           grade a counted run's folder again: a new record beside the old one
 
 A run gets an id (YYYYMMDD-HHMMSS-xxxx) and a folder, out/gym/<lane>/<run id>/ (GYM_OUT names another base). The
 runner writes manifest.json there, the lane's collect() writes the artifacts its contract lists, and the lane's
@@ -18,6 +21,21 @@ of the lanes before this one are left out, see below); the lane has no
 gym/prereg/<lane>.json; the prereg is still a template; or the prereg pins no contract, a contract whose path
 leaves the checkout (an absolute path elsewhere, or one with `..` that resolves outside), or a contract whose
 file does not have the pinned sha256.
+
+Independence. --grader and --builder take the two signed badge lines the crew office gave, and every counted run's
+record says what they show. `independence: met` is written only when both are given, one is a grader's badge and the
+other a builder's (a fixer's counts), they are two badges, and the office holds two different sessions for them (a
+temp's is the session it was hired from). `not met` names the rule that failed. `not checked` means that a line is
+missing, or that no crew office is found from the profile: a gym with no office still runs. A line the office
+refuses (changed, unknown, revoked) is a refusal, before the run. The record names the badges, never their lines. It
+rests on the roster: the office knows a badge's session because the manager recorded it, not because the session
+proved it.
+
+`regrade` runs the lane's grade() again on the folder of a counted run and writes what it says to a new file,
+gym/grades/<lane>-<run id>-regrade-<stamp>.md. It edits no old grade, adds no point to the series and writes nothing
+in the run folder: the published verdict stands, and another one takes another counted run. It is refused when the
+folder is not that run's, the run has no point in the lane's series, the lane's prereg is not the one the series was
+measured under, or the tree has a change that is no record.
 
 The verdict word is the lane's. The runner never chooses one: a lane that returns no word from gym_kit.WORDS is
 refused and nothing is published. It changes one only when nothing shows that a counted run sampled the commit
@@ -48,6 +66,7 @@ neither the point nor the exit code.
 Exit code:
     0   PASS, or a passing selftest, or `list`
     1   any other verdict word (MARGINAL, FAIL, MEASURING, STARVED, VOID, SATURATED), or a failing selftest
+        (regrade: the same two codes, for the word the new record holds)
     2   a refusal (nothing was published), or a command line the runner does not know
     3   the runner failed: an error that is no refusal, with its traceback on stderr, or a lane (or code it
         calls) that ended the process with sys.exit, whatever code it gave. There is no verdict; a caller must
@@ -260,6 +279,127 @@ def prereg_refusal(lane, gym, root):
     return None, doc
 
 
+# What the runner asks the project's own office.py, in a process of its own: whether each badge line is genuine, and
+# the badge's record. The answer is one JSON line; a profile that cannot be read ends it with another exit code.
+ASK_OFFICE = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import office
+d = office.office_dir()
+if not (d / "roster.json").is_file():
+    print(json.dumps({"none": "the crew office has no roster"}))
+    raise SystemExit(0)
+if not (d / "badge_key.json").is_file():  # load_key would make a new one, and every badge out there would be void
+    raise SystemExit("its badge key, badge_key.json, is missing")
+key, roster, out = office.load_key(d), office.read_roster(d), {}
+for who, line in json.loads(sys.argv[2]).items():
+    try:
+        rec = office.verify_line(key, roster, line)
+        out[who] = {k: rec.get(k) for k in ("id", "role", "title", "kind", "lane", "session", "host_session")}
+    except office.Refused as e:
+        out[who] = {"refused": str(e)}
+print(json.dumps(out))
+"""
+
+
+def tools_folder(root):
+    """The folder that holds the Foundry's office.py (the profile's paths.tools), or None: a gym may have no crew."""
+    import tomllib
+    tops, common = [root], (_git(root, "rev-parse", "--git-common-dir") or "").strip()
+    if common:
+        main = os.path.dirname(os.path.normpath(os.path.join(root, common)))
+        tops += [main] if os.path.normcase(main) != os.path.normcase(root) else []
+    named = (os.environ.get("FOUNDRY_PATHS_TOOLS") or "").strip()
+    env = os.environ.get("FOUNDRY_PROFILE")
+    if env and not os.path.isfile(env):  # as the tools read it: a mistyped name does not mean "no office"
+        raise Refused("the badge lines cannot be checked: FOUNDRY_PROFILE names no file (%s)" % env)
+    for f in [env] if env else [os.path.join(t, ".foundry", "foundry.toml") for t in tops]:
+        if named or not os.path.isfile(f):
+            continue
+        try:
+            with open(f, "rb") as fh:
+                paths = tomllib.load(fh).get("paths")
+        except (OSError, ValueError, RecursionError) as e:
+            raise Refused("the badge lines cannot be checked: the profile %s cannot be read (%s)" % (f, e))
+        named = paths.get("tools", "") if isinstance(paths, dict) else "" if paths is None else None
+        if not isinstance(named, str):
+            raise Refused("the badge lines cannot be checked: the profile %s cannot be read (paths must be a table, and "
+                          "paths.tools a text)" % f)
+        named = named.strip()
+        break
+    for top in tops:
+        folder = os.path.join(top, named or os.path.join("scripts", "foundry"))
+        if os.path.isfile(os.path.join(folder, "office.py")):
+            return folder
+    return None
+
+
+def badge_records(root, lines):
+    """({"grader": record, ...}, None) for the badge lines given, or (None, why) when there is no crew office. A line
+    the office refuses is a Refused, and so is an office that cannot answer."""
+    folder = tools_folder(root)
+    if folder is None:
+        return None, "no crew office was found from the profile"
+    env = {k: v for k, v in os.environ.items() if k not in GIT_REDIRECTS}
+    env["PYTHONIOENCODING"] = "utf-8"
+    try:  # -P: a json.py at the project's top is not read in place of the library's; -B: no bytecode in the tree
+        r = subprocess.run([sys.executable, "-P", "-B", "-c", ASK_OFFICE, folder, json.dumps(lines)], cwd=root, env=env, timeout=60,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+        said = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError) as e:
+        raise Refused("the crew office could not check the badge lines (%s: %s)" % (type(e).__name__, str(e)[:200]))
+    if not isinstance(said, dict):
+        last = (r.stderr.strip().splitlines() or ["no output"])[-1]
+        raise Refused("the crew office could not check the badge lines (exit %d: %s)" % (r.returncode, last))
+    if "none" in said:
+        return None, said["none"]
+    for who in lines:
+        if "refused" in said[who]:
+            raise Refused("--%s: the office refuses the line: %s" % (who, said[who]["refused"]))
+    return said, None
+
+
+def independence(root, grader=None, builder=None):
+    """What the two badge lines show of who graded and who built: {"status": "met" | "not met" | "not checked",
+    "why", and "grader" / "builder" with the badge's id, role and lane}. The lines themselves are kept nowhere."""
+    lines = {k: v for k, v in (("grader", grader), ("builder", builder)) if v is not None}
+    if not lines:
+        return {"status": "not checked", "why": "no badge line was given (--grader, --builder)"}
+    recs, none = badge_records(root, lines)
+    if recs is None:
+        return {"status": "not checked", "why": none}
+    out = {who: {k: r[k] for k in ("id", "role", "title", "lane") if r.get(k)} for who, r in recs.items()}
+    if len(recs) < 2:
+        return dict(out, status="not checked", why="no --%s line was given" % ("builder" if "grader" in recs else "grader"))
+    g, b = recs["grader"], recs["builder"]
+
+    def sessions(r):  # a temp works in the session of the badge that hired it; one id may be typed with local_ or not
+        ids = [str(x).strip().lower() for x in (r.get("session"), r.get("host_session")) if x]
+        return {x[6:] if x.startswith("local_") else x for x in ids}
+
+    unknown = [r["id"] for r in (g, b) if not (r.get("host_session") if r.get("kind") == "TEMP" else r.get("session"))]
+    if g.get("role") != "GRADER":
+        why = "%s is a %s's badge, not a grader's" % (g["id"], str(g.get("role")).lower())
+    elif b.get("role") != "BUILDER":
+        why = "%s is a %s's badge, not a builder's" % (b["id"], str(b.get("role")).lower())
+    elif g["id"] == b["id"]:
+        why = "both lines are of one badge, %s" % g["id"]
+    elif unknown:
+        why = "the office holds no session for %s" % " and ".join(unknown)
+    elif sessions(g) & sessions(b):
+        why = "the office holds one session for both badges, %s and %s" % (g["id"], b["id"])
+    else:
+        return dict(out, status="met", why="two badges, and the office's roster holds two different sessions for them")
+    return dict(out, status="not met", why=why)
+
+
+def independence_text(block):
+    """The block as the grade file's last line."""
+    who = "; ".join("%s %s%s" % (k, block[k]["id"], " (hired for lane %s)" % block[k]["lane"] if block[k].get("lane") else "")
+                    for k in ("grader", "builder") if k in block)
+    return "**independence: %s.** %s%s." % (block["status"], who + ": " if who else "", block["why"])
+
+
 def word_of(result):
     """The lane's verdict word, or a Refused: the runner never supplies one."""
     word = result.get("verdict") if isinstance(result, dict) else None
@@ -308,7 +448,20 @@ def dev(lane, gym=HERE, root=None, out=None, lanes=None):
     return 0 if word == "PASS" else 1
 
 
-def publish(lane, mod, result, run_id, run_dir, manifest, prereg, gym, root):
+def grade_text(lane, mod, result, run_id, run_dir, shown, series, block=None):
+    """The words of a grade file: the lane's own honest_grade, or the runner's, then what the badge lines show."""
+    text = mod.honest_grade(result, run_dir) if hasattr(mod, "honest_grade") else "\n".join([
+        "# %s honest grade: %s" % (lane, run_id), "",
+        "1. **Verdict: %s.** %s" % (result["verdict"], result.get("why", "")),
+        "2. **Headline:** %s (n=%s)." % (result.get("headline"), result.get("n")),
+        "3. **Evidence:** run `%s`; series `%s`." % (shown, series), ""])
+    if not isinstance(text, str):
+        raise TypeError("the lane's honest_grade returned %s, not text" % type(text).__name__)
+    text = text if text.endswith("\n") else text + "\n"
+    return text + ("\n" + independence_text(block) + "\n" if block else "")
+
+
+def publish(lane, mod, result, run_id, run_dir, manifest, prereg, gym, root, block=None):
     """One point in the lane's series, the grade and the chart. The series file is what the board reads."""
     meta = {"lane": lane, "grader": getattr(mod, "GRADER_VERSION", ""), "prereg": prereg.get("prereg_id", "")}
     spath = os.path.join(gym, "series", lane + ".json")
@@ -329,18 +482,14 @@ def publish(lane, mod, result, run_id, run_dir, manifest, prereg, gym, root):
              "headline": result.get("headline"), "commit": manifest.get("commit"), "run_dir": shown}
     if result.get("lane_verdict"):  # the runner made this run VOID (void_if_unsound); what the lane said is kept
         point["lane_verdict"] = result["lane_verdict"]
+    if block:
+        point["independence"] = block
     # The grade's text first: a lane's honest_grade that fails must fail before the point is in the series.
     grade_path = os.path.join(gym, "grades", "%s-%s.md" % (lane, run_id))
-    text = mod.honest_grade(result, run_dir) if hasattr(mod, "honest_grade") else "\n".join([
-        "# %s honest grade: %s" % (lane, run_id), "",
-        "1. **Verdict: %s.** %s" % (result["verdict"], result.get("why", "")),
-        "2. **Headline:** %s (n=%s)." % (result.get("headline"), result.get("n")),
-        "3. **Evidence:** run `%s`; series `%s`." % (shown, os.path.relpath(spath, root).replace("\\", "/")), ""])
-    if not isinstance(text, str):
-        raise TypeError("the lane's honest_grade returned %s, not text" % type(text).__name__)
+    text = grade_text(lane, mod, result, run_id, run_dir, shown, os.path.relpath(spath, root).replace("\\", "/"), block)
     os.makedirs(os.path.dirname(grade_path), exist_ok=True)
     with open(grade_path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text if text.endswith("\n") else text + "\n")
+        fh.write(text)
     try:
         series.append(point)  # the point is the verdict's record: nothing that can fail for the lane's sake comes after
     except BaseException:
@@ -366,7 +515,7 @@ def publish(lane, mod, result, run_id, run_dir, manifest, prereg, gym, root):
     return spath, grade_path
 
 
-def counted(lane, gym=HERE, root=None, out=None, lanes=None):
+def counted(lane, gym=HERE, root=None, out=None, lanes=None, grader=None, builder=None):
     root = root or find_root(gym)
     mod = load_lane(lane, gym, lanes)
     why, prereg = prereg_refusal(lane, gym, root)
@@ -379,18 +528,116 @@ def counted(lane, gym=HERE, root=None, out=None, lanes=None):
     if changes:
         raise Refused("the tree is not clean (%s%s): commit or remove every change, tracked or not, then run again"
                       % ("; ".join(c.strip() for c in changes[:5]), "; ..." if len(changes) > 5 else ""))
+    block = independence(root, grader, builder)  # before the run: a refused line publishes nothing
     run_id, run_dir, manifest = start_run(lane, mod, "counted", root, out or out_base(root), skip)
     result = mod.grade(run_dir)
     word_of(result)  # a lane with no verdict word is refused before anything else is decided
     result = void_if_unsound(result, manifest)
     word = word_of(result)
-    write_json(os.path.join(run_dir, "grade.json"), dict(result, run_id=run_id))
-    spath, grade_path = publish(lane, mod, result, run_id, run_dir, manifest, prereg, gym, root)
+    write_json(os.path.join(run_dir, "grade.json"), dict(result, run_id=run_id, independence=block))
+    spath, grade_path = publish(lane, mod, result, run_id, run_dir, manifest, prereg, gym, root, block)
     print("%s %s: %s (n=%s) %s" % (lane, run_id, word, result.get("n"), result.get("why")))
+    print("independence: %s (%s)" % (block["status"], block["why"]))
     print("series: %s\nhonest grade: %s" % (spath, grade_path))
     print("commit the records (series, grades, charts) before the next counted run"
           + (" (a sweep's: when the sweep ends)" if skip else ""))
     return 0 if word == "PASS" else 1
+
+
+def read_object(path, what):
+    """A JSON object from a file, or a Refused naming what it should have been."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError) as e:
+        raise Refused("%s cannot be read (%s: %s)" % (what, type(e).__name__, e))
+    if not isinstance(doc, dict):
+        raise Refused("%s is not a JSON object (%s)" % (what, path))
+    return doc
+
+
+def regrade(lane, run_id, run_dir, gym=HERE, root=None, lanes=None, grader=None, builder=None):
+    """Grade a counted run's folder again, into a new file beside the old grade. The series and the old grade stay."""
+    root = root or find_root(gym)
+    mod = load_lane(lane, gym, lanes)
+    if not RUN_ID.fullmatch(run_id):
+        raise Refused("%r is no run id (YYYYMMDD-HHMMSS-xxxx)" % run_id)
+    why, prereg = prereg_refusal(lane, gym, root)
+    if why:
+        raise Refused(why)
+    spath = os.path.join(gym, "series", lane + ".json")
+    series = read_object(spath, "the lane's series")
+    points = series.get("points") if isinstance(series.get("points"), list) else []
+    point = next((p for p in points if isinstance(p, dict) and p.get("run_id") == run_id), None)
+    if point is None:
+        raise Refused("run %s has no point in %s: only a counted run is graded again" % (run_id, spath))
+    meta = series.get("meta") if isinstance(series.get("meta"), dict) else {}
+    if meta.get("prereg") != prereg.get("prereg_id", ""):
+        raise Refused("the series was measured under the prereg %r and the lane's prereg is now %r: a run is not "
+                      "graded again under another prereg; it takes a counted run" % (meta.get("prereg"), prereg.get("prereg_id", "")))
+    run_dir = os.path.abspath(run_dir)
+    manifest = read_object(os.path.join(run_dir, "manifest.json"), "the run folder's manifest.json")
+    for key, want in (("run_id", run_id), ("lane", lane), ("mode", "counted"), ("commit", point.get("commit"))):
+        if manifest.get(key) != want:
+            raise Refused("%s is not the folder of the counted run %s: its manifest says %s %r, not %r"
+                          % (run_dir, run_id, key, manifest.get(key), want))
+    # The record names the commit its grader was read at, so the grader must be that commit's. Other records may wait.
+    changes = tree_changes(root, sweep_records(gym, root, {SWEEP_ENV: "regrade"}))
+    if changes is None:
+        raise Refused("a regrade needs a git checkout (%s is not one): the record names the commit of the grader" % root)
+    if changes:
+        raise Refused("the tree is not clean (%s%s): commit or remove every change that is no record, then grade again"
+                      % ("; ".join(c.strip() for c in changes[:5]), "; ..." if len(changes) > 5 else ""))
+    block = independence(root, grader, builder)
+    result = mod.grade(run_dir)
+    word_of(result)
+    result = void_if_unsound(result, manifest)
+    word, was, now = word_of(result), point.get("verdict"), new_run_id()
+    version = getattr(mod, "GRADER_VERSION", "")
+    try:
+        shown = os.path.relpath(run_dir, root).replace("\\", "/")
+    except ValueError:  # another drive
+        shown = run_dir
+    text = "\n".join([
+        "# %s regrade of run %s" % (lane, run_id), "",
+        "- **Verdict now: %s.** %s" % (word, result.get("why", "")),
+        "- **Verdict published with the run: %s.** It stands: a regrade adds no point to the series." % was,
+        "- Graded at commit `%s` with grader %s (the series: %s), prereg %s."
+        % (head_state(root)[0], version, meta.get("grader"), meta.get("prereg")), "",
+        grade_text(lane, mod, result, run_id, run_dir, shown, os.path.relpath(spath, root).replace("\\", "/"), block)])
+    path = os.path.join(gym, "grades", "%s-%s-regrade-%s.md" % (lane, run_id, now))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "x", encoding="utf-8", newline="\n") as fh:  # x: never over a grade that is there
+        fh.write(text)
+    print("%s %s regraded: %s (n=%s) %s" % (lane, run_id, word, result.get("n"), result.get("why")))
+    print("the published verdict is %s and stands%s" % (was, "" if was == word else
+          "; the regrade says another word: a new verdict takes a new counted run"))
+    print("independence: %s (%s)" % (block["status"], block["why"]))
+    print("the new record: %s (commit it; the old grade was not touched)" % path)
+    return 0 if word == "PASS" else 1
+
+
+def options(argv, names):
+    """(the plain arguments, {name: value}) of a command line whose options are `names`, each `--name VALUE` or
+    `--name=VALUE`. An empty value is refused: an unset shell variable must not read as "no line was given"."""
+    plain, got, i = [], {}, 0
+    while i < len(argv):
+        name, eq, value = argv[i].partition("=")
+        if not argv[i].startswith("--"):
+            plain.append(argv[i])
+        elif name[2:] not in names:
+            raise Refused("unknown option %s; this command takes %s" % (name, ", ".join("--" + n for n in names)))
+        else:
+            if not eq:
+                i += 1
+                value = argv[i] if i < len(argv) else ""
+            if not value.strip() or value.startswith("--"):
+                raise Refused("%s has no value" % name)
+            if name[2:] in got:
+                raise Refused("%s is given twice" % name)
+            got[name[2:]] = value
+        i += 1
+    return plain, got
 
 
 def _selftest():
@@ -702,8 +949,16 @@ def main(argv):
             return rc
         if len(argv) == 2 and argv[0] == "dev":
             return dev(argv[1])
-        if len(argv) == 2 and argv[0] == "counted":
-            return counted(argv[1])
+        if len(argv) >= 2 and argv[0] == "counted":
+            plain, got = options(argv[1:], ("grader", "builder"))
+            if len(plain) == 1:
+                return counted(plain[0], **got)
+        if len(argv) >= 2 and argv[0] == "regrade":
+            plain, got = options(argv[1:], ("run-dir", "grader", "builder"))
+            if len(plain) == 2:
+                if "run-dir" not in got:
+                    raise Refused("regrade needs --run-dir DIR, the counted run's folder")
+                return regrade(plain[0], plain[1], got.pop("run-dir"), **got)
     except Exception as e:  # noqa: BLE001 - a refusal exits 2; any other error is the runner's failure, exit 3
         if getattr(e, "gym_refused", False) is True:
             print("refused: %s" % e, file=sys.stderr)
