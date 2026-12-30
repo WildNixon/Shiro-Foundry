@@ -544,6 +544,8 @@ def check():
 
 
 def main(argv):
+    if fp.handle_version("gym_init.py", argv):
+        return 0
     ap = argparse.ArgumentParser(prog="gym_init.py", description="Start a gym the Foundry's tools can read, add a lane to it, or check it.")
     sub = ap.add_subparsers(dest="cmd")
     a = sub.add_parser("init", help="write the smallest gym; a file that exists is kept")

@@ -792,6 +792,8 @@ def selftest() -> int:
 
 
 def main(argv=None, root: Path = ROOT) -> int:
+    if off.fp.handle_version("gm.py", sys.argv[1:] if argv is None else argv):
+        return 0
     ap = argparse.ArgumentParser(prog="gm.py", description="The general manager's desk.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("stand-down"); s.add_argument("--by", required=True)

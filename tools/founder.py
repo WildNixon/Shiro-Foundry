@@ -8,6 +8,7 @@
                                  (gym_init.py init). Never overwrites: a file that exists is kept and named
     python founder.py doctor [--selftest]
                                  is the foundry installed and whole: the interpreter, the profile, every tool,
+                                 the files install.py wrote (.foundry/installed.json) against those on the disk,
                                  every skill, the office ignored by git, the state, the roadmap, the hooks.
                                  --selftest also runs each tool's selftest. Exit 1 when a PROBLEM line printed
     python founder.py audit [--json]
@@ -42,7 +43,7 @@ TOOLS = ("foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py", "
 # tools and skills a project may run without: doctor names one that is missing as a note, not a PROBLEM
 OPTIONAL_TOOLS = ("gm.py",)          # the general manager's desk; its badge is office.py gm's
 SELFTESTS = ("foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py", "journal.py", "plan_flow.py",
-             "sweep.py", "gm.py")
+             "lanes_for.py", "sweep.py", "gm.py", "flow.py")
 SKILLS = ("founder", "manager", "employee", "flow", "bench", "gym")
 OPTIONAL_SKILLS = ("gm", "shift")
 MET = ("PASS", "Decided")
@@ -203,6 +204,48 @@ def cmd_init(argv):
 
 # -------------------------------------------------------------------------------------------------------- doctor
 
+def installed_lines(P, here_is_tools):
+    """What .foundry/installed.json, written by install.py, says of the files now on the disk."""
+    man, why = fp.read_manifest(P.main)
+    if man is None:
+        if why:
+            return [("PROBLEM", f"{why}: run install.py for this project again (it keeps every file that differs)")]
+        return [("note", f"no {fp.MANIFEST}: installed before 0.4.0, or by hand, so no file can be compared with what was "
+                         "installed (running install.py for this project writes it)")]
+    out, changed, gone, bad = [], [], [], []
+    for key, e in sorted(man["files"].items()):
+        path = fp.installed_path(P.main, key)
+        if path is None:
+            bad.append(key)
+        elif not path.exists():
+            if not e.get("left"):  # one the last install left behind may be removed by hand
+                gone.append((key, e["from"]))
+        elif fp.file_digest(path) != e["sha256"]:
+            changed.append(key)
+    if bad:
+        out.append(("PROBLEM", f"{fp.MANIFEST} names files outside the project: {', '.join(bad)}"))
+    for key, src in gone:  # a missing skill is judged on the skill lines
+        tool = src.startswith("tools/")
+        out.append(("PROBLEM" if tool else "note", f"installed file is gone: {key}"
+                    + (" (run install.py for this project)" if tool else "")))
+    if changed:
+        out.append(("note", f"{len(changed)} file(s) differ from what was installed: {', '.join(changed)}"))
+    failed = [str(k) for k in man.get("failed", [])]
+    if failed:
+        out.append(("PROBLEM", f"the last install could not write {len(failed)} file(s): {', '.join(failed)} "
+                               "(run install.py for this project again)"))
+    kept = [str(k) for k in man.get("kept", [])]
+    if kept:
+        out.append(("note", f"{len(kept)} file(s) were there before the install and were kept as they were: {', '.join(kept)}"))
+    if man["version"] != fp.VERSION:
+        out.append(("PROBLEM" if here_is_tools else "note",
+                    f"{fp.MANIFEST} says {man['version']} and the tools beside this founder.py are {fp.VERSION}"
+                    + (": two versions are mixed (`install.py --check` lists the files)" if here_is_tools else "")))
+    if not out:
+        out.append(("ok", f"installed: version {man['version']}, all {len(man['files'])} files as install.py wrote them"))
+    return out
+
+
 def cmd_doctor(argv):
     P = fp.load(strict=False)
     root, lines = P.main, []
@@ -239,7 +282,9 @@ def cmd_doctor(argv):
         else:
             say("note", f"optional tool {t} is not installed" + ("" if (HERE / t).is_file() else " beside founder.py")
                 + (" (the general manager's desk)" if t == "gm.py" else ""))
-    home = Path(os.environ.get("FOUNDRY_HOME") or Path.home()) / ".claude" / "skills"
+    for kind, text in installed_lines(P, here_is_tools):
+        say(kind, text)
+    home = fp.user_skills()
     for level in SKILLS + OPTIONAL_SKILLS:
         name = P.skill(level)
         where = [d for d in (root / ".claude" / "skills", home) if (d / name / "SKILL.md").is_file()]
@@ -325,7 +370,8 @@ def cmd_doctor(argv):
     if "--selftest" in argv:
         for t in SELFTESTS:
             if (HERE / t).is_file():
-                code, so, se = run([sys.executable, str(HERE / t), "selftest"], HERE, timeout=900)
+                more = ["--logic"] if t == "flow.py" else []  # without it, flow.py judges the project's own roadmap
+                code, so, se = run([sys.executable, str(HERE / t), "selftest", *more], HERE, timeout=900)
                 last = ((so.strip().splitlines() or [""])[-1] or (se.strip().splitlines() or [""])[-1])[:160]
                 say("ok" if code == 0 else "PROBLEM", f"selftest {t}: {last}")
     for kind, text in lines:
@@ -725,6 +771,8 @@ def selftest():
 def main(argv):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # a console may default to a legacy code page
+    if fp.handle_version("founder.py", argv[1:]):
+        return 0
     cmd = argv[1] if len(argv) > 1 else ""
     rest = argv[2:]
     if cmd in ("", "-h", "--help", "help"):

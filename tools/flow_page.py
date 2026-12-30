@@ -397,3 +397,15 @@ def js(profile):
 
 
 JS = js(ROAD_JS)
+
+
+if __name__ == "__main__":  # a part of flow.py, not a command: it says so, and what it is
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import foundry_profile as fp
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if not fp.handle_version("flow_page.py", sys.argv[1:], __doc__):
+        print("flow_page.py is a part of flow.py and has no commands of its own; see `flow.py --help`", file=sys.stderr)
+        sys.exit(2)

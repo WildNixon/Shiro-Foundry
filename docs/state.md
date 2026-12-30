@@ -519,3 +519,15 @@ Under `journal/`:
 | `journal.md` | The page a person opens |
 | `plan-<YYYYMMDD>-<HHMM>-<badge id>.md` | A plan file `journal.py ready` wrote for the user |
 | `carry-<crew>.jsonl` | The outbox of lessons for another crew |
+
+## `.foundry/installed.json`
+
+What `install.py` wrote into the project. It is checked in with the tools, not part of the office. No tool but the installer writes it.
+
+| Key | Meaning |
+|---|---|
+| `version` | The version of the Foundry last installed |
+| `tools_dir`, `skills`, `hooks` | The choices of that install: the tools folder, `project`, `user` or `none`, and whether the hooks were copied. A later install defaults to them |
+| `files` | One entry for each installed file, by its path in the project (`~/.claude/skills/...` for the user's own skills folder): `sha256`, taken with line ends as LF, and `from`, its path in the Foundry's repository. A file you changed and kept has the hash of what was installed, so it reads as changed. `left`: true on a file an earlier install wrote and the last one did not |
+| `failed` | Only when the last install could not write some files (one was in use, for example): their paths. `founder.py doctor` names them as a PROBLEM until an install succeeds |
+| `kept` | Files that were there with other content when the installer first met them, and were kept: they are not the installer's, and `--uninstall` never touches them |

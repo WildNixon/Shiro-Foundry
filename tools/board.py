@@ -5847,6 +5847,8 @@ def main(argv):
     FOUNDRY_DEBUG=1 the traceback is shown instead."""
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # a console may default to a legacy code page
+    if fp.handle_version("board.py", argv[1:]):
+        return 0
     if argv[1:2] == ["selftest"]:
         return selftest()
     try:

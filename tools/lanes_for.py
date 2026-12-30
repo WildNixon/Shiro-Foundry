@@ -497,6 +497,8 @@ def selftest():
 
 
 def main(argv):
+    if fp.handle_version("lanes_for.py", argv, __doc__):
+        return 0
     if argv[:1] and argv[0] in ("-h", "--help", "help"):
         print(__doc__)
         return 0

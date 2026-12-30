@@ -18,7 +18,7 @@ python shiro-foundry/install.py --project ~/myproject --check
 python shiro-foundry/install.py --project ~/myproject
 ```
 
-`--check` lists what would be written. The installer keeps any file that exists and differs, unless you pass `--force`. If your project already uses `scripts/foundry/` for something else, pass `--tools-dir <another path>` and set `paths.tools` in the profile to match.
+`--check` lists what would be written, and exits 1 because there is something to write. The installer keeps any file of yours that exists and differs, unless you pass `--force`. It refuses to write through a symbolic link or outside the project. If your project already uses `scripts/foundry/` for something else, pass `--tools-dir <another path>` and set `paths.tools` in the profile to match.
 
 ### 2. `founder.py init` keeps what exists
 
