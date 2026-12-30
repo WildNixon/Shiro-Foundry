@@ -86,8 +86,8 @@ write v2 of the prereg, mark v1 superseded, and treat earlier rows as a differen
 
 A v2 `prereg_id` or a new `GRADER_VERSION` starts a new series file. Before the lane's next counted run the grader says so in
 its hand-in, and the manager moves the old file aside, outside a freeze, and commits:
-`git mv gym/series/<lane>.json gym/series/<lane>.json.archived-<date>`. Without the move the run collects and grades, then
-stops at the publish with exit 3, and its result is lost.
+`git mv gym/series/<lane>.json gym/series/<lane>.json.archived-<date>`. Without the move the run is refused (exit 2)
+before it collects anything, and `gym_init.py check` names the same problem; both print the `git mv` to run.
 
 ## The `verdict()` contract
 

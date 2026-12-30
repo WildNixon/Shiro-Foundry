@@ -95,8 +95,9 @@ M1 startup (shift m1-startup, slot day). The contract is gym/contracts/G1-artifa
 your prereg and lane exist (gym/prereg/G1.json, gym/lanes/g1_startup.py, <commit>). The builder's dated
 amendment answering Q1-Q9 is <commit>. Read gym/contracts/G1-grader-notes.md first.
 
-Done when: a prereg amendment pins the amendment's sha256 before any G1 data; the dry run calibrates;
-the counted run (block 15:30, queued by the manager) is graded with a verdict word and a grade file.
+Done when: contract.sha256 pins the amended contract, the old value in a dated prereg amendment, before any
+G1 data; the dry run calibrates; the counted run (block 15:30, queued by the manager)
+is graded with a verdict word and a grade file.
 
 You work in your own worktree and touch only gym/prereg/G1.json, gym/lanes/g1_startup.py and
 gym/contracts/G1-grader-notes.md; commit only those. Never open src/.

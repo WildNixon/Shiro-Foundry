@@ -20,7 +20,8 @@ any change, tracked or not (the run samples the tree, so it must be the commit i
 of the lanes before this one are left out, see below); the lane has no
 gym/prereg/<lane>.json; the prereg is still a template; or the prereg pins no contract, a contract whose path
 leaves the checkout (an absolute path elsewhere, or one with `..` that resolves outside), or a contract whose
-file does not have the pinned sha256.
+file does not have the pinned sha256; or the lane's series holds points measured under another prereg_id or
+GRADER_VERSION than the lane has now, or cannot be read. The refusal names the git mv that moves the old series aside.
 
 Independence. --grader and --builder take the two signed badge lines the crew office gave, and every counted run's
 record says what they show. `independence: met` is written only when both are given, one is a grader's badge and the
@@ -274,9 +275,39 @@ def prereg_refusal(lane, gym, root):
     if not os.path.isfile(cfile):
         return "%s pins %s, which is not in this checkout" % (path, rel), doc
     if sha not in file_shas(cfile):
-        return ("%s pins %s at sha256 %s, and the file here is another text: the grader reads the change and "
-                "pins it again, by a dated amendment" % (path, rel, sha[:12])), doc
+        return ("%s pins %s at sha256 %s, and the file here is another text: the grader reads the change and, with the "
+                "manager's agreement, puts the file's new sha256 in contract.sha256 in place and the old one in a dated "
+                "amendment (contract_sha256_before)" % (path, rel, sha[:12])), doc
     return None, doc
+
+
+def series_meta(lane, mod, prereg):
+    """What a lane's points are measured under. A series never holds points of two."""
+    return {"lane": lane, "grader": getattr(mod, "GRADER_VERSION", ""), "prereg": prereg.get("prereg_id", "")}
+
+
+def series_refusal(gym, root, meta):
+    """Why the lane's series would not take a point of this grader and prereg, or None: said before the collect, since
+    publish() can only fail after it. No file, or one with no point, takes any."""
+    path = os.path.join(gym, "series", meta["lane"] + ".json")
+    if not os.path.exists(path):
+        return None
+    doc = read_object(path, "the lane's series, %s," % path)
+    points, old = doc.get("points") or [], doc.get("meta") or {}
+    if not isinstance(points, list) or not isinstance(old, dict):
+        return "%s is not a series: it has no list of points and table of meta" % path
+    off = ["%s %r, now %r" % (k, old.get(k), v) for k, v in meta.items() if old.get(k) != v]
+    if not points or not off:
+        return None
+    rel = os.path.relpath(path, root).replace("\\", "/")
+    stem = new = "%s.archived-%s" % (rel, time.strftime("%Y%m%d"))
+    n = 1
+    while os.path.exists(os.path.join(root, new)):
+        n += 1
+        new = "%s-%d" % (stem, n)
+    rel, new = ('"%s"' % p if " " in p else p for p in (rel, new))
+    return ("%s holds %d point(s) of another instrument (%s), and a series never mixes two. The manager moves it aside, "
+            "outside a freeze, and commits, then runs again: git mv %s %s" % (rel, len(points), "; ".join(off), rel, new))
 
 
 # What the runner asks the project's own office.py, in a process of its own: whether each badge line is genuine, and
@@ -463,7 +494,7 @@ def grade_text(lane, mod, result, run_id, run_dir, shown, series, block=None):
 
 def publish(lane, mod, result, run_id, run_dir, manifest, prereg, gym, root, block=None):
     """One point in the lane's series, the grade and the chart. The series file is what the board reads."""
-    meta = {"lane": lane, "grader": getattr(mod, "GRADER_VERSION", ""), "prereg": prereg.get("prereg_id", "")}
+    meta = series_meta(lane, mod, prereg)
     spath = os.path.join(gym, "series", lane + ".json")
     if os.path.isfile(spath):
         try:
@@ -519,6 +550,9 @@ def counted(lane, gym=HERE, root=None, out=None, lanes=None, grader=None, builde
     root = root or find_root(gym)
     mod = load_lane(lane, gym, lanes)
     why, prereg = prereg_refusal(lane, gym, root)
+    if why:
+        raise Refused(why)
+    why = series_refusal(gym, root, series_meta(lane, mod, prereg))
     if why:
         raise Refused(why)
     skip = sweep_records(gym, root)
