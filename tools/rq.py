@@ -1861,13 +1861,10 @@ def selftest():
 
 
 def main():
+    if fp.handle_version("rq.py", sys.argv[1:]):
+        return 0
     if sys.argv[1:2] == ["selftest"]:
         return selftest()
-    if not P.has_resource():
-        where = P.file or (P.main / ".foundry" / "foundry.toml")
-        print(f"rq: this project names no shared resource, so there is nothing to queue for; name one under "
-              f"[resource] (name, seats) in {where}")
-        return 2
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd_name", required=True)
     for name in ("take", "run"):
@@ -1890,7 +1887,12 @@ def main():
     lv = sub.add_parser("leave")
     fp.arguments(lv, "--id!")
     lv.add_argument("--note", default="")
-    a = p.parse_args()
+    a = p.parse_args()  # before the next check: --help answers in a project with no resource too
+    if not P.has_resource():
+        where = P.file or (P.main / ".foundry" / "foundry.toml")
+        print(f"rq: this project names no shared resource, so there is nothing to queue for; name one under "
+              f"[resource] (name, seats) in {where}")
+        return 2
     if a.cmd_name == "run" and a.cmd and a.cmd[0] == "--":
         a.cmd = a.cmd[1:]
     try:

@@ -743,6 +743,8 @@ def parse(argv):
 
 
 def main(argv, root=None):
+    if fp.handle_version("plan_flow.py", argv, __doc__):
+        return 0
     root = root or checkout()
     args, opts = parse(argv)
     cmd = args[0] if args else "list"

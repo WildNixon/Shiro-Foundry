@@ -27,6 +27,7 @@ A worktree reads its own `.foundry/foundry.toml` when it has one, else the main 
 - [Titles, flagged titles and models](#titles-flagged-titles-and-models)
 - [Environment overrides](#environment-overrides)
 - [`.foundry/rules.md`](#foundryrulesmd)
+- [`.foundry/installed.json`](#foundryinstalledjson)
 - [`.foundry/gm.toml`](#foundrygmtoml)
 - [Worked examples](#worked-examples)
 
@@ -285,6 +286,10 @@ The profile holds facts a tool reads. The rules file holds what people and agent
 Keep it short. Each line is a rule the project paid for; say in a few words what taught it. A rule that would hold in every project belongs in the skills, not here.
 
 After the founder's first version, a line is added the way any change to how the crew works is: logged in the journal, planned by the manager, approved by you. Neither the manager nor an employee edits the file.
+
+## `.foundry/installed.json`
+
+Written by `install.py`, not by hand: the version installed, the choices it was installed with (`tools_dir`, `skills`, `hooks`), and a hash of each file. An upgrade, `--check`, `--uninstall` and `founder.py doctor` read it; its keys are in [state.md](state.md#foundryinstalledjson). Commit it with the tools.
 
 ## `.foundry/gm.toml`
 

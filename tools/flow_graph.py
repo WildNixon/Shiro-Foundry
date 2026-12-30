@@ -863,3 +863,11 @@ def run(a, root, model):
                 f"took back edit {last['seq']} ({last['op']} {last['key']} by {last['by']})")
     edit(root, a.by, a.cmd if a.cmd != "node" else f"node {a.what}", change)
     return 0
+
+
+if __name__ == "__main__":  # a part of flow.py, not a command: it says so, and what it is
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if not fp.handle_version("flow_graph.py", sys.argv[1:], __doc__):
+        print("flow_graph.py is a part of flow.py and has no commands of its own; see `flow.py --help`", file=sys.stderr)
+        sys.exit(2)

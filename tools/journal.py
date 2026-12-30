@@ -1296,6 +1296,8 @@ def _selftest(tmp):
 def main(argv):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if fp.handle_version("journal.py", argv[1:]):
+        return 0
     if len(argv) > 1 and argv[1] == "selftest":
         return selftest()
     p = argparse.ArgumentParser(prog="journal.py", description=__doc__.split("\n\n")[0])

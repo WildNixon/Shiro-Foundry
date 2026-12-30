@@ -8,7 +8,8 @@ Conventions on this page:
 - `LINE` is a whole badge line, in quotes. An id is the short form: `MGR-1`, `EMP-07`.
 - "Office" is `paths.office` in the main checkout (default `out/foundry`). File shapes are in [state.md](state.md).
 - Every tool with commands has a `selftest`, except `gym_init.py` (its checks are `tests/gym_init_test.py`). A selftest works in a temp folder; `flow.py selftest` and `plan_flow.py selftest` also read the project, and `flow.py selftest --logic` does not.
-- A profile that cannot be read stops every tool: it prints `foundry: the profile cannot be read: ...` on stderr and exits 2, and nothing is done. That covers a TOML error, a file that is not UTF-8, a key of the wrong kind, and a `FOUNDRY_PROFILE` that names no file. Only `foundry_profile.py` (`where`, `show`) and `founder.py doctor` go on, and each names the problem. See [troubleshooting.md](troubleshooting.md#the-profile-does-not-parse).
+- A profile that cannot be read stops every tool: it prints `foundry: the profile cannot be read: ...` on stderr and exits 2, and nothing is done. That covers a TOML error, a file that is not UTF-8, a key of the wrong kind, and a `FOUNDRY_PROFILE` that names no file. Only `foundry_profile.py` (`where`, `show`) and `founder.py` go on, and each names the problem. See [troubleshooting.md](troubleshooting.md#the-profile-does-not-parse).
+- Every tool answers `--version` as its first word (one line: the tool, the version, `(Shiro Foundry)`). The version is `VERSION` in `foundry_profile.py` and is kept nowhere else in the tools. `--help` or `-h` after any command prints how it is used, exits 0 and runs nothing. What follows a bare `--` belongs to the command queued there. With a profile that cannot be read, `--version` and the tool's own `--help` still answer; `--help` on one command does not, except in `founder.py` and `foundry_profile.py`.
 
 | Tool | For | Run by |
 |---|---|---|
@@ -36,14 +37,14 @@ The founder's own tool. It scaffolds and reads; it does not write the roadmap or
 | Command | What it does |
 |---|---|
 | `founder.py init [--project NAME] [--resource NAME] [--gym]` | Writes the starter profile (`.foundry/foundry.toml`), the rules file, a starter roadmap, the state (through `board.py init`) and the git-ignore lines for the office, the built pages and the crew's worktrees folder (`git.worktrees`). `--resource` names the shared resource in the profile. `--gym` also runs `gym_init.py init` and git-ignores `out/gym`. Never overwrites: a file that exists is kept and named. The starter roadmap opens with a `<!-- STARTER` line, and the new state takes no milestone or decision from it |
-| `founder.py doctor [--selftest]` | Checks the interpreter, the profile, every tool (one `ok` line when all are there), every skill, that the office, the built pages and the worktrees folder are git-ignored (each a PROBLEM when not), the state, the roadmap, the hooks, `segno`. `--selftest` also runs each tool's selftest |
+| `founder.py doctor [--selftest]` | Checks the interpreter, the profile, every tool (one `ok` line when all are there), the installed files against `.foundry/installed.json` (one `ok` line with the version; a missing tool or two versions mixed is a PROBLEM, changed files are listed in a note), every skill, that the office, the built pages and the worktrees folder are git-ignored (each a PROBLEM when not), the state, the roadmap, the hooks, `segno`. `--selftest` also runs each tool's selftest (`flow.py`'s with `--logic`, which reads no project; `plan_flow.py`'s reads the project's plans) |
 | `founder.py audit [--json]` | The roadmap audit in one read: distance to the goal by tier, top-tier requirements no milestone names, duplicate ids, the queue's gaps, open decisions that gate something queued, decisions open a week, failures with no plan, managers' proposal files, usage against the stop, then what `flow.py selftest`, `flow.py brief` and `board.py brief --keys warnings` print. Writes nothing |
 | `founder.py push new NAME [--title TEXT] [--by FDR-1]` | Writes a push plan's starter, `<paths.handoff>/<date>-<name>-draft.md`, with the usage budget, the resource's seats, the open failures and the open decisions filled in from the state. `--by` is the badge id |
 | `founder.py selftest` | Its own checks |
 
 **Exit codes.** `init`: 1 when a PROBLEM line printed. `doctor`: 1 when a PROBLEM line printed. `audit`: 1 when it printed a PROBLEM. `push new`: 2 when the name is empty or the draft exists.
 
-**Reads.** The profile, the templates (`<tools>/templates/`), the state, the roadmap, `.claude/skills/` (and `~/.claude/skills/`), `.claude/hooks/`, `.claude/settings.json`.
+**Reads.** The profile, `.foundry/installed.json`, the templates (`<tools>/templates/`), the state, the roadmap, `.claude/skills/` (and `~/.claude/skills/`), `.claude/hooks/`, `.claude/settings.json`.
 
 **Writes.** `init`: `.foundry/foundry.toml`, `.foundry/rules.md`, `paths.roadmap`, `paths.state` and the map (through `board.py init`), `.gitignore`. `push new`: one file under `paths.handoff`. Nothing else.
 
@@ -487,7 +488,7 @@ Anyone may read, with no badge:
 
 ## flow_page.py
 
-The canvas the chart pages share: typed nodes with named pins, pan and zoom, search, a details panel, tracing. It has no commands. `flow.py` and `plan_flow.py` import it. A project's own "system graph" reader can draw onto it: [charts.md](charts.md#a-projects-own-system-graph).
+The canvas the chart pages share: typed nodes with named pins, pan and zoom, search, a details panel, tracing. It has no commands: run by itself it answers `--version` and `--help` only, as `flow_graph.py` does. `flow.py` and `plan_flow.py` import it. A project's own "system graph" reader can draw onto it: [charts.md](charts.md#a-projects-own-system-graph).
 
 ---
 
@@ -594,6 +595,8 @@ It runs, several at a time (`--jobs N`; `--jobs 1` for one after another), every
 | `tests/board_guard_test.py` | The board's counted-run guard: held edits and their replay |
 | `tests/board_ends_test.py` | An end the user set for a manager's slot (`ends` in `rota.days`) |
 | `tests/lessons_test.py` | The commands a real project had to work around: closing a failure, `--help`, a text hand-in, a closed badge, an estimate as a date |
+| `tests/install_test.py` | The installer on scratch projects: a fresh install, an upgrade, drift, `--force`, an install with no manifest, links and paths that lead out, `--uninstall`, and doctor's lines on the installed files |
+| `tests/version_help_test.py` | One version in the tools, the README, the changelog and HOLES; `--version` of every tool; `--help` of every command, which must run nothing |
 | `tests/lock_test.py` | Shared files under several processes at once: parallel `board.py` edits, locks left by a process that is gone or held by one that runs, one badge key, a queue waiter after the host slept |
 | `tests/sweep_gym_test.py` | The sweep and the starter gym together: two lanes through the real runner, a command that is not found, a killed one |
 | `tests/sweep_test.py` | The sweep: its selftest, then a scratch shared resource, the freeze, a stop |

@@ -22,16 +22,18 @@ python shiro-foundry/install.py --project ~/myproject --check
 python shiro-foundry/install.py --project ~/myproject
 ```
 
-`--check` (the same as `--dry-run`) prints what an install would write and writes nothing.
+`--check` (the same as `--dry-run`) prints what an install would write and writes nothing. It exits 1 when there is a difference, so before the first install it always does, and 0 when the project holds this version unchanged.
 
 | Flag | Meaning |
 |---|---|
 | `--project DIR` | Required. The project's main checkout. |
-| `--skills project\|user\|none` | Where the skills go. `project` (the default) is `DIR/.claude/skills/`. `user` is `~/.claude/skills/`, one copy for every project. `none` copies no skill. |
-| `--tools-dir PATH` | Where the tools go inside the project. Default `scripts/foundry`. If you change it, set `tools = "<path>"` under `[paths]` in the profile; the installer reminds you. |
+| `--skills project\|user\|none` | Where the skills go. Default: as installed before, else `project`. `project` is `DIR/.claude/skills/`. `user` is `~/.claude/skills/`, one copy for every project. `none` copies no skill. |
+| `--tools-dir PATH` | Where the tools go inside the project. Default: as installed before, else `scripts/foundry`. A path that leads outside the project is refused. If you change it, set `tools = "<path>"` under `[paths]` in the profile; the installer reminds you. |
 | `--hooks` | Also copy the two hooks to `DIR/.claude/hooks/`. It never edits `settings.json`: see [hooks.md](hooks.md). |
 | `--force` | Replace a file that exists and differs. The old one is kept beside it as `<name>.bak-<date>`. |
-| `--dry-run`, `--check` | Print the plan, write nothing. |
+| `--dry-run`, `--check` | Print the plan, write nothing. Exit 1 when something differs or a file is no longer shipped. |
+| `--uninstall` | Remove the installed files nobody changed. See [troubleshooting.md](troubleshooting.md#faq). |
+| `--version` | The version this copy of the Foundry installs. |
 
 What it copies:
 
@@ -42,12 +44,14 @@ What it copies:
 | `skills/*` | `.claude/skills/` (or `~/.claude/skills/`) |
 | `hooks/*.py` except the `test_` files, only with `--hooks` | `.claude/hooks/` |
 
-The installer copies files and does nothing else. It never runs git and deletes nothing. A file that exists and differs is kept and listed, unless you pass `--force`. It refuses (exit 2) on a Python older than 3.11, when `--project` is not a folder, and when `--project` is the Foundry repository itself.
+The installer never runs git, and an install deletes nothing. It writes what it installed into `.foundry/installed.json`: the version and a hash of each file. Commit that file with the tools. The next run reads it: a file nobody changed since is replaced by the new version, and `--skills`, `--tools-dir` and `--hooks` default to what was installed. Any other file that exists and differs is kept and listed, unless you pass `--force`.
+
+It refuses (exit 2, nothing written) on a Python older than 3.11, when `--project` is not a folder or is the Foundry repository itself, when `--tools-dir` leads outside the project, and when a destination is a symbolic link or lies behind one that leads outside.
 
 Its last lines:
 
 ```
-52 new, 0 replaced, 0 already current, 0 kept as they were
+59 new, 0 replaced, 0 already current, 0 kept as they were
 Hooks copied. To switch them on, add the block from .../hooks/settings.example.json to ~/myproject/.claude/settings.json yourself.
 
 Next:
@@ -95,6 +99,8 @@ python scripts/foundry/founder.py doctor
 ok      python 3.14.3 (...)
 ok      profile ~/myproject/.foundry/foundry.toml
 ok      tools: all 13 present in scripts/foundry
+ok      tool gm.py present (optional)
+ok      installed: version 0.4.0, all 59 files as install.py wrote them
 ok      skill foundry-founder (project)
 ok      skill foundry-manager (project)
 ok      skill foundry-employee (project)

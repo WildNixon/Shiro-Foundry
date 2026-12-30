@@ -5302,6 +5302,8 @@ def selftest():
 def main(argv):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # a console may default to a legacy code page
+    if fp.handle_version("board.py", argv[1:]):
+        return 0
     cmd = argv[1] if len(argv) > 1 else "build"
     if cmd == "selftest":
         return selftest()

@@ -1567,6 +1567,9 @@ def brief(M, F, finds):
 
 
 def main(argv):
+    before = argv[:argv.index("graph")] if "graph" in argv else argv  # after `graph` its own parser answers --help
+    if fp.handle_version("flow.py", before, __doc__):
+        return 0
     if "graph" in argv and not any(a in ("build", "brief", "edges", "selftest") for a in argv[:argv.index("graph")]):
         i = argv.index("graph")
         root = main_root()

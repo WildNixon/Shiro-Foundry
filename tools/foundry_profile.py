@@ -9,6 +9,7 @@ profile at all still works on the defaults.
     python foundry_profile.py show [KEY]     the profile in force as JSON (KEY: one dotted key, e.g. paths.office)
     python foundry_profile.py where          the checkout, the main checkout and the profile file in use
     python foundry_profile.py selftest
+    (every tool answers --version, and --help on each of its commands)
 
 In code:
 
@@ -29,6 +30,7 @@ Standard library only; Python 3.11 or newer (tomllib).
 
 import contextlib
 import copy
+import hashlib
 import json
 import os
 import socket
@@ -39,7 +41,7 @@ import time
 import tomllib
 from pathlib import Path
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"  # the one place the version is kept: every tool's --version and install.py read it
 
 DEFAULTS = {
     "project": "",                 # the project's name as people say it; empty: the main checkout's folder name
@@ -573,7 +575,7 @@ def load(start=None, strict=True):
     the defaults would look for the office in another folder, lose the shared resource and with it the counted-run
     freeze, and forget which files only a grader may change. So load() says what is wrong on stderr and exits 2.
     strict=False returns the defaults with the trouble listed in `.problems` (for `where`, `founder.py doctor` and
-    the hooks, which must go on)."""
+    the hooks, which must go on). A tool asked only for its --version or --help goes on too: it does nothing else."""
     root = checkout(start)
     main = main_checkout(root)
     data = copy.deepcopy(DEFAULTS)
@@ -601,12 +603,89 @@ def load(start=None, strict=True):
     _env_overrides(data)
     p = Profile(data, root, main, file)
     p.problems = problems
-    if problems and strict:
+    if problems and strict and sys.argv[1:] not in (["--version"], ["--help"], ["-h"]):  # these run nothing
         for line in problems:
             print(f"foundry: the profile cannot be read: {line}", file=sys.stderr)
         print("foundry: fix the file (`foundry_profile.py where` checks it); nothing was done", file=sys.stderr)
         raise SystemExit(2)
     return p
+
+
+# ---------------------------------------------------------------- the version, --help, and what install.py wrote
+
+def handle_version(tool, args, doc=None):
+    """The words every tool answers before anything else, so that asking never runs a command. True when `args` (the
+    command line without the program) was one of them and the answer is printed: `--version` as the first word, and
+    -h or --help after `selftest`. A tool whose own parser has no --help hands its docstring as `doc`: then -h or
+    --help anywhere, or `help` first, prints that. What follows a bare -- is another command's and is not read."""
+    if args[:1] == ["--version"]:
+        print(f"{tool} {VERSION} (Shiro Foundry)")
+        return True
+    own = args[:args.index("--")] if "--" in args else args
+    if "-h" in own or "--help" in own:
+        if own[0] == "selftest":
+            print(f"usage: {tool} selftest\n\nthe tool's own checks, on temp folders")
+            return True
+        if doc:
+            print(doc)
+            return True
+    if doc and own[:1] == ["help"]:
+        print(doc)
+        return True
+    return False
+
+
+MANIFEST = ".foundry/installed.json"  # what install.py wrote into a project: the version, and a hash of each file
+USER_SKILLS = "~/.claude/skills"      # how the manifest names the skills folder every project of a user shares
+
+
+def user_skills():
+    return Path(os.environ.get("FOUNDRY_HOME") or Path.home()) / ".claude" / "skills"
+
+
+def file_digest(path):
+    """A file's hash with its line ends read as LF, so a checkout that writes CRLF still holds the same file. None
+    when it cannot be read."""
+    try:
+        data = Path(path).read_bytes()
+    except OSError:
+        return None
+    if b"\0" not in data:  # text
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
+
+
+def installed_path(project, key):
+    """The file a manifest entry names, or None when the name does not stay in the project (or, for the user's own
+    skills, in their folder). The manifest is a file anyone can edit, and --uninstall deletes what it names."""
+    base = Path(project)
+    if key.startswith(USER_SKILLS + "/"):
+        base, key = user_skills(), key[len(USER_SKILLS) + 1:]
+    parts = key.split("/")
+    if "\\" in key or ":" in key or "\0" in key or any(p in ("", ".", "..", "~") for p in parts):
+        return None
+    path = base.joinpath(*parts)
+    try:
+        return path if path.parent.resolve().is_relative_to(base.resolve()) else None
+    except (OSError, RuntimeError):  # a link that goes in a circle
+        return None
+
+
+def read_manifest(project):
+    """(manifest, trouble). (None, "") when there is none; (None, why) when it cannot be used."""
+    path = Path(project) / MANIFEST
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, ""
+    except (OSError, ValueError, RecursionError) as e:
+        return None, f"{MANIFEST} cannot be read ({type(e).__name__})"
+    files = doc.get("files") if isinstance(doc, dict) else None
+    if not isinstance(files, dict) or not isinstance(doc.get("version"), str) or not isinstance(doc.get("kept", []), list) \
+            or not all(isinstance(e, dict) and isinstance(e.get("sha256"), str) and isinstance(e.get("from"), str)
+                       for e in files.values()):
+        return None, f"{MANIFEST} does not have the shape install.py writes"
+    return doc, ""
 
 
 # ---------------------------------------------------------------- shared by the tools and their selftests
@@ -821,6 +900,8 @@ def selftest():
 
 
 def main(argv):
+    if handle_version("foundry_profile.py", argv[1:], __doc__):
+        return 0
     cmd = argv[1] if len(argv) > 1 else "show"
     if cmd == "selftest":
         return selftest()

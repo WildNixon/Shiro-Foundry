@@ -1566,6 +1566,8 @@ def span_arg(s):
 
 
 def main():
+    if fp.handle_version("sweep.py", sys.argv[1:]):
+        return 0
     if sys.argv[1:2] == ["selftest"]:
         return selftest()
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])

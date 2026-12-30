@@ -666,6 +666,9 @@ An agent that sees this message stops and tells the user: the profile is the fou
 | `python X.Y.Z ...: 3.11 or newer is needed (tomllib)` | The interpreter is too old | Run the tools with Python 3.11 or newer; set `commands.python` in the profile |
 | `profile does not parse: ...` | A TOML error, a file that is not UTF-8, a key of the wrong kind, or a `FOUNDRY_PROFILE` that names no file. Every other tool stops with exit 2 until it is fixed | Fix the line; see above |
 | `tool missing beside founder.py: X` / `tool missing in paths.tools: X` | The install is not whole | Run `install.py --project <this project>` again |
+| `installed file is gone: X` | A tool the installer wrote is no longer there | Run `install.py --project <this project>` again |
+| `.foundry/installed.json says A and the tools beside this founder.py are B` | Two versions are mixed: an upgrade kept `foundry_profile.py`, or tools were copied by hand | `install.py --project <dir> --check` lists the files that differ |
+| `.foundry/installed.json cannot be read` / `does not have the shape install.py writes` / `names files outside the project` | The installer's record was damaged or edited | Restore it from git, or run `install.py` again: it writes a new one and keeps every file that differs |
 | `skill X is not installed` | Not in `.claude/skills/` of the project, nor in `~/.claude/skills/` | Run `install.py` (with `--skills user` for one copy for every project) |
 | `paths.office (out/foundry) is not git-ignored` | Every punch would dirty the tree | Add `/out/foundry/` to `.gitignore`. `founder.py init` does it |
 | `paths.flow_out (out/flow) is not git-ignored` | Every build would dirty the tree | Add `/out/flow/` to `.gitignore` |
@@ -675,7 +678,7 @@ An agent that sees this message stops and tells the user: the profile is the fou
 | `roadmap docs/ROADMAP.md is missing` | Not founded yet | `founder.py init` writes a starter |
 | `selftest X: ...` (with `--selftest`) | A tool's own selftest failed | Read the line; reinstall if a file was changed |
 
-Notes are not problems. `roadmap ... is still the starter` stays until the founder writes the real roadmap. `no shared resource named` is right for a project that shares nothing. `hook ... is in .claude/hooks but .claude/settings.json does not run it` means the hook's file was copied and not switched on.
+Notes are not problems. `N file(s) differ from what was installed` lists the tools and skills this project changed. `no .foundry/installed.json` means an install from before 0.4.0. `roadmap ... is still the starter` stays until the founder writes the real roadmap. `no shared resource named` is right for a project that shares nothing. `hook ... is in .claude/hooks but .claude/settings.json does not run it` means the hook's file was copied and not switched on.
 
 ## FAQ
 
@@ -698,7 +701,11 @@ Before founding, set `[slots]` in the profile; `board.py init` writes them into 
 `python scripts/foundry/foundry_profile.py show` for the profile, `python scripts/foundry/office.py roster` for the crew, `python scripts/foundry/board.py check --no-build` for the project. None of the three writes anything.
 
 **How do I upgrade?**
-Pull the Foundry repository and run `install.py --project <dir> --check`. Files that are the same are skipped; a file you changed is kept and listed. `--force` replaces it and keeps the old one as `<name>.bak-<date>`. Do it at a slot boundary, then run `founder.py doctor`.
+Pull the Foundry repository and run `install.py --project <dir> --check`: it says which version is installed, lists what would change, and exits 1 when anything does. Then run it without `--check`. A file nobody changed since the last install is replaced; a file you changed is kept and listed. `--force` replaces that too and keeps the old one as `<name>.bak-<date>`. A file the new version no longer ships is listed as `not shipped` and left for you to remove. Do it at a slot boundary, then run `founder.py doctor`.
+
+An install from 0.3.0 or older has no `.foundry/installed.json`, so the installer cannot tell your changes from an old version: it says so and keeps every file that differs. Look at the list, then run it once with `--force`. If that install used `--hooks`, `--skills user` or `--tools-dir`, give the same flags this once. From then on the record is there.
 
 **How do I uninstall?**
-There is no uninstall command; the installer only copied files. Remove what it copied: the tools folder (`scripts/foundry/`, templates included), the six skill folders under `.claude/skills/` (`foundry-founder`, `foundry-manager`, `foundry-employee`, `foundry-flow`, `foundry-bench`, `gym`), and the two hook files under `.claude/hooks/` together with their block in `.claude/settings.json`. Then decide what to keep of what the project made with it: `.foundry/`, the office (`out/foundry/`, git-ignored), the built pages (`out/flow/`), and the checked-in files (`docs/ROADMAP.md`, `docs/progress/`, `docs/progress-map.html`, `docs/flow/`, `gym/`). Those are the project's own record and nothing depends on the tools to read them.
+Take the hooks' block out of `.claude/settings.json`, then run `install.py --project <dir> --uninstall` (add `--check` to see the list first). It removes the files named in `.foundry/installed.json` that are still as they were installed, the bytecode Python made of them, and the folders that leaves empty. It leaves a file you changed, any `.bak-` file, the hooks while `settings.json` or `settings.local.json` still names one, and the skills in `~/.claude/skills`, which every project shares (`--skills user` with it removes those too). It never removes the profile, the rules, the office or the state. With no `installed.json` it is refused: run the installer once to write it, or remove by hand the tools folder (`scripts/foundry/`), the skill folders it copied under `.claude/skills/`, and the hook files under `.claude/hooks/`.
+
+Then decide what to keep of what the project made with it: `.foundry/`, the office (`out/foundry/`, git-ignored), the built pages (`out/flow/`), and the checked-in files (`docs/ROADMAP.md`, `docs/progress/`, `docs/progress-map.html`, `docs/flow/`, `gym/`). Those are the project's own record and nothing depends on the tools to read them.
