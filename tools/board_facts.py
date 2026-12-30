@@ -316,6 +316,19 @@ def road_warnings(state):
     if odd:
         out.append("The register and the roadmap disagree on whether a decision is answered: " + "; ".join(odd)
                    + ". Record the answer (decide answer) or correct the roadmap's row.")
+    # the flow reads what a decision gates from the roadmap's row: without one, what it holds up shows as ready. A
+    # hook, a key or the usage stop (`exception`) that is needed before nothing gates no work on the road
+    lack = [k for k, d in reg.items() if k not in road_decs and d.get("status", "open") == "open"
+            and not (d.get("exception") and not d.get("needed_before"))]
+    if lack:
+        out.append(f"The register's open decision(s) {', '.join(map(str, lack))} have no row in {ROADMAP_REL}'s decisions table, so "
+                   "the flow does not see what they gate: the founder adds the row, then the node and the link "
+                   "(flow.py graph node add, graph link).")
+    back = [k for k, d in road_decs.items() if d["state"] == "answered" and (reg.get(k) or {}).get("taken_back")
+            and "taken back" not in d["stands"].casefold()]
+    if back:
+        out.append(f"The user took back the answer of {', '.join(back)}, and {ROADMAP_REL} still says decided: the founder "
+                   "says so in the row (**Decided:** taken back <date>, asked again as D<n>).")
     return out
 
 
@@ -1043,6 +1056,8 @@ def consistency(state, lanes, facts, now, crew):
     if new:
         warn.append(f"{len(new)} failure report(s) from the crew are not triaged ({', '.join('R' + str(r['seq']) for r in new)}); "
                     "file each in state.failures with a plan and an owner.")
+    # the state's stop and slot hours are the ones in force: a profile that says otherwise is said out loud
+    warn += P.state_differs(state, BOARD)
     # every slot since rota.rr_since runs its research-and-review window and files what it found
     rota = state.get("rota") or {}
     w = rr_window(rota, slot, s0)

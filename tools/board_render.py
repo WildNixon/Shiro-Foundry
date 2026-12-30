@@ -409,6 +409,8 @@ def decisions_html(state):
         if d.get("status") == "withdrawn":
             answer = (f'<span class="meta">withdrawn{" " + esc(d["withdrawn"]) if d.get("withdrawn") else ""}'
                       f'{": " + esc(d["note"]) if d.get("note") else ""}</span>')
+            if d.get("taken_back"):  # the user took the answer back: both stand here, so neither is lost
+                answer = f'<s>{esc(d.get("answer") or "")}</s><br>taken back: {esc(d["taken_back"])}<br>' + answer
         brief_ = f'<a href="{page_rel(ROOT / d["brief"])}">brief</a>' if d.get("brief") else "—"
         # who filed it, whose question it is when that is someone else, and the session it was relayed from: with an
         # answer, that is where the user typed the words, so it stands beside them

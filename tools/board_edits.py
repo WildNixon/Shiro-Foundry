@@ -29,7 +29,7 @@ from board_state import (
 from board_facts import (
     adopted_decision, check_item, dec_id_ok, DEC_PAT, loop_open, loop_series, loop_values, loop_verdict, loops_of,
     milestone_lane, next_decision_id, prune_milestones, read_ends, read_lanes, refresh_milestones, road_is_starter,
-    road_plan, seed_milestones)
+    road_plan, roadmap_text, seed_milestones)
 
 
 UNREADABLE = "not a held edit: the line cannot be read; it is kept as it is and skipped (settle it by hand)"
@@ -494,6 +494,41 @@ def next_numbered(items, prefix):
     return f"{prefix}{(max(nums) if nums else 0) + 1:03d}"
 
 
+def slots_from_profile(state, rota, slots, raw, named, now, no, keep):
+    """`rota slots --from-profile`: the profile's slot ids and start times written into rota.slots, for edit_more. A
+    window keeps the length it had (`raw` minutes when --rr-min names it, or when the slots had no one length), any
+    other key of a slot stays, and rota.rr_since is left alone."""
+    new = P.slots()
+    if not new:
+        return no("refused: the profile's [slots] name no slot with a start HH:MM; nothing changed")
+    keep("rota.slots*")
+    had = {str(s.get("id")): s for s in slots if isinstance(s, dict)}
+    if not named:
+        lengths = set()
+        for s in had.values():
+            m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})\s*", str(s.get("rr") or ""))
+            if m:
+                lengths.add((int(m[3]) * 60 + int(m[4]) - int(m[1]) * 60 - int(m[2])) % 1440)
+        raw = str(lengths.pop()) if len(lengths) == 1 else raw
+    if not re.fullmatch(r"[0-9]+", raw):
+        return no(f"--rr-min takes whole minutes; not {raw!r}")
+    try:
+        rota["slots"] = rr_slots([{**had.get(s["id"], {}), **s} for s in new], int(raw))
+    except (ValueError, KeyError, TypeError) as e:
+        return no(f"refused: {e}; --rr-min <minutes> names a window that fits")
+    was = {k: s.get("start") for k, s in had.items()}
+    said = ("rota slots taken from the profile: "
+            + ", ".join(f"{s['id']} {s['start']} (window {s['rr']})" for s in rota["slots"])
+            + "; they were " + ", ".join(f"{k} {v}" for k, v in was.items()))
+    if was == {s["id"]: s["start"] for s in rota["slots"]}:
+        return 0, said
+    days = rota.get("days") if isinstance(rota.get("days"), list) else []
+    lost = sorted({f"{e['date']} {k}" for e in days if isinstance(e, dict) and str(e.get("date")) >= f"{now:%Y-%m-%d}"
+                   for k in had if k in e and k not in {s["id"] for s in new}})
+    return 0, (said + ". The manager's timers still have the old times: remove manager-timers.json from the office and run "
+               f"{OFFICE} timers init" + (f". The rota still names a slot that is gone: {', '.join(lost)}" if lost else ""))
+
+
 def edit_more(cmd, opts, flags, pos, state, now):
     """The edits a manager makes every block (log, now, rota, checkpoint, blocker, checklist, shift, queue,
     rounds, milestone), on a loaded state: (0, what was done), or (exit code, None) with the reason printed and the state
@@ -606,6 +641,8 @@ def edit_more(cmd, opts, flags, pos, state, now):
             if args:
                 return no(usage)
             raw = text("rr-min") or str(P.get("slots.review_window_min", 90))
+            if "from-profile" in flags:
+                return slots_from_profile(state, rota, slots, raw, "rr-min" in opts, now, no, keep)
             if not re.fullmatch(r"[0-9]+", raw):
                 return no(f"--rr-min takes whole minutes; not {raw!r}")
             keep("rota.slots*")
@@ -1112,7 +1149,8 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
     usage_line = {"decide": 'usage: board.py decide ask --by <badge id> --question "text" [--options "a | b"] '
                             '[--recommend "text"] [--needed-before M12] [--brief <path>] [--id <id>] [--from-inbox Q<n>] '
                             '[--exception hook|key|usage] [--asked-by <badge id>] | decide answer D<n> --words '
-                            '"the user\'s own words" [--said-in <session>] | decide withdraw D<n> --note "text" | decide adopt D<n> '
+                            '"the user\'s own words" [--said-in <session>] | decide withdraw D<n> --note "text" | decide withdraw D<n> '
+                            '--words "the user\'s own words" [--note "text"] (an answer the user takes back) | decide adopt D<n> '
                             '[--by <badge id>] [--needed-before M3] | decide adopt D<n> --refresh | decide list [--open]',
                   "note": 'usage: board.py note --by <badge id> [--] "text"',
                   "usage": "usage: board.py usage <weekly percent 0-100> [--stop <percent 0-100>] "
@@ -1145,7 +1183,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
         took = {"ask": ("by", "question", "options", "recommend", "needed-before", "brief", "id", "from-inbox", "exception",
                         "asked-by"),
                 "answer": ("words", "said-in"),
-                "withdraw": ("note",), "adopt": ("by", "needed-before")}.get(verb)
+                "withdraw": ("note", "words"), "adopt": ("by", "needed-before")}.get(verb)
         if took is None or any(k not in took for k in opts) or (flags and (verb != "adopt" or opts)):
             return refuse(usage_line)
         known = [x.get("id") for x in decs if isinstance(x, dict)]
@@ -1232,6 +1270,10 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
                                          or opts["by"].strip()),
                             **({"inbox": qid} if qid else {}), **({"exception": exc.strip()} if exc else {})})
             said = f"{did} filed (open; it waits on the user)" + (f"; no inbox entry needed: {free}" if free else "")
+            if did not in road and roadmap_text() is not None and not road_is_starter():
+                said += (f". Next: {did} gets its row in {ROADMAP_REL}'s decisions table (the founder's edit; a manager names {did} "
+                         f"in its proposal), then flow.py graph node add {did} and graph link {did} <what it gates>. Until then the "
+                         "flow shows what it gates as ready")
         else:
             d = next((x for x in decs if isinstance(x, dict) and x.get("id") == (pos[1] if len(pos) == 2 else None)), None)
             if len(pos) != 2 or not (dec_id_ok(pos[1]) or pos[1] in known):
@@ -1242,7 +1284,16 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
             # its status: nothing else can take the starter's or an old roadmap's answer out of the register
             orphan = (verb == "withdraw" and d.get("from") == "roadmap" and d.get("status") != "withdrawn"
                       and pos[1] not in road_plan()[1])
-            if d.get("status", "open") != "open" and not orphan:
+            back = str(opts.get("words") or "").strip() if verb == "withdraw" and d.get("status") == "answered" else ""
+            if verb == "withdraw" and "words" in opts and not back:
+                return refuse(f"refused: --words marks an answer the user takes back, in the user's own words; {pos[1]} is "
+                              f"{d.get('status', 'open')}" + (", and the words given are empty" if d.get("status") == "answered" else
+                                                              ": withdraw an open one with --note \"why\""))
+            if verb == "withdraw" and d.get("status") == "answered" and not back and not orphan:
+                return refuse(f"{pos[1]} is already answered. When the user takes the answer back: board.py decide withdraw "
+                              f"{pos[1]} --words \"the user's own words\" (the entry keeps the old answer beside them), then ask "
+                              "the question again as a new decision")
+            if d.get("status", "open") != "open" and not orphan and not back:
                 return refuse(f"{pos[1]} is already {d.get('status')}; only an open decision is answered or withdrawn "
                               "(ask a new one if the question came back)")
             if verb == "answer":
@@ -1254,6 +1305,12 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
                 if str(opts.get("said-in") or "").strip():  # the session the user typed the words in
                     d["relayed_from"] = str(opts["said-in"]).strip()
                 said = f"{pos[1]} answered"
+            elif back:
+                why = str(opts.get("note") or "").strip()
+                d.update(status="withdrawn", taken_back=back, withdrawn=now.isoformat(timespec="minutes"),
+                         **({"note": why} if why else {}))
+                said = (f"{pos[1]} taken back on the user's words; the entry keeps the old answer beside them. What the user wants "
+                        "now is a new decision (decide ask), and the founder brings the roadmap's row and the graph's link into line")
             else:
                 why = str(opts.get("note") or "").strip()
                 if not why:

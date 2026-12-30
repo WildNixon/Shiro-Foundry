@@ -4,8 +4,10 @@
     python tools/plan_flow.py list                               every plan under the flow folder, with its counts and problems
     python tools/plan_flow.py new NAME --title "…" [--question "…"] [--by "LINE"]   start NAME.plan.toml there from the template
     python tools/plan_flow.py build [NAME] [--out DIR] [--by "LINE"]   writes NAME.html and NAME.graph.json (every plan when no NAME)
-    python tools/plan_flow.py show NAME ID                       one stage, step, decision or lane, with its links
-    python tools/plan_flow.py trace NAME ID [--up|--down]        everything before it, or everything that follows from it
+    python tools/plan_flow.py show NAME ID                       one stage, step, decision or lane, with its links; a step also
+                                                                 with its stage, and the stages and decisions before that
+    python tools/plan_flow.py trace NAME ID [--up|--down]        everything before it (a step's stage's own befores included),
+                                                                 or everything that follows from it
     python tools/plan_flow.py edges NAME                         every link, one per line, then the problems
     python tools/plan_flow.py selftest [NAME]                    the plan's own checks (every plan when no NAME); exit 1 on a problem
 
@@ -417,6 +419,12 @@ def show(nodes, edges, nid, out=None):
     for name, es, end in (("comes in", [e for e in edges if e["b"] == nid], "a"), ("goes out", [e for e in edges if e["a"] == nid], "b")):
         for e in es:
             print(f"  {name}: {e[end]}  ({e['kind']}; {e['why']})", file=out)
+    stage = nodes.get(n.get("stage")) if n["type"] == "step" else None
+    if stage:  # a step waits on its stage too, and the step's own links do not say so
+        print(f"  stage: {stage['id']}  ({stage['title']})", file=out)
+        for x in (nodes[i] for i in traced(edges, stage["id"], True) if i in nodes):
+            print(f"  before its stage: {x['id']}  (" + ("an earlier stage" if x["type"] == "stage" else
+                                                         f"{x['type']}; {x['label']}") + ")", file=out)
     return 0
 
 
@@ -424,6 +432,16 @@ def traced(edges, nid, up):
     """The ids before nid (up) or after it, nearest first, each once."""
     g = {"edges": [{"from": e["a"], "to": e["b"]} for e in edges]}
     return list(dict.fromkeys(e["from"] if up else e["to"] for _, e in flow_graph.trace(g, nid, up)))
+
+
+def before(nodes, edges, nid):
+    """The ids that come before nid, nearest first. For a step that is the steps it needs, then what comes before its
+    stage and theirs: the earlier stages, and the decisions that gate them."""
+    got = traced(edges, nid, True)
+    for sid in dict.fromkeys(nodes[i].get("stage") for i in [nid, *got] if i in nodes and nodes[i]["type"] == "step"):
+        if sid in nodes:
+            got += traced(edges, sid, True)
+    return [i for i in dict.fromkeys(got) if i != nid]
 
 
 PINS = {"stage": (["after", "gate"], ["next", "steps", "gym"]), "decision": ([], ["decides"]), "step": (["in"], ["out"]), "lane": (["checkpoint"], [])}
@@ -612,7 +630,7 @@ def run(c, cmd, rest, opts, root):
         if rest[0] not in nodes:
             return show(nodes, edges, rest[0])
         for way in [w for w in ("up", "down") if "--" + w in opts or not ({"--up", "--down"} & set(opts))]:
-            got = traced(edges, rest[0], way == "up")
+            got = before(nodes, edges, rest[0]) if way == "up" else traced(edges, rest[0], False)
             print(f"{'before' if way == 'up' else 'after'} {rest[0]} ({len(got)}): " + (", ".join(got) or "nothing"))
         return 0
     if cmd == "build" and not rest:

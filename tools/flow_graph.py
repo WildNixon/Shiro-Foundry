@@ -433,13 +433,26 @@ def cycle(edges):
     return None
 
 
-def check_link(g, a, b, blocks):
+def no_row(nid, model):
+    """Why a decision cannot be a node yet, or "": what it gates is read from its row in the roadmap, so a node without one
+    gates nothing and fails flow.py's selftest. `model` gives flow.py's reading of the roadmap (None: it is not asked)."""
+    if model is None or nid in model()["decisions"]:
+        return ""
+    return (f"{nid} has no row in {ROADMAP}'s decisions table, and a decision open in the register (board.py decide) is not "
+            f"enough: the founder adds the row first, then graph node add {nid}")
+
+
+def check_link(g, a, b, blocks, model=None):
     ta, tb = node_type(g, a, blocks), node_type(g, b, blocks)
     for nid, t in ((a, ta), (b, tb)):
         if t is None:
             hint = type_of(nid)
+            why = no_row(nid, model) if hint == "decision" else ""
+            if why:
+                raise Refused(f"{nid} is not a node of the graph: {why}")
             raise Refused(f"{nid} is not a node of the graph" + (f" (add it first: graph node add {nid})" if hint in TYPES and hint != "block"
-                                                                 else " (a push block is read from the map's shift)" if hint == "block" else ""))
+                                                                 else f" (a push block is read from the map's shift; for one of a queued shift, "
+                                                                      f"add it first: graph node add {nid} --type block)" if hint == "block" else ""))
     if a == b:
         raise Refused("a node cannot link to itself")
     if (ta, tb) not in LINKS:
@@ -819,7 +832,7 @@ def run(a, root, model):
         ids = [x.strip() for x in a.ids.split(",") if x.strip()]
 
         def change(g):
-            out, inn, means = check_link(g, a.src, a.dst, blocks)
+            out, inn, means = check_link(g, a.src, a.dst, blocks, model)
             if ids and out != "decides":
                 raise Refused("--ids narrows a decision's gate; it has no meaning on a link from a " + node_type(g, a.src, blocks))
             before = find(g, a.src, a.dst)
@@ -851,6 +864,9 @@ def run(a, root, model):
                 t = a.type or type_of(a.id)
                 if t not in TYPES:
                     raise Refused(f"{a.id}: name its --type ({', '.join(TYPES)}); lanes and requirements are read at build time")
+                why = no_row(a.id, model) if t == "decision" else ""
+                if why:
+                    raise Refused(why)
                 after = {"type": t, **({"note": a.note} if a.note else {})}
             elif not before:
                 raise Refused(f"{a.id} is not a node")
