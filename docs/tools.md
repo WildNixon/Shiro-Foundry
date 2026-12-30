@@ -360,7 +360,7 @@ The progress map: where the project is, kept by hand and checked against the gym
 | `board.py rounds status R1`, `rounds list [--open]` | Anyone | Where a loop of rounds stands (GO ON, DONE or STOP, and why) with every round; the loops, one a line |
 | `board.py pending` | Anyone | The edits held while the main checkout was frozen. A line of the file that cannot be read is shown as `UNREADABLE line, kept and skipped` |
 | `board.py stamp` | Anyone | The time now, as the state file writes it. Use it in a script instead of calling `date` |
-| `board.py selftest` | Anyone | Checks on made-up inputs, in a temp folder |
+| `board.py selftest` | Anyone | The tool's own cases on made-up inputs, in a temp folder: `tests/board_selftest.py` of the Shiro Foundry repository. A project's copy comes without them and says so (exit 3) |
 
 The brief's keys: `warnings`, `at`, `tree`, `now`, `slot`, `shift`, `blocks`, `next_block`, `queue`, `crew`, `attention`, `recent_runs`, `usage`, `checkpoints`, `checkpoints_passed_earlier`, `rounds` (the loops still open, each with its `verdict`, `why` and `values`), `width` (`lines`: the two sentences of `flow.py`'s last build on the longest chain and how many can start at once; `built`: when; no lines when it never ran), `failures_open`, `untriaged`, `research_review`, `blockers`, `decisions_open`, `release`, `held_edits`. Only in a project with a shared resource: `resource`, `counted_sweep`, `counted_unmarked`, `dev_not_counted`.
 
