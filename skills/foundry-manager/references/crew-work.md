@@ -82,7 +82,7 @@ A loop in which one badge fixes and another judges, again and again. Without a n
 
 **Each round**
 
-- The maker commits; the reviewer judges that commit by the measure and hands in the number. You record it: `board.py rounds add R1 --value <n> --commit <sha> --by <the reviewer's badge id>`. The crew runs no edit of the board. Record every round, the bad ones too.
+- The maker commits; the reviewer judges that commit by the measure and hands in the number. You record it: `board.py rounds add R1 --value <n> --commit <sha> --by <the reviewer's badge id>`. The crew runs no edit of the board. Record every round, the bad ones too. No command takes a round back: after a mistyped value, `rounds close R1 --note "<what was mistyped>"` and open a new loop with only the rounds that were left as its cap.
 - **GO ON:** the next round. **DONE:** the value is 0; close it with `rounds close R1`. DONE ends the loop and grades nothing: a milestone still moves only on its lane's counted run.
 - **STOP:** at the cap, or after two rounds in a row with no strict fall. No round more. The tool files a failure with the series: give it a plan and an owner. The plan is another approach, a smaller job, or a question to the user, never the same round again.
 - Only the user raises a cap: `board.py rounds cap R1 --cap <n> --words "<the user's own words>"`. Closing a loop and opening another on the same lane is for a different approach, never a way round the cap; the new one names the old.

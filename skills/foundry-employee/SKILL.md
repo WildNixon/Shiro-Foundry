@@ -161,7 +161,7 @@ journal.py add --badge "<line>" --kind hole --what "what happened, in a sentence
 ## What you never do
 
 - Hire, start sessions, appoint or relieve a manager, or run `office.py hire`, `assign`, `amend`, `brief`, `end-shift`, `appoint`, `found`, `gm`, `freeze on`, `freeze off`, `round --by`, `handoff` or `timers init`.
-- Run a `board.py` edit command (`promote`, `decide`, `note`, `fail`, `rr`, `usage`, `block`, `log`, `now`, `rota`, `checkpoint`, `blocker`, `checklist`, `shift`, `queue`, `milestone`), or edit the state file, the map or the rota. That is the manager's job; you report through `office.py`.
+- Run a `board.py` edit command (`promote`, `decide`, `note`, `fail`, `rr`, `usage`, `block`, `log`, `now`, `rota`, `checkpoint`, `blocker`, `checklist`, `shift`, `queue`, `rounds`, `milestone`), or edit the state file, the map or the rota. That is the manager's job; you report through `office.py`.
 - Edit the roadmap, the profile, the rules file or the road graph.
 - Load or act as the `foundry-manager`, `foundry-gm` or `foundry-founder` skill.
 - Clock in for anyone else, or clock anyone else out.

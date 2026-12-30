@@ -163,6 +163,9 @@ def the_commands(base):
     kept = (p.loop("R1").get("caps") or [{}])[0]
     check("the raise keeps the user's words and lifts the STOP", rc == 0 and p.loop("R1")["cap"] == 8 and kept.get("words") == "give it two more"
           and kept.get("was") == 6 and kept.get("failure") == "F001" and "failure" not in p.loop("R1"), (out, p.loop("R1")))
+    rc, out = p.board("rounds", "status", "R1")
+    check("right after the raise the status does not claim a fall that was not there", out.startswith("GO ON") and "no round since" in out
+          and "it fell" not in out, out)
     rc, out = p.add("R1", 3)
     check("one idle round after the raise goes on", rc == 0 and "GO ON" in out and len(p.state()["failures"]) == 1, out)
     rc, out = p.add("R1", 4)
@@ -177,6 +180,8 @@ def the_commands(base):
     check("a closed loop takes no round and no cap", rc == 3 and rc2 == 3, (out, out2))
     rc, out = p.open("R1", "G1", 5)
     check("an id is used once", rc == 3 and "already" in out, out)
+    rc, out = p.open("r1", "G1", 5)
+    check("... in small letters too", rc == 3 and "R1 already" in out and not p.loop("r1"), out)
     rc, out = p.open("R2", "G1", 5)
     check("the lane may have a new loop then, which names the one before it", rc == 0 and p.loop("R2").get("after") == "R1" and "STOP" in out, out)
     p.add("R2", 2)

@@ -3840,6 +3840,8 @@ def loop_verdict(loop):
     if idle >= 2:
         rose = " (it rose twice in a row)" if vals[-1] > vals[-2] > vals[-3] else ""
         return "STOP", f"two rounds in a row with no strict fall, {n - 1} and {n}{rose}"
+    if n and n == since:
+        return "GO ON", "the user raised the cap at a STOP; no round since"
     return "GO ON", "no round yet" if not n else "the last round did not fall; one more like it stops the loop" if idle else (
         "it fell in the last round" if n > 1 else "round 1 has no round before it")
 
@@ -4157,8 +4159,9 @@ def edit_more(cmd, opts, flags, pos, state, now):
             if "until-dry" in opts and (dry is None or dry > cap):
                 return no(f"--until-dry takes how many rounds in a row may find nothing new, 1 to the cap ({cap}); not "
                           f"{text('until-dry')!r}")
-            if any(isinstance(x, dict) and x.get("id") == rid for x in loops):
-                return no(f"refused: there is a loop {rid} already (board.py rounds status {rid}); a new loop has a new id", 3)
+            used = next((x.get("id") for x in loops_of(state) if same_words(x.get("id"), rid)), None)  # r1 is R1 to a reader
+            if used:
+                return no(f"refused: there is a loop {used} already (board.py rounds status {used}); a new loop has a new id", 3)
             same = [x for x in loops_of(state) if same_words(x.get("lane"), lane)]
             for x in same:
                 if loop_open(x):
