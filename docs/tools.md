@@ -208,7 +208,7 @@ The general manager's desk. Its badge is minted by `office.py gm`, and `--by` is
 | `gm.py inbox rule Q3 --by LINE --ruling "..." --source "..." [--settled]` | General manager | Rules from a source. Refused with no source, for a question already filed as a decision, and for one that touches what is the user's unless `--settled` |
 | `gm.py inbox escalate Q3 --by LINE [--recommend "a"] [--why "..."]` | General manager | Takes it to the user; prints the `decide ask` line |
 | `gm.py inbox close Q3 --by LINE --decision D31` | General manager | The user answered and the manager has been told |
-| `gm.py act --by LINE --kind K --what "..." --why "..." [--serves "APP-1"] [--words "..."]` | General manager | Logs a corrective action: `reorder`, `resize`, `stop`, `fix-round`, `review`, `workflow`, `unblock`, `escalate`; or a `research` use. `--kind workflow --badge WFL-01` logs it against one workflow run. Refused without `--words` when it touches what is the user's |
+| `gm.py act --by LINE --kind K --what "..." --why "..." [--serves "APP-1"] [--words "..."]` | General manager | Logs a corrective action: `reorder`, `resize`, `stop`, `fix-round`, `review`, `workflow`, `unblock`, `escalate`; or a `research` use. `--kind workflow --badge WFL-01` logs it against one workflow run. Refused without `--words` when it touches what is the user's (a workflow's caps and `workflow_ok` too) |
 | `gm.py actions [--last 10]`, `gm.py never` | Anyone | The log; what the general manager may and may never do |
 | `gm.py stand-down --by LINE` | General manager | Says how to leave the desk (`office.py clock-out`). Writes nothing |
 
@@ -373,7 +373,7 @@ Each edit sets `updated`, writes the state and rebuilds the map. Each command ta
 | `board.py now [--headline "text"] [--position "text"] [--tree <sha>\|auto]` | `now` | At least one of the three. `--tree auto` is the last commit on this branch that is not only records (the map's files, reports, notes, run records) |
 | `board.py rota set --date 2030-01-02 --slot day [--shift ID] [--manager MGR-2] [--ends 16:00] [--note "text"]` | `rota.days` | Writes or updates that day's slot entry. An empty `--ends` or `--note` takes the key out |
 | `board.py rota slots [--rr-min 90]` | `rota.slots[].rr`, `rota.rr_since` | Writes each slot's research-and-review window from its start (default length: `slots.review_window_min`), and sets `rota.rr_since` to now when it is missing |
-| `board.py checkpoint add --lane G1 --milestone M1 [--builder EMP-3] [--grader EMP-4] [--note "text"] [--block 3]` | `checkpoints`, `lanes`, and `checkpoint` on that block | A grader who is the builder is refused |
+| `board.py checkpoint add --lane G1 --milestone M1 [--builder EMP-3] [--grader EMP-4] [--note "text"] [--block 3]` | `checkpoints`, `lanes`, and `checkpoint` on that block | A grader who is the builder is refused, and so is a workflow (`WFL-n`) as the grader |
 | `board.py checkpoint set G1 [--builder ID] [--grader ID] [--note "text"]` | `checkpoints` | |
 | `board.py blocker add --what "text" --owner "the user" [--needs D7] [--shift ID]` | `blockers` | Standing unless `--shift` ties it to a shift (`promote` drops it then) |
 | `board.py blocker rm 2\|"start of its text" --note "text" [--by MGR-1]` | `blockers`, `notes` | What it was and the note go to `notes` |

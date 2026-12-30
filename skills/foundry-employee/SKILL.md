@@ -38,6 +38,7 @@ The levels above you:
 | grader | `references/grader.md` |
 | reviewer, scout, triager, cleaner | `references/reviewer-scout.md` |
 | any temp, whatever its role | its role's file above, and the "Temp" part of `references/reviewer-scout.md` |
+| an agent a workflow's script started (no badge line) | "An agent inside a workflow" in `references/reviewer-scout.md`; the clock rules here are not for you |
 
 `references/environment.md` lists what a worktree, the shell and the app can and cannot do. Read it the first time a command fails in a way you did not expect.
 

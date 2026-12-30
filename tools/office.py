@@ -33,8 +33,7 @@
                                                     collectors (a builder on the lane gets none of them);
                                                     --model: the model the brief names, kept on the roster (for a
                                                     flagged title a model other than its own needs --force-model).
-                                                    --kind workflow: one badge for a whole run (see Workflows below);
-                                                    it prints the size room under each `most` (gm.py size's count,
+                                                    It prints the size room under each `most` (gm.py size's count,
                                                     for a hire that can add code or tests), "assign first" for a
                                                     session, and a warning when a grader's new lane may not fit the gym
                                                     or when no checkpoint of its lane names a current builder
@@ -176,6 +175,7 @@ import shutil
 import subprocess
 import sys
 import time
+from fractions import Fraction
 from pathlib import Path
 
 if len(sys.argv) > 1 and sys.argv[1] in ("selftest", "_stress"):
@@ -2034,7 +2034,8 @@ def lane_builder_warning(state, roster, lane):
 def parse_tokens(text):
     """hire --budget as a whole number of tokens: 200k, 1.5M or a plain number. A Refused names what it takes."""
     m = re.fullmatch(r"([0-9]{1,12}(?:\.[0-9]{1,6})?)\s*([km]?)", str(text or "").strip().lower())
-    n = float(m.group(1)) * {"": 1, "k": 1e3, "m": 1e6}[m.group(2)] if m else 0
+    # exact, not a float: 2.01 * 1000 is a hair under 2010 as a float and would read as no whole number
+    n = Fraction(m.group(1)) * {"": 1, "k": 10**3, "m": 10**6}[m.group(2)] if m else 0
     if n < 1 or n != int(n):
         raise Refused(f"--budget {text!r}: the tokens the run may spend, as 200k, 1.5M or a whole number")
     return int(n)
@@ -2108,10 +2109,10 @@ def workflow_refusal(run, state, c, now):
         return (f"the shift {shift_facts(state)[0]} has no workflow_ok: only the user allows a workflow. Ask, then record "
                 f"the answer: `{board} shift set --workflow-ok --by <your badge id> --words \"<the user's own words>\"`")
     u = usage_facts(state, now)
-    if u["old"]:
+    if u["old"] or u["at"] > now + 3600:  # a reading dated ahead of the clock would stay fresh until its date came
         return (f"a workflow is started on a fresh reading of the week's usage, and {usage_text(u, now)}: read it in the "
                 f"app and record it, `{board} usage <percent>` (no older than {USAGE_FRESH_S // 3600} hours)")
-    margin = lim("workflow_usage_margin")
+    margin = max(lim("workflow_usage_margin"), 0)  # below zero it would let a run start past the stop
     if u["stop"] is None or u["last"] >= u["stop"] - margin:
         return (f"the week's usage is too near its stop for a workflow: {usage_text(u, now)}, and the profile's "
                 f"limits.workflow_usage_margin keeps {margin:g} points free. Read the job with one temp instead, or ask "
@@ -2205,7 +2206,7 @@ def workflow_handin(rec, body, c):
                 "--text \"...\""], warn
     said = {}
     for name, what in RUN_LINES:
-        m = re.search(rf"^[\s>*#_-]*{name}[*_]*\s*:[*_]*[ \t]*(\S.*)$", body, re.I | re.M)
+        m = re.search(rf"^[ \t\ufeff>*#_-]*{name}[*_]*\s*:[*_]*[ \t]*(\S.*)$", body, re.I | re.M)
         if m:
             said[name] = m.group(1)
         else:

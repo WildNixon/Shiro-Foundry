@@ -149,6 +149,10 @@ def main():
         refused("a usage reading within the margin of the stop", hire(), "limits.workflow_usage_margin", "10 points")
         points((0, 95))
         refused("... and one past it", hire(), "limits.workflow_usage_margin")
+        got = hire(FOUNDRY_LIMITS_WORKFLOW_USAGE_MARGIN="-50")
+        refused("a margin below zero lets no run start past the stop", got, "limits.workflow_usage_margin", "0 points")
+        points((3 * 86400, 20))
+        refused("a reading dated days ahead is no fresh one", hire(), "fresh reading", "usage <percent>")
 
         # --- the hire ---
         points((0, 69.5))
@@ -192,6 +196,18 @@ def main():
                            ("a badge nobody holds", ("--badge", "WFL-77", "--when", "after"))):
             code, out = board("usage", "41", *args)
             check(f"{name} records nothing", code == 2 and len(state()["usage"]["points"]) == n, out)
+
+        kept = (office_dir / "roster.json").read_bytes()
+        (office_dir / "roster.json").write_text("{", encoding="utf-8")
+        code, out = board("usage", "41", "--badge", "WFL-01", "--when", "after")
+        (office_dir / "roster.json").write_bytes(kept)
+        check("a roster that cannot be read is said, not taken for a badge nobody holds", code == 2 and "cannot be read" in out
+              and "on no roster line" not in out and len(state()["usage"]["points"]) == n, out)
+        code, out = board("checkpoint", "add", "--lane", "G1", "--milestone", "M1", "--grader", "WFL-01 wf")
+        check("a checkpoint takes no workflow as its grader", code == 3 and "never grades" in out and not state()["checkpoints"], out)
+        board("checkpoint", "add", "--lane", "G1", "--milestone", "M1", "--builder", "EMP-01")
+        code, out = board("checkpoint", "set", "G1", "--grader", "WFL-01")
+        check("... nor is one set later", code == 3 and "never grades" in out and not state()["checkpoints"][0]["grader"], out)
 
         # --- on the clock ---
         code, out = office("clock-in", "--badge", wf)
@@ -249,6 +265,9 @@ def main():
         check("a whole report is READY with nothing to say about it", code == 0 and "READY (0 problem(s), 0 warning(s))" in out
               and "Not covered: references/, nobody read it" in filed and "no branch and no commits" in filed
               and "- branch:" not in filed, (out, filed))
+        (base / "bom.md").write_bytes(b"\xef\xbb\xbfRun: wf_12\r\nAgents: 7\r\nNot covered: nothing\r\n")
+        out = office("handin", "--badge", wf, "--file", base / "bom.md", at=72)[1]
+        check("a report a Windows editor wrote is read from its first line", "0 warning(s)" in out, out)
         out = office("handin", "--badge", wf, "--text", report.replace("** 7", "** 9"), at=73)[1]
         check("more agents than the hire allowed is said", "9 agents ran and the hire allowed 8" in out, out)
         (root / "stray.txt").write_text("x", encoding="utf-8")
@@ -299,6 +318,9 @@ def main():
                            ("another kind of action", ("--kind", "stop", "--badge", "WFL-03"))):
             code, out = act(*args)
             check(f"... and refuses {name}", code != 0 and "refused" in out, out)
+        code, out = run(PY, TOOLS / "gm.py", "act", "--by", gm, "--kind", "resize", "--what", "set workflow_ok on the shift",
+                        "--why", "x", at=96)
+        check("a workflow's leave is the user's: the G.M. needs their words", code != 0 and "'workflow_ok'" in out, out)
         code, out = act("--kind", "workflow")
         check("the older sense of the kind needs no badge", code == 0 and "logged: workflow: asked" in out, out)
 
@@ -340,9 +362,11 @@ def main():
         check("a card that takes only sessions takes no workflow", code == 3 and "title auditor is hired as session, not as a workflow" in out, out)
         code, out = hire(title="sweeper", at=100)
         check("no card makes a workflow a builder", code == 3 and "BUILDER" in out, out)
-        code, out = hire(agents="6", budget="1.5M", at=100)
+        code, out = hire(agents="5", budget="1.5M", at=100)
         check("the profile's cap is the one that counts, and 1.5M is read", code == 0 and "budget 1.5M tokens" in out
               and roster()["WFL-04"]["budget"] == 1500000, out)
+        code, out = hire(agents="1", budget="2.01k", at=101)
+        check("a budget no float holds exactly is read as typed", code == 0 and roster()["WFL-05"]["budget"] == 2010, out)
     print(f"workflow_kind_test: {OK} ok, {len(FAILS)} failed")
     return 1 if FAILS else 0
 

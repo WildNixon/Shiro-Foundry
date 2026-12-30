@@ -74,7 +74,7 @@ KINDS = {
 }
 NEVER = [
     "change the goal, a requirement, a cut line or the definition of done (the user's)",
-    "raise or fill a limit: usage stop, headcount, heavy work, a spend cap, the fix fund (the user's)",
+    "raise or fill a limit: usage stop, headcount, heavy work, workflows on a shift and their caps, a spend cap, the fix fund (the user's)",
     "order or run a paid call, or approve one (the user's, with a ceiling named)",
     "answer a decision of the user's in the user's name",
     "touch a key or a secret, a file that holds a hard rule, the harness config or a hook",
@@ -86,7 +86,7 @@ GIT_PLACE = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GI
 NOT_A_CAP = ("expected is not a limit: past it, find out why, and cut nothing to meet it; only the most is one, and a "
              "brief says \"stays under the most\"")
 USERS_OWN = re.compile(r"\b(spend|paid|pay|budget|ceiling|cap|usd|dollar|\$\d|key|secret|goal|cut line|"
-                       r"usage stop|headcount|crew_max|heavy|push to|publish|settings\.json|hook|delete|hard rule)\b", re.I)
+                       r"usage stop|headcount|crew_max|heavy|workflow_(?:ok|agents|total|usage_margin)|push to|publish|settings\.json|hook|delete|hard rule)\b", re.I)
 
 
 def now():

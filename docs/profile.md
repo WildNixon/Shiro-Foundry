@@ -104,7 +104,7 @@ Every number here is yours.
 | `overdue_min` | `15` | `office.py`, `board.py` | An employee this far past its finish reads OVERDUE |
 | `workflow_agents` | `4` | `office.py hire` | How many agents a workflow (`--kind workflow`) may have at work at once, every run on the clock counted together. `0` allows none |
 | `workflow_total` | `12` | `office.py hire` | How many agents one run may have in all |
-| `workflow_usage_margin` | `10` | `office.py hire` | No workflow is hired when the week's usage is within this many points of the stop |
+| `workflow_usage_margin` | `10` | `office.py hire` | No workflow is hired when the week's usage is within this many points of the stop. A number below zero counts as 0 |
 | `manager_stale_min` | `120` | `office.py` | A manager or founder silent this long reads STALE, and the manager can be relieved |
 
 The three workflow numbers start low on purpose, and they are the crew's own. The program that runs your agents has limits of its own, which these tools do not know; the lower of the two is what counts.

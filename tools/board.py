@@ -469,11 +469,19 @@ def usage_runs(usage):
 
 
 def badge_ids():
-    """Every badge id on the crew office's roster; empty when there is no office or it cannot be read."""
+    """Every badge id on the crew office's roster; None when the roster cannot be read."""
     try:
         return set(office.read_roster(office.office_dir())["badges"])
     except Exception:
-        return set()
+        return None
+
+
+def runs_as_workflow(text):
+    """True when a badge text opens with a workflow's id: many agents of one model are no grader, however they agree."""
+    return bool(re.match(r"WFL-\d", str(text or "").strip(), re.I))
+
+
+WORKFLOW_GRADER = "refused: {} is a workflow, and a workflow never grades; the grader is a session of its own"
 
 
 def counted_checkout():
@@ -3996,6 +4004,8 @@ def edit_more(cmd, opts, flags, pos, state, now):
                 return no(f"{lane} already has a checkpoint; change it with board.py checkpoint set {lane}")
             if same_badge(text("builder"), text("grader")):
                 return no(f"refused: the grader is the builder ({text('grader')}); a grader is independent", 3)
+            if runs_as_workflow(text("grader")):
+                return no(WORKFLOW_GRADER.format(text("grader")), 3)
             blocks = (shift or {}).get("blocks") or []
             n = None
             if "block" in opts:
@@ -4018,6 +4028,8 @@ def edit_more(cmd, opts, flags, pos, state, now):
         new = {**cp, **{k: text(k) for k in opts}}
         if same_badge(new.get("builder"), new.get("grader")):
             return no(f"refused: the grader would be the builder ({new.get('grader')}); a grader is independent", 3)
+        if "grader" in opts and runs_as_workflow(text("grader")):
+            return no(WORKFLOW_GRADER.format(text("grader")), 3)
         cp.update({k: text(k) for k in opts})
         return 0, f"checkpoint {args[0]}: " + ", ".join(f"{k} {text(k) or 'cleared'}" for k in opts)
 
@@ -4508,7 +4520,11 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
         except ValueError:
             return refuse(usage_line)
         run = {k: opts[k].strip() for k in ("badge", "when") if k in opts}
-        if run and gate and at is None and run["badge"] not in badge_ids():
+        ids = badge_ids() if run and gate and at is None else ()
+        if ids is None:
+            return refuse(f"--badge {run['badge']!r} cannot be checked: the crew office's roster cannot be read ({OFFICE} roster "
+                          "says why); nothing was recorded")
+        if run and gate and at is None and run["badge"] not in ids:
             return refuse(f"--badge {run['badge']!r} is on no roster line ({OFFICE} roster): a run's reading names its badge")
         found = damage_at(state, "usage", "usage.reset", "usage.points")
         if found:
