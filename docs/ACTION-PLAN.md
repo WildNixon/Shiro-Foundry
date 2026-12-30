@@ -20,6 +20,11 @@ The plans are in the order to do them. Each is sized to be one branch.
 | 10 | [The general manager, its inbox and size budgets](#10-the-general-manager-its-inbox-and-size-budgets) | port from the Novel Foundry | | L |
 | 11 | [Independence in the grade record](#11-independence-in-the-grade-record) | port | | S–M |
 | 12 | [Rotation, worktree clean-up and review rounds](#12-rotation-worktree-clean-up-and-review-rounds) | port | | M |
+| 13 | [Workflows as a kind of hire](#13-workflows-as-a-kind-of-hire) | from the workflow research | | M |
+| 14 | [One record for a finding, one merge](#14-one-record-for-a-finding-one-merge) | research | | S |
+| 15 | [Width, the longest chain and overlapping badges](#15-width-the-longest-chain-and-overlapping-badges) | research | | S |
+| 16 | [A loop that knows when to stop](#16-a-loop-that-knows-when-to-stop) | research, with plan 12 | | S |
+| 17 | [Effort by title, and briefs that share their opening](#17-effort-by-title-and-briefs-that-share-their-opening) | research | | S–M |
 
 Plans 1 to 3 are the ones that can make the tools say something false (a PASS-shaped result for a run that never happened, a lost failure report, a READY for a branch that strays). Do those before another project adopts this.
 
@@ -322,6 +327,87 @@ Plans 10 to 12 came from the [Novel Foundry's lessons](LESSONS.md), not from the
 4. `office.py round` and `board.py brief` warn when the main checkout is not on the main branch (the project built this).
 5. A "rounds" section in the manager skill for a maker and an independent reviewer: a round cap stated before round one (the project's own research said gains end at three to five), the verdict word defined by a registered measure before round one, and "a fault the user finds that the measure missed becomes a lane or a veto".
 6. `office.py hire` for a user-started session writes the start-here brief file.
+
+---
+
+Plans 13 to 17 came from [research on workflows](WORKFLOWS.md), read against these tools on 2026-12-30. That page gives the reasons; here is the work. None of it is built, and none of it was measured: plan 13 ends in a trial, and plans 15 to 17 should be re-read after it.
+
+**Order.** 14 first (small, stands alone, and the trial needs it), then 13 with its trial, then 17, 15 and 16. Plan 16 is the tool half of plan 12's step 5 and can ride on that branch. None of them waits on plans 5 to 9, but plan 13 adds a state key, so do it after plan 5's schema pass if that is near.
+
+## 13. Workflows as a kind of hire
+
+**Why.** A workflow starts up to eight agents at a time under one session. Today that is either eight temps against a `crew_max` of four, or nothing on the clock at all. Nothing ties a run to the user's word or to the week's usage, and nothing says its verdict is not a grade.
+
+**Steps**
+
+1. `office.py hire --kind workflow --agents N --budget TOKENS --title reviewer|scout|triager`: one badge for the whole run. It counts as one toward `crew_max`; its agents count against a new `limits.workflow_agents` (at once) and `limits.workflow_total` (in the run). Refused: the titles grader and builder, a run with no `--budget`, a shift with no `workflow_ok`, a usage reading older than the round's reminder age or within a margin of the stop (`limits.workflow_usage_margin`).
+2. `board.py shift set --workflow-ok --words "..."`, recorded like `heavy_ok`: the time, the badge, the user's words. The queue entry takes the same key.
+3. The brief for the kind: the script's agents clock in under the run's badge (one line on the clock per run, not per agent), read or work in worktrees of their own, and the run hands in with `handin --text`: the run id, how many agents ran, what was not covered and why.
+4. A "Workflows" section in the manager skill and a reference file: the four patterns and the job each fits, and the nevers. Never a grade, a merge, a roadmap or graph edit, a write in the main checkout. Never started where it cannot end inside the slot. Never on a timer's turn where the harness refuses it. A surviving finding is a finding; a milestone moves on a counted run. No agent figure typed into the skill.
+5. Read-only stragglers, as rules in that file: k of n may proceed for scouts when the hand-in names who did not report; a second copy of a scout far past its estimate is allowed; neither for a job that writes or is graded.
+6. `board.py usage` before and after each run, with the run's badge on the entry, so cost per run can be read off the state.
+7. When plan 10 is ported, `gm.py act --kind workflow` logs against the same badge.
+
+**The trial, which is the done-when.** A review of the text of `skills/` (never reviewed: HOLES item 27) as a find-and-refute workflow on this repository, with the findings merged by plan 14's tool. Record: usage before and after, agents run, findings kept and refuted, and whether a second session reading the same text by hand finds something the run missed. Answer the four open questions of [WORKFLOWS.md](WORKFLOWS.md) from it and write the answers there.
+
+**Tests to add.** A workflow hire with no `workflow_ok` is refused; one as grader is refused; one past the agent cap is refused; one badge counts once toward `crew_max`; `end-shift` treats a run still going as it treats a temp.
+
+## 14. One record for a finding, one merge
+
+**Why.** Parallel readers hand back prose and a lead merges it by hand. The result depends on the order the reports were read in, and a double is caught only if someone notices.
+
+**Steps**
+
+1. A finding is one JSON object: `where` (`path:line` or `path:line-line`), `what`, `severity` (high, med, low), `mark` (`R` reproduced, `S` read only, `X` refuted), `by` (a badge id), and `repro` (the command, when `R`). The schema goes in `references/brief-template.md` as the shape a reviewer, scout or triager returns.
+2. `tools/findings.py merge <files...> --out F`: a union. Two findings are one when their paths match and their lines overlap; the merged one keeps the higher severity, the stronger mark (`R` over `S`; an `X` never removes an `R`, it is listed as disputed), and every `by`. Output sorted by path and line.
+3. `findings.py table F`: the Markdown table the action plans use.
+4. A reviewer's hand-in may carry the file (`handin --findings F`); the check refuses one that does not parse.
+
+**Tests to add.** The merge of any shuffle of the same inputs is byte for byte the same; merging in two halves and then together gives the same as merging all at once; an empty file changes nothing; a wrong-typed field is one PROBLEM line, not a traceback.
+
+**Done when** those pass, and the trial of plan 13 uses it.
+
+## 15. Width, the longest chain and overlapping badges
+
+**Why.** A headcount above the number of ready jobs buys nothing, and the manager asks for `crew_max` without either number in front of it. Two badges with overlapping files can each pass their own hand-in.
+
+**Steps**
+
+1. `flow.py` beside "Ready to start": the longest chain of unfinished milestones to the goal, and one line, "more than N at once has nothing to start on". `board.py brief` repeats it.
+2. `office.py hire` and `amend`: a warning naming every badge on the clock whose checkable file patterns overlap the new one's, with the overlapping pattern. A warning, not a refusal: a reviewer reads what a builder owns.
+3. The manager skill's crew-planning step: plan to the ready count; count the grader's session in it.
+4. `tests/run_all.py --jobs` (plan 8, step 1) prints the longest single entry, which is the floor for the suite's time.
+
+**Tests to add.** A graph with a chain of three and two side jobs prints 3 and 3; two builders on `src/**` and `src/a.py` are named to each other; disjoint ones are not.
+
+## 16. A loop that knows when to stop
+
+**Why.** Plan 12, step 5 gives the maker-and-reviewer rounds a cap in the skill's text. Nothing counts the rounds, and nothing sees a loop that has stopped gaining before it reaches the cap.
+
+**Steps**
+
+1. `board.py rounds open --id R1 --lane <lane or check> --cap N --by <badge>`: the measure and the cap are stated before round one, and a `rounds open` after a first `rounds add` for the same work is refused.
+2. `board.py rounds add R1 --value V --commit SHA`: one line per round, on the commit it ran on.
+3. `board.py rounds status R1` and `brief`: GO ON, or STOP with the reason. STOP at the cap; STOP after two rounds in a row with no strict fall in the value; STOP when the value rose twice. A STOP is filed as a failure for the manager, with the series.
+4. For a search of unknown size (a bug hunt), the other rule, as a flag: `--until-dry 2` stops after two rounds that add nothing new.
+5. Raising a cap is `shift set` business: the user's words.
+
+**Tests to add.** 5, 3, 3, 3 stops at the fourth; 5, 6, 7 stops at the third; a cap of 3 stops a falling series at 3; a late `open` is refused.
+
+## 17. Effort by title, and briefs that share their opening
+
+**Why.** Effort is whatever the session was opened at. And every brief opens with the badge's own lines, so two hires of one title share almost no prefix.
+
+**Steps**
+
+1. An `[effort]` table in the profile, by title or role, read as `[models]` is. `hire` prints `effort: <level>` and the brief an `Effort:` line. For a temp or a workflow agent the manager passes it at the start; for a session the line tells the manager what to ask the user to open it at (the tool sets none, as with the model).
+2. The table ships empty. The example file comments one in: high for reviewer and grader, low for scout and triager, with the line "measured on no project yet".
+3. `brief()` in `office.py`: the lines that are the same for every hire of a title first (skill, the progress, failure, journal and hand-in commands, the resource rule), then the badge line, job, files, lane and estimate. The clock-in command stays the first thing the employee is told to do, by saying so in the standing part and giving the line below. Lists print sorted.
+4. A gym lane template on the effort axis (`paid_and_effort.md`): the same scout job at two efforts, graded on what it found, labelled paid, wasted, saved or lost. A project sets its table from that lane's result.
+
+**Tests to add.** Two briefs of one title for different badges are identical up to the first badge-specific line, and that line is in the last third; an unknown effort level in the profile is a profile error (exit 2); an empty table prints no line.
+
+**Done when** the brief test passes, and plan 13's trial has been run once at two efforts for its finders with the difference written into [WORKFLOWS.md](WORKFLOWS.md).
 
 ---
 
