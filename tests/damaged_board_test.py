@@ -491,7 +491,8 @@ def run_cases(board, tmp, root):
            "GIT_COMMITTER_EMAIL": "t@example.invalid"}
 
     def git(*args):
-        return subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+        # no upkeep: a commit may start `git maintenance` in the background, which then writes under .git on its own
+        return subprocess.run(["git", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0", *args], cwd=root, env=env, capture_output=True, text=True, timeout=60)
     git("init", "-q", "-b", "main")
     git("add", "-A")
     git("commit", "-q", "-m", "base")
