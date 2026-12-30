@@ -13,6 +13,8 @@
     gm.py act --by LINE --kind reorder --what "..." --why "..." --serves "APP-1"
     gm.py act --by LINE --kind research --what "<the question>" --why "<what the answer is for>"
                                                  a use of the G.M.'s read-only research subagent
+    gm.py act --by LINE --kind workflow --badge WFL-01 --what "..." --why "..."
+                                                 an action on one workflow run, logged against its badge
     gm.py actions [--last 10]                    corrective actions, then the research uses apart
     gm.py selftest
 
@@ -63,7 +65,8 @@ KINDS = {
     "stop": "told the manager to stop or carry a block that serves no line of the goal, or loops",
     "fix-round": "ordered a fix round or a re-review for a filed failure",
     "review": "ordered an independent review before a merge",
-    "workflow": "changed a plan chart, a brief template line or the order of steps the crew follows",
+    "workflow": "changed a plan chart, a brief template line or the order of steps the crew follows; with --badge "
+                "WFL-n, asked for, narrowed or stopped that one run, through the manager",
     "unblock": "ruled on a manager's question from a source, or gave the manager the next block to take",
     "escalate": "took a question to the user with a recommendation",
     RESEARCH: "used the G.M.'s one read-only research subagent on a question (not crew, no badge; its report is "
@@ -612,13 +615,22 @@ def cmd_act(a, d: Desk):
     gid = d.need_gm(a.by)
     if a.kind not in KINDS:
         raise SystemExit("refused: kind is one of " + ", ".join(KINDS))
+    badge = (a.badge or "").strip()
+    if badge:
+        if a.kind != "workflow":
+            raise SystemExit("refused: --badge names a workflow's badge and goes with --kind workflow")
+        rec = off.read_roster(d.badges)["badges"].get(badge) or {}
+        if rec.get("kind") != "WORKFLOW":
+            raise SystemExit(f"refused: {badge} is " + (f"a {rec['kind'].lower()} badge, not a workflow's" if rec else
+                             "no badge on the roster") + f" ({off.tool()} roster lists them); a change of the crew's steps takes "
+                             "--kind workflow with no --badge")
     # a research use only asks a question (often about what is the user's, such as a cap): it changes nothing, so
     # it needs no words of the user's; acting on its answer is a corrective action of its own, checked as one
     hit = d.users_own(a.what) if a.kind != RESEARCH else None
     if hit and not a.words:
         raise SystemExit(f"refused: this touches what is the user's ({hit!r}). It needs the user's own words: --words \"...\" (quoted, with when), or escalate.")
-    d.append("actions.jsonl", {"at": stamp(), "by": gid, "kind": a.kind, "what": a.what, "why": a.why, "serves": a.serves or "", "words": a.words or ""})
-    print(f"logged: {a.kind}: {a.what}")
+    d.append("actions.jsonl", {"at": stamp(), "by": gid, "kind": a.kind, "what": a.what, "why": a.why, "serves": a.serves or "", "words": a.words or "", **({"badge": badge} if badge else {})})
+    print(f"logged: {a.kind}{' ' + badge if badge else ''}: {a.what}")
     if a.kind == RESEARCH:
         print("Its report is input, not a ruling: rule from a source or escalate. It is never a grade, a review or "
               "evidence for a line of the goal; when its finding needs acting on, tell the manager.")
@@ -630,7 +642,7 @@ def cmd_actions(a, d: Desk):
     """The last --last corrective actions, then the last --last uses of the research subagent, listed apart: a
     research use is not an action and is never counted as a review."""
     rows = d.read("actions.jsonl")
-    line = lambda r: f"{r['at']} {r['by']} {r['kind']}: {r['what']}  [why: {r['why']}]" + (f"  [serves: {r['serves']}]" if r.get("serves") else "")
+    line = lambda r: f"{r['at']} {r['by']} {r['kind']}{' ' + str(r['badge']) if r.get('badge') else ''}: {r['what']}  [why: {r['why']}]" + (f"  [serves: {r['serves']}]" if r.get("serves") else "")
     acts = [r for r in rows if r.get("kind") != RESEARCH][-a.last:]
     for r in acts:
         print(line(r))
@@ -808,6 +820,7 @@ def main(argv=None, root: Path = ROOT) -> int:
     s.add_argument("--source"); s.add_argument("--settled", action="store_true"); s.add_argument("--why"); s.add_argument("--decision")
     s = sub.add_parser("act"); s.add_argument("--by", required=True); s.add_argument("--kind", required=True); s.add_argument("--what", required=True)
     s.add_argument("--why", required=True); s.add_argument("--serves"); s.add_argument("--words")
+    s.add_argument("--badge", help="--kind workflow: the badge of the run it is about (WFL-01)")
     s = sub.add_parser("actions"); s.add_argument("--last", type=int, default=10)
     a = ap.parse_args(argv)
     if a.cmd == "selftest":

@@ -140,6 +140,16 @@ Hire the grader with `--kind session`. The same rule applies to any title whose 
 refused: title auditor is hired as session, not as a temp: its card says independent, and a subagent of the manager is not
 ```
 
+### A workflow that is refused
+
+```
+refused: the shift start has no workflow_ok: only the user allows a workflow. Ask, then record the answer: ...
+```
+
+A run of many agents needs four things on record: your words on the shift (`board.py shift set --workflow-ok --words "..."`), a `--budget`, a usage point no older than 4 hours, and room under the profile's `limits.workflow_agents`, `workflow_total` and `workflow_usage_margin`. The message names the one that is missing. As a builder or a grader it is refused whatever is on record.
+
+If the office took the hire and the program that runs your agents then refuses to start the workflow, that refusal stands: clock the badge out as `failed`, and do the job with temps or wait until the user is there.
+
 ### An unknown title
 
 ```

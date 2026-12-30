@@ -8,6 +8,7 @@ Each employee is one badge, one title, one job, one owner of a set of files.
 
 - **A session** (`--kind session`) for real work: a builder on a block, an independent grader, a reviewer. It shows in the user's sidebar and can be opened and steered.
 - **A temp** (`--kind temp`) for a quick read, search or check inside your turn: a subagent. A grader is never a temp: a subagent of yours is not independent of the build.
+- **A workflow** (`--kind workflow`) for a reading job too wide for one context: a script of yours that runs many agents under one badge. Only with the user's words on the shift (`workflow_ok`). Read `references/workflows.md` first.
 
 ```
 office.py hire --by "<your line>" --name g1-grader --title grader --kind session \

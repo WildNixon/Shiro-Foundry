@@ -386,7 +386,7 @@ My Project progress map, shift-start check at 2026-11-24 15:15
   decisions open: 2
     D3 Backups: on every save, or once a day? (needed before M3)
     D2 Storage format (DATA-01) (needed before M2 (DATA-01))
-  rota: swing slot 14:00-22:00; on the rota: nothing; crew_max 4; heavy work asks first
+  rota: swing slot 14:00-22:00; on the rota: nothing; crew_max 4; heavy work asks first; workflows ask first
   crew (2; python scripts/foundry/office.py roster for the full list):
     FDR-1 founder founder: UP 0%; found the project: the roadmap, the profile, audits, pushes and decisions
     MGR-1 day-manager manager: UP 0%; manage the slot: rota, crew, checkpoints, failures, the map

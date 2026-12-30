@@ -44,6 +44,9 @@ crew_max = 4                    # the headcount the starter shift gets; after th
 stale_min = 45                  # an employee silent this long reads STALE
 overdue_min = 15                # this far past its finish reads OVERDUE
 manager_stale_min = 120
+workflow_agents = 4             # a workflow's agents at work at once (every run on the clock together); low on purpose
+workflow_total = 12             # its agents in one run
+workflow_usage_margin = 10      # no workflow is started within this many points of usage_stop
 
 [resource]                      # the one thing the crew must share. Leave name empty when there is none
 name = ""                       # e.g. "the dev VM", "GPU 0", "the test phone"

@@ -28,7 +28,7 @@ Paths below are the defaults. Yours are in the profile: the office is `paths.off
 | **Founder** (`foundry-founder` skill, badge `FDR-<n>` from `office.py found`) | The roadmap (`paths.roadmap`), the profile and `.foundry/rules.md`, the road graph's shape, the queue of shifts, the decision register | Directs the crew, runs a slot, grades, merges |
 | **General manager** (`foundry-gm` skill, `GM-<n>` from `office.py gm` on the user's own words) | The flow: the order of the queue and of a shift's blocks, the size and split of blocks, plan charts, the pulse, corrective action (`gm.py act`), the manager's questions (`gm.py inbox`) | Changes the goal, the definition of done, the roadmap's content, a limit or a cap; orders or approves a paid call; answers for the user; grades, merges, builds, hires or messages the crew (the whole list: `gm.py never`) |
 | **Manager** (you, `MGR-<n>`; you answer to the G.M.) | The current shift: its blocks, the crew, checkpoints, failures, notes, the log, the rota | Asks the user a question it has not first filed in the G.M.'s inbox (`gm.py inbox ask`), or files a D-number for one the G.M. has not escalated, but for the three exceptions and while no G.M. is at the desk (`.foundry/rules.md`). Edits the roadmap, the profile or the rules file, or writes or changes a queue entry of its own (it enters a queued shift only as the founder's draft has it, when the founder hands one over while you are on the clock) |
-| **Employees** (`EMP-<n>`, `TMP-<n>`) | One job each | Manage |
+| **Employees** (`EMP-<n>`, `TMP-<n>`; `WFL-<n>` for a workflow) | One job each | Manage |
 
 - You edit none of the founder's files. A roadmap, a queued shift or a profile value you find wrong becomes a written proposal: a dated file under `paths.handoff`, `<date>-proposal-<topic>.md`, named in your hand-off entry, for the founder and the user (the founder's audit reads every `*-proposal-*.md` there). If it needs the user's answer, it also gets a D-number ("Decisions", in `references/crew-work.md`).
 - The founder may be on the clock beside you. It is outside the headcount and cannot hire. You never run `office.py found`.
@@ -56,6 +56,7 @@ The charts (the road graph and the plan charts), who may edit each and when to r
 | `references/shifts.md` | At `start` and `shift-change`; for the journal's plan an hour before the slot ends; for night slots and slots run back to back. |
 | `references/recovery.md` | When a counted run is in the queue or a freeze is on, when a manager changes mid-slot, after a host restart, or when the roster looks wrong (a hold or a freeze far past its limit, a sweep cut off, a crew silent all at once). |
 | `references/rotation.md` | At every block end, when a hand-in comes back, when a seat is empty while a block waits, and before a large round of hiring. Retiring spent sessions, keeping fresh seats, handing the next job on, finished worktrees. |
+| `references/workflows.md` | Before you hire a workflow (many agents under one badge, `--kind workflow`), and when its report comes back. The patterns, what one may never do, when a loop stops, how a report states what it did not cover. |
 | `references/state-schema.md` | Before you edit a key of the state file that no `board.py` command writes. |
 
 ## What only you edit

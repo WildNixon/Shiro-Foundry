@@ -9,6 +9,7 @@ The ideas the tools and skills rest on. Each section says what the thing is, who
 - [The gym in one page](#the-gym-in-one-page)
 - [The shared resource and its seats](#the-shared-resource-and-its-seats)
 - [The freeze during a counted run](#the-freeze-during-a-counted-run)
+- [A workflow: many agents under one badge](#a-workflow-many-agents-under-one-badge)
 - [The journal](#the-journal)
 - [Pushes](#pushes)
 - [The user's own words](#the-users-own-words)
@@ -22,7 +23,7 @@ The ideas the tools and skills rest on. Each section says what the thing is, who
 | **Founder** | `FDR-<n>` | The roadmap, the profile and the rules file, the road graph's shape, plan charts, the queue of shifts and pushes, the decision register | Directs the crew, runs a slot, grades, merges, builds |
 | **General manager** (optional) | `GM-<n>` | The flow: the order of the queue and of a shift's blocks, plan charts, the pulse, corrective action, the manager's questions before the user sees them | Changes the goal, the roadmap's content or a limit; approves spending; answers for the user; grades, merges, builds, hires |
 | **Manager** | `MGR-<n>` | The current shift: its blocks, the crew, checkpoints, failures, notes, the log, the rota, the journal | Edits the roadmap, the profile or the rules file; grades what it directed |
-| **Employees** | `EMP-<n>` (a session), `TMP-<n>` (a temp) | One job each: builder, grader, reviewer, scout | Manage, or touch files outside their brief |
+| **Employees** | `EMP-<n>` (a session), `TMP-<n>` (a temp), `WFL-<n>` (a workflow) | One job each: builder, grader, reviewer, scout | Manage, or touch files outside their brief |
 
 You start the founder and the manager by typing `/foundry-founder` and `/foundry-manager`. The general manager is made with `/foundry-gm`, on words you typed. No agent makes itself any of these. Employees are hired by the manager and load the `foundry-employee` skill.
 
@@ -70,7 +71,7 @@ A badge is one signed line:
 FB1 ID:EMP-01 NAME:M1-BUILDER ROLE:BUILDER KIND:SESSION SHIFT:START SLOT:SWING ISSUED:1795554920 SIG:6TNBQE54VOAJ33GL
 ```
 
-The first word is the profile's `badge_prefix`. The fields are the id, the name, the role, the kind (session or temp), the work shift, the rota slot and the time of issue. `SIG` is an HMAC-SHA256 of the rest, cut short and written in base32. With `segno` installed the line is also drawn as a QR plate (`<office>/badges/<id>.svg`).
+The first word is the profile's `badge_prefix`. The fields are the id, the name, the role, the kind (session, temp or workflow), the work shift, the rota slot and the time of issue. `SIG` is an HMAC-SHA256 of the rest, cut short and written in base32. With `segno` installed the line is also drawn as a QR plate (`<office>/badges/<id>.svg`).
 
 Clocking in is presenting the line. Every punch (in, progress, fail, hand-in, out) is appended to `timeclock.jsonl` in the office, and the roster is worked out from that file. So who is on the clock, their job, their percent and their approximate finish are read, not typed.
 
@@ -217,6 +218,17 @@ A hold or a freeze that is past its own limit is probably dead (the host restart
 
 Not every write is checked by a tool. A hand edit of a file or a `git commit` during a freeze is stopped only by the rule.
 
+## A workflow: many agents under one badge
+
+A workflow is a script that starts many agents at once. The office takes it as a third kind of hire, next to a session and a temp: one badge, one line on the clock, one place in `crew_max`. It suits reading that is too wide for one agent: a review, research, triage.
+
+Four things hold it:
+
+- **Your word.** `office.py hire --kind workflow` is refused until the shift has `workflow_ok`, recorded with your words.
+- **Your numbers.** How many agents at once, how many in a run, and how near the usage stop one may still start are in the profile's [`[limits]`](profile.md#limits). Each run states a budget before it starts, and a usage reading before and after says what it cost.
+- **It never grades.** Many agents of one model that agree are one opinion. What a run hands in is findings; a milestone still moves only on a counted run that somebody else graded.
+- **It ends with its session.** It works inside the session that started it, so it cannot be handed to the next manager. Its report is a file before the slot changes, and says what nobody read.
+
 ## The journal
 
 The shift journal is where the crew fixes its own way of working. It holds holes in the skills, the tools and the briefs, failures of the process (a rule that did not hold, a wrong instruction, a slip), and improvements. It does not hold what the build does: a failing test or run is `office.py fail`, and no run outcome or verdict goes into a journal entry.
@@ -249,6 +261,7 @@ An approval or an answer is recorded as you typed it, in quotation marks, with t
 | `board.py decide answer D7 --words "..."` | Your answer to a decision |
 | `journal.py approve --by LINE --words "..."` | Your approval of the journal's plan |
 | `board.py shift set --crew-max 4 --words "..."` | A headcount or a heavy-work approval: your numbers |
+| `board.py shift set --workflow-ok --words "..."` | That workflows may run on this shift |
 | `board.py milestone set M1 --status done --force --words "..."` | Your override of a milestone whose lane has not passed |
 
 Each refuses empty words.

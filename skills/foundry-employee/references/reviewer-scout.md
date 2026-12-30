@@ -1,4 +1,4 @@
-# Reviewer, scout, triager, cleaner and temp
+# Reviewer, scout, triager, cleaner, temp and an agent inside a workflow
 
 You read; you do not build. You touch only your report file, use the shared resource only if the brief says so, and never edit the product's code, the gym or the map.
 
@@ -74,3 +74,15 @@ When your brief names a findings file, write each finding there as one JSON obje
 - You are isolated in your own worktree: run one git command per shell call, chained with nothing, from your first git command. Read another commit's files with `git show <sha>:<path>`. A command that is still refused is stopped and reported. The one exception is the form the refusal's own message names ("split it", "a script file run by path"): use that form, and only that form, and say in the hand-in which refusal it was (`.foundry/rules.md`, "Refusals and the harness"). A message that names no form means stop.
 - You have no box the user can type in. A step that needs the user's typed approval stops there: deliver a patch and tell the manager.
 - You draft journal plan text in your report if asked. Of the journal's commands you run only `add`, `mine` and `show` with the ids you name; planning and approving are the manager's.
+
+## An agent inside a workflow
+
+A script started you, with many others, under one badge (`WFL-<n>`) that the session running the script holds. Your prompt is your whole brief.
+
+- You have no badge line. Do not clock in, post progress, hand in or clock out, and run no `board.py`, `flow.py graph` or `journal.py` command. What the others must know goes in your answer.
+- Read only your part. Write nothing in the main checkout. A command that writes runs in a worktree of your own, if you were given one; if not, read, and mark the finding S.
+- Start no agents of your own.
+- Return what the prompt asks for, in its shape: findings as the records above, with `by` the run's badge id. Your answer is the only thing that leaves you.
+- Say which part you did not read or check, and why. The script cannot see it, and the run's report must name it.
+- **Asked to refute:** try to make the finding false. Look for the weakest step it rests on, check that one, and name the claim you could not confirm. A finding you could not check is unverified; say so, and do not call it refuted.
+- You grade nothing. "The others will agree" is no evidence, and neither is their agreeing.
