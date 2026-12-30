@@ -182,5 +182,5 @@ The script, with the answers' seed, and the skill's draft are in [trials/](trial
 
 1. **How often do today's models get such numbers wrong?** When a figure is asked for by name, not once in 120 answers (Sonnet). In passing, in long work: not known.
 2. **Does a tool beat `python -c`?** Not on these jobs: neither beat nothing.
-3. **Do agents write claims for the numbers that matter,** or only for the easy ones? In arm C, 26 claims for 40 figures, and most of those worked out by a script first were claimed from the script's own numbers. Such a claim checks the last step only.
+3. **Do agents write claims for the numbers that matter,** or only for the easy ones? In arm C, 26 claims for 40 figures: 10 on figures the task gave, 7 read from the files, and 9 on numbers a script of the session's own had printed. A claim of the last sort checks the last step only.
 4. **How many false alarms does the hand-in raise?** One wrong PROBLEM costs a round trip between two sessions.
