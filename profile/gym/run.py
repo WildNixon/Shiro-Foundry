@@ -573,9 +573,15 @@ def word_of(result):
 
 
 def start_run(lane, mod, mode, root, out, skip=()):
-    run_id = new_run_id()
-    run_dir = os.path.join(out, lane, run_id)
-    os.makedirs(run_dir)
+    for left in range(20, 0, -1):  # two runs of one second can draw the same id: the second one draws again
+        run_id = new_run_id()
+        run_dir = os.path.join(out, lane, run_id)
+        try:
+            os.makedirs(run_dir)
+            break
+        except FileExistsError:
+            if left == 1 or not os.path.isdir(run_dir):  # a file in the way of the folder: no other id helps
+                raise
     commit, reflog = head_state(root)
     manifest = {"run_id": run_id, "lane": lane, "mode": mode, "started": time.time(),
                 "grader": getattr(mod, "GRADER_VERSION", ""), "commit": commit}

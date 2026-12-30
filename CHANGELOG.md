@@ -238,6 +238,7 @@ Faults that a last review of the whole update found, most of them older than it.
 - `handin` looks for a grader's series points against main as well as `--base`.
 - `assign` refuses a grader's badge to a session that was a manager's.
 - `rq.py leave` and a new `run` within the poll: the old process ends and the new job runs.
+- Two runs of one second that draw the same run id no longer end the second one with a traceback: it draws another id.
 - `sweep.py run --queued-at` does not start (exit 5) when main moved and a lane of the sweep has no row in `lane-inputs.toml`.
 - `office.py round` names a counted run that did not pass and has no failure entry, does not ask again for an answer held in a freeze, and prints `freeze off` with `--by`.
 - The first grader's pin gets no warning about rewriting one, and the re-pin warnings describe the way the runner takes.
