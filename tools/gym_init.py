@@ -391,7 +391,7 @@ def lane_add(lane, title, template="example"):
     return 1 if problems else 0
 
 
-def pin_problem(lane, prereg_path, doc, text):
+def pin_problem(lane, doc, text):
     """What is wrong with the prereg's contract pin, as (problems, notes)."""
     c = doc.get("contract") if isinstance(doc.get("contract"), dict) else None
     path = str(c.get("path") or "").strip() if c else ""
@@ -484,7 +484,7 @@ def check():
                     for key in ("prereg_id", "written_at", "written_before"):
                         if not doc.get(key) or "<" in str(doc.get(key)):
                             problems.append(f"{lane}: its prereg is not a template any more and has no {key}")
-                p2, n2 = pin_problem(lane, prereg, doc, text)
+                p2, n2 = pin_problem(lane, doc, text)
                 problems += p2
                 notes += n2
                 if starter and not p2:

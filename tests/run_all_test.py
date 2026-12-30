@@ -36,11 +36,18 @@ def main():
     check("with one free, a timed entry waits and a shorter one passes it", run_all.next_entry([timed, plain], 1, 4) == 1)
     check("with none free, nothing starts", run_all.next_entry([timed, plain], 0, 4) is None)
     check("--jobs 1 still runs a timed entry", run_all.next_entry([timed], 1, 1) == 0)
-    known = {f"tools/{t} selftest" for t in run_all.SELFTESTS} | {"tools/flow.py selftest --logic"}
+    known = {name for name, _ in run_all.entries()}
     root = run_all.ROOT
-    gone = [n for n in set(run_all.SECONDS) | run_all.TIMED | run_all.ALONE
-            if n not in known and not (root / n.split(" ")[0]).is_file()]
+    gone = [n for n in set(run_all.SECONDS) | run_all.TIMED | run_all.ALONE if n not in known]
     check("every name in SECONDS and TIMED is an entry of the suite", not gone, gone)
+
+    tools = {n.split(" ")[0] for n in known if n.startswith("tools/")}
+    left = [f.name for f in (root / "tests").glob("*_selftest.py") if f"tools/{f.name[:-len('_selftest.py')]}.py" not in tools]
+    check("every tests/*_selftest.py is run through its tool", not left, left)
+    twice = [n for n in known if n.endswith("_selftest.py")]
+    check("... and not a second time as a test file", not twice, twice)
+    strange = [t for t in run_all.PARTS if t.removeprefix("tools/") not in run_all.SELFTESTS]
+    check("every tool in PARTS is one whose selftest is run", not strange, strange)
 
     with tempfile.TemporaryDirectory(prefix="foundry-run-all-") as td:
         run_all.ROOT = Path(td).resolve()
@@ -66,6 +73,24 @@ def main():
         code, out = run("--jobs", "1")
         check("without --keep-going it stops at the first failure", code == 1 and "tests/c_test.py" in out
               and "tests/d_test.py" not in out, out)
+
+        # a selftest with named parts is an entry for each, and its file under tests/ is not one
+        for f in tests.glob("*.py"):
+            f.unlink()
+        (run_all.ROOT / "tools").mkdir()
+        (run_all.ROOT / "tools" / "office.py").write_text("import sys; print('ran', *sys.argv[1:])\n", encoding="utf-8")
+        (tests / "office_selftest.py").write_text("raise SystemExit('run through its tool only')\n", encoding="utf-8")
+        parts = run_all.PARTS
+        try:
+            for named, want in (((), ["selftest"]), (("round", "badge"), ["selftest round", "selftest badge"])):
+                run_all.PARTS = {"tools/office.py": named}
+                code, out = run("--jobs", "2")
+                lines = [line for line in out.splitlines() if line.startswith(("ok ", "FAIL "))]
+                check(f"parts {named}: one entry each, given to the tool as its argument",
+                      code == 0 and [line.split("tools/office.py ")[1].split("  ")[0] for line in lines] == want
+                      and [line.split("  ")[-1] for line in lines] == [f"ran {w}" for w in want], out)
+        finally:
+            run_all.PARTS = parts
         run_all.ROOT = root
     print(f"run_all test: {OK} ok, {len(FAILS)} failed")
     return 1 if FAILS else 0

@@ -768,9 +768,9 @@ An agent that sees this message stops and tells the user: the profile is the fou
 | `state docs/progress/state.json is missing` | Not founded yet | `founder.py init` (it runs `board.py init`) |
 | `state ... is not valid JSON` | The file was damaged by a hand edit | Restore it from git; edit only through `board.py` |
 | `roadmap docs/ROADMAP.md is missing` | Not founded yet | `founder.py init` writes a starter |
-| `selftest X: ...` (with `--selftest`) | A tool's own selftest failed | Read the line; reinstall if a file was changed |
+| `selftest X: ...` (with `--selftest`) | In a project: `flow.py`'s check of the roadmap and the road graph, or `plan_flow.py`'s of the plans, found a problem. In the Shiro Foundry repository also a tool's own cases | Run that selftest: it names each problem |
 
-Notes are not problems. `N file(s) differ from what was installed` lists the tools and skills this project changed. `no .foundry/installed.json` means an install from before 0.4.0. `roadmap ... is still the starter` stays until the founder writes the real roadmap. `no shared resource named` is right for a project that shares nothing. `hook ... is in .claude/hooks but .claude/settings.json does not run it` means the hook's file was copied and not switched on.
+Notes are not problems. `N file(s) differ from what was installed` lists the tools and skills this project changed. `no .foundry/installed.json` means an install from before 0.4.0. `roadmap ... is still the starter` stays until the founder writes the real roadmap. `the tools' own cases are not installed in a project` (with `--selftest`) is always there in a project: `<tool>.py selftest` says `not installed here` and exits 3 for the same reason. `no shared resource named` is right for a project that shares nothing. `hook ... is in .claude/hooks but .claude/settings.json does not run it` means the hook's file was copied and not switched on.
 
 ## FAQ
 

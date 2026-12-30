@@ -179,16 +179,11 @@ def strip_heredoc_bodies(cmd: str) -> str:
     return "\n".join(out)
 
 
-def simple_commands(text: str) -> list:
-    """The simple commands of a shell text, each a list of its words with the quotes taken off. Redirections and
-    their targets are left out. Text inside quotes is one word and never a command, but a `$( )` inside double
-    quotes is read as code, as the shell does."""
-    return read_commands(text)[0]
-
-
 def read_commands(text: str):
-    """(simple_commands(text), whether every quote in it was closed). A text that leaves one open was not read as
-    its shell will read it."""
+    """(the simple commands of a shell text, whether every quote in it was closed). Each command is a list of its words
+    with the quotes taken off. Redirections and their targets are left out. Text inside quotes is one word and never a
+    command, but a `$( )` inside double quotes is read as code, as the shell does. A text that leaves a quote open was
+    not read as its shell will read it."""
     done, words, word, target, stack, i, n = [], [], None, False, [], 0, len(text)
     kept = []  # the words of the commands that wait outside a `$( )` or backticks
 

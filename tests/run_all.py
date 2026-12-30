@@ -4,10 +4,11 @@
     python tests/run_all.py [--keep-going] [--jobs N]      (N: default the processors, at most 8; 1: in turn)
 
 Each tool's `selftest` and each file under tests/ and hooks/test_*.py runs in its own process with the same
-interpreter. Every one works in temp folders only. The longest start first, so the whole run takes about as long as
-its longest entry, which the last line names. An entry that waits on real seconds (TIMED) takes two of the N places
-while it runs, and rq.py's selftest (ALONE) all but one, so a full machine does not make them fail. Lines print in a
-fixed order whatever the order the entries end in. Exit 1 when any failed.
+interpreter. A tool's own cases are in tests/<tool>_selftest.py: that file runs once, through its tool, and one with
+named parts (PARTS) as an entry for each. Every one works in temp folders only. The longest start first, so the whole
+run takes about as long as its longest entry, which the last line names. An entry that waits on real seconds (TIMED)
+takes two of the N places while it runs, and rq.py's selftest (ALONE) all but one, so a full machine does not make them
+fail. Lines print in a fixed order whatever the order the entries end in. Exit 1 when any failed.
 """
 
 import os
@@ -20,13 +21,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SELFTESTS = ["foundry_profile.py", "founder.py", "office.py", "rq.py", "board.py", "journal.py", "plan_flow.py",
              "lanes_for.py", "sweep.py", "gm.py"]
+# The named parts of a selftest that can run in pieces, side by side: each is an entry of its own, "tools/X.py selftest
+# PART", with its own line in SECONDS. No names: the selftest is one entry.
+PARTS = {"tools/office.py": ()}
 # About how many seconds each long entry takes, for the order they start in: only the order rests on it, never a
 # limit. An entry that is not here counts as OTHER, so a new test starts after these and before the short ones.
 SECONDS = {"tools/office.py selftest": 120, "tools/rq.py selftest": 55, "tests/board_edits_test.py": 45,
            "tests/lock_test.py": 37, "tests/sweep_test.py": 25, "tools/sweep.py selftest": 22,
-           "tools/journal.py selftest": 21, "tools/foundry_profile.py selftest": 1, "tools/founder.py selftest": 1,
+           "tools/journal.py selftest": 21, "tests/version_help_test.py": 20, "tests/workflow_kind_test.py": 18,
+           "hooks/test_graph_readonly.py": 13, "tools/foundry_profile.py selftest": 1, "tools/founder.py selftest": 1,
            "tools/board.py selftest": 1, "tools/plan_flow.py selftest": 1, "tools/lanes_for.py selftest": 1,
-           "tools/gm.py selftest": 1, "tools/flow.py selftest --logic": 1, "hooks/no_python_stdin.py selftest": 1,
+           "tools/gm.py selftest": 1, "tools/flow.py selftest --logic": 1,
            "tests/py311_syntax_test.py": 1}
 OTHER = 10
 # These start jobs, stop them and wait for what they leave, against limits in real seconds.
@@ -56,17 +61,27 @@ def next_entry(waiting, free, jobs):
     return None
 
 
-def main(argv):
-    if hasattr(sys.stdout, "reconfigure"):  # a failing test's tail may hold any character
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    runs = [(f"tools/{t} selftest", [str(ROOT / "tools" / t), "selftest"]) for t in SELFTESTS if (ROOT / "tools" / t).is_file()]
+def entries():
+    """[(name, arguments)] of the whole suite, in the order its lines print."""
+    runs = []
+    for t in SELFTESTS:
+        if (ROOT / "tools" / t).is_file():
+            for part in PARTS.get(f"tools/{t}") or [""]:
+                runs.append((f"tools/{t} selftest {part}".rstrip(), [str(ROOT / "tools" / t), "selftest", *part.split()]))
     if (ROOT / "tools" / "flow.py").is_file():
         runs.append(("tools/flow.py selftest --logic", [str(ROOT / "tools" / "flow.py"), "selftest", "--logic"]))
     for f in sorted((ROOT / "tests").glob("*.py")):
-        if f.name != "run_all.py":
+        if f.name != "run_all.py" and not f.name.endswith("_selftest.py"):  # a selftest is run through its tool, above
             runs.append((f"tests/{f.name}", [str(f)]))
     for f in sorted((ROOT / "hooks").glob("test_*.py")):
         runs.append((f"hooks/{f.name}", [str(f)]))
+    return runs
+
+
+def main(argv):
+    if hasattr(sys.stdout, "reconfigure"):  # a failing test's tail may hold any character
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    runs = entries()
     env = {k: v for k, v in os.environ.items() if not k.startswith("FOUNDRY_")}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"

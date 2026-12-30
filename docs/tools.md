@@ -7,7 +7,7 @@ Conventions on this page:
 - Commands are written `python scripts/foundry/<tool>.py ...`. Run the manager's and the founder's commands from the main checkout. An employee copies the absolute paths from its brief.
 - `LINE` is a whole badge line, in quotes. An id is the short form: `MGR-1`, `EMP-07`.
 - "Office" is `paths.office` in the main checkout (default `out/foundry`). File shapes are in [state.md](state.md).
-- Every tool with commands has a `selftest`, except `gym_init.py` and `findings.py` (their checks are `tests/gym_init_test.py` and `tests/findings_test.py`). A selftest works in a temp folder; `flow.py selftest` and `plan_flow.py selftest` also read the project, and `flow.py selftest --logic` does not.
+- Every tool with commands has a `selftest`, except `gym_init.py` and `findings.py` (their checks are `tests/gym_init_test.py` and `tests/findings_test.py`). A tool's own cases are in `tests/<tool>_selftest.py` of the Shiro Foundry repository, work in a temp folder, and are not installed: in a project `<tool>.py selftest` says `not installed here` and exits 3. Two selftests check the project's own files and work everywhere: `flow.py selftest` (the roadmap and the road graph) and `plan_flow.py selftest` (the plans). `flow.py`'s own cases are `flow.py selftest --logic`.
 - A profile that cannot be read stops every tool: it prints `foundry: the profile cannot be read: ...` on stderr and exits 2, and nothing is done. That covers a TOML error, a file that is not UTF-8, a key of the wrong kind, an `[effort]` level that is none of the five, and a `FOUNDRY_PROFILE` that names no file. Only `foundry_profile.py` (`where`, `show`) and `founder.py` go on, and each names the problem. See [troubleshooting.md](troubleshooting.md#the-profile-does-not-parse).
 - Every tool answers `--version` as its first word (one line: the tool, the version, `(Shiro Foundry)`). The version is `VERSION` in `foundry_profile.py` and is kept nowhere else in the tools. `--help` or `-h` after any command prints how it is used, exits 0 and runs nothing. What follows a bare `--` belongs to the command queued there. Both answer with a profile that cannot be read too, when `--help` stands right after the command.
 - `journal.py`, `flow.py`, `plan_flow.py`, `lanes_for.py`, `foundry_profile.py`, `gm.py`, `gym_init.py`, `founder.py`, `sweep.py` and `findings.py` end an error they did not expect with one line on stderr, `<tool>: stopped by an error it did not expect ...`, that names the file in hand, and exit 2. `FOUNDRY_DEBUG=1` prints the traceback before it.
@@ -39,10 +39,10 @@ The founder's own tool. It scaffolds and reads; it does not write the roadmap or
 | Command | What it does |
 |---|---|
 | `founder.py init [--project NAME] [--resource NAME] [--gym]` | Writes the starter profile (`.foundry/foundry.toml`), the rules file, a starter roadmap, the state (through `board.py init`) and the git-ignore lines for the office, the built pages and the crew's worktrees folder (`git.worktrees`). `--resource` names the shared resource in the profile. `--gym` also runs `gym_init.py init` and git-ignores `out/gym`. Never overwrites: a file that exists is kept and named. The starter roadmap opens with a `<!-- STARTER` line, and the new state takes no milestone or decision from it |
-| `founder.py doctor [--selftest]` | Checks the interpreter, the profile, every tool (one `ok` line when all are there), the installed files against `.foundry/installed.json` (one `ok` line with the version; a missing tool or two versions mixed is a PROBLEM, changed files are listed in a note), every skill, that the office, the built pages and the worktrees folder are git-ignored (each a PROBLEM when not), the state, the roadmap, the hooks (each one the settings run is tried once on a sample call; a PROBLEM when it does not refuse it), `segno`. `--selftest` also runs each tool's selftest (`flow.py`'s with `--logic`, which reads no project; `plan_flow.py`'s reads the project's plans) |
+| `founder.py doctor [--selftest]` | Checks the interpreter, the profile, every tool (one `ok` line when all are there), the installed files against `.foundry/installed.json` (one `ok` line with the version; a missing tool or two versions mixed is a PROBLEM, changed files are listed in a note), every skill, that the office, the built pages and the worktrees folder are git-ignored (each a PROBLEM when not), the state, the roadmap, the hooks (each one the settings run is tried once on a sample call; a PROBLEM when it does not refuse it), `segno`. `--selftest` also runs the selftests that are here: in a project the checks of its roadmap and its plans (`flow.py`, `plan_flow.py`), with one note that names the tools whose own cases are not installed; in the Shiro Foundry repository every tool's own cases too |
 | `founder.py audit [--json]` | The roadmap audit in one read: distance to the goal by tier, top-tier requirements no milestone names, duplicate ids, the queue's gaps, open decisions that gate something queued, decisions open a week, failures with no plan, managers' proposal files, usage against the stop, then what `flow.py selftest`, `flow.py brief` and `board.py brief --keys warnings` print. Writes nothing |
 | `founder.py push new NAME [--title TEXT] [--by FDR-1]` | Writes a push plan's starter, `<paths.handoff>/<date>-<name>-draft.md`, with the usage budget, the resource's seats, the open failures and the open decisions filled in from the state. `--by` is the badge id |
-| `founder.py selftest` | Its own checks |
+| `founder.py selftest` | Its own cases, in the Shiro Foundry repository only |
 
 **Exit codes.** `init`: 1 when a PROBLEM line printed. `doctor`: 1 when a PROBLEM line printed. `audit`: 1 when it printed a PROBLEM. `push new`: 2 when the name is empty or the draft exists.
 
@@ -236,7 +236,7 @@ A fair queue over the seats of the one shared resource. One job holds a seat at 
 | `rq.py leave --id EMP-07 [--note TEXT]` | The waiter | Takes a waiter out of the queue. Its waiting process exits 6 at its next poll |
 | `rq.py status [--resource] [--json]` | Anyone | Each seat's holder and minutes of its `--max`, then the waiters. `--resource` also runs the profile's `resource.status` command and prints what it says. `--json` prints one object for other tools |
 | `rq.py force-release --by MGR-01 --note "why" [--seat NAME]` | Manager | Frees a hold whose owner is gone. `--by` is the manager's badge id |
-| `rq.py selftest` | Anyone | Its rules, on scratch seats in a temp folder |
+| `rq.py selftest` | Anyone | Its rules, on scratch seats in a temp folder, in the Shiro Foundry repository only |
 
 Flags of `run` and `take`:
 
@@ -288,7 +288,7 @@ The counted sweep: the gym's counted run for each lane, one lane at a time, in t
 |---|---|
 | `sweep.py run --id MGR-01 --out out/sweeps/<name> [--lanes "G1 G2"] [--queued-at SHA] [--check-only] [--max-per-lane 3h] [--wait 4h] [--touched "what the runs touch in the seat"]` | Runs the sweep |
 | `sweep.py status --out out/sweeps/<name>` | The lanes run with their exit codes and notes, those run with no verdict, the lanes the queue did not run, the lane in flight, the lanes left. A lane in flight with no sweep alive reads `VOID: not run` |
-| `sweep.py selftest` | Its own checks |
+| `sweep.py selftest` | Its own cases, in the Shiro Foundry repository only |
 
 | Flag | Meaning |
 |---|---|
@@ -360,7 +360,7 @@ The progress map: where the project is, kept by hand and checked against the gym
 | `board.py rounds status R1`, `rounds list [--open]` | Anyone | Where a loop of rounds stands (GO ON, DONE or STOP, and why) with every round; the loops, one a line |
 | `board.py pending` | Anyone | The edits held while the main checkout was frozen. A line of the file that cannot be read is shown as `UNREADABLE line, kept and skipped` |
 | `board.py stamp` | Anyone | The time now, as the state file writes it. Use it in a script instead of calling `date` |
-| `board.py selftest` | Anyone | Checks on made-up inputs, in a temp folder |
+| `board.py selftest` | Anyone | Checks on made-up inputs, in a temp folder, in the Shiro Foundry repository only |
 
 The brief's keys: `warnings`, `at`, `tree`, `now`, `slot`, `shift`, `blocks`, `next_block`, `queue`, `crew`, `attention`, `recent_runs`, `usage`, `checkpoints`, `checkpoints_passed_earlier`, `rounds` (the loops still open, each with its `verdict`, `why` and `values`), `width` (`lines`: the two sentences of `flow.py`'s last build on the longest chain and how many can start at once; `built`: when; no lines when it never ran), `failures_open`, `untriaged`, `research_review`, `blockers`, `decisions_open`, `release`, `held_edits`. Only in a project with a shared resource: `resource`, `counted_sweep`, `counted_unmarked`, `dev_not_counted`.
 
@@ -469,7 +469,7 @@ The manager on the clock only (`--by` is the manager's badge line):
 | `journal.py approve --by LINE --words "the user's own words" [--only J1,J2 \| --except J4] [--file PLAN]` | Records the user's approval of a ready plan, whichever slot wrote it. `--file` names the plan file the user was shown; it is needed when two have entries waiting |
 | `journal.py carry --by LINE J12,J14 --to CREW\|none [--note TEXT]` | The lesson also holds for another crew (`none`: it does not) |
 | `journal.py take --by LINE [--max 10] [--list] [--from FILE [--crew NAME]]` | Takes the lessons other crews carried here into this journal as open entries, each once |
-| `journal.py selftest` | Its own checks |
+| `journal.py selftest` | Its own cases, in the Shiro Foundry repository only |
 
 An entry is open (no plan), planned, left, or closed: fixed, covered or dropped.
 
@@ -493,7 +493,7 @@ The road to the goal as a dependency graph, the pipeline every milestone moves t
 | `flow.py brief` | Anyone | Prints the findings as JSON (what `build` writes as `brief.json`). Its `width` key says how many can start at once: `goal`, `ready` (how many), `ready_ids`, `in_push` (startable and already in the push), `in_work`, `chain_len` and `chain` (the longest chain of unfinished milestones, first to last), and `lines`, the two sentences `build` prints beside "Ready to start" |
 | `flow.py edges` | Anyone | Prints the graph as parsed from the roadmap, to check an edit kept its shape |
 | `flow.py selftest` | Anyone | Exit 1 when the roadmap no longer parses into a sound graph (a milestone or decision row that opens like a row and does not parse, and an id that stands in two rows, are each named with the row's line), or the road graph asset was changed by hand or no longer names the roadmap's milestones, decisions and stages. Inputs a new project does not have yet are NOTE lines only |
-| `flow.py selftest --logic` | Anyone | Just the tool's own checks, with no project read |
+| `flow.py selftest --logic` | Anyone | The tool's own cases, with no project read, in the Shiro Foundry repository only |
 | `flow.py graph ...` | See below | The road graph asset |
 
 Options: `--out=DIR` puts the built files elsewhere (a branch's build); `--root=DIR` reads another checkout. Both are written joined by `=`. Run from any worktree, it reads the main checkout's live files unless `--root` says otherwise.
@@ -579,7 +579,7 @@ Which gym lanes a change can move. The manager's tool for the merge gate and a s
 | `lanes_for.py <range> --explain` | Per lane, every touched path that matched and why; then the touched paths no lane watches |
 | `lanes_for.py <range> --skip GLOB` | Leave the touched paths matching GLOB out (may repeat) |
 | `lanes_for.py check` | The project's own table: every lane in the gym's `run.py` has an entry and the other way round, every group and unit a lane names exists; prints the units no lane reads |
-| `lanes_for.py selftest` | Its rules, on a scratch tree in a temp folder |
+| `lanes_for.py selftest` | Its rules, on a scratch tree in a temp folder, in the Shiro Foundry repository only |
 
 A range is anything `git diff --name-only` takes (`a..b`, `a...b`), or one commit, which means its diff against its first parent.
 
@@ -658,7 +658,7 @@ Reads the project's profile for every other tool. See [profile.md](profile.md).
 |---|---|
 | `foundry_profile.py show [KEY]` | The profile in force as JSON. KEY is one dotted key, for example `paths.office`. With a profile that cannot be read it prints the defaults, names each problem on stderr and exits 1 |
 | `foundry_profile.py where` | The checkout, the main checkout and the profile file in use. Each problem with the file is a `PROBLEM` line, and exit 1 |
-| `foundry_profile.py selftest` | Its own checks |
+| `foundry_profile.py selftest` | Its own cases, in the Shiro Foundry repository only |
 
 Every other tool loads the profile strictly: a profile that cannot be read ends the tool with `foundry: the profile cannot be read: <file>: <problem>` on stderr and exit 2, never a traceback and never the defaults in silence. The problems it names: a TOML error; a file that is not UTF-8; a key of the wrong kind (`paths = "x"` where a table belongs, a list written as text, a number in quotes); a `FOUNDRY_PROFILE` that names no file. `where`, `show`, `founder.py doctor` and the hooks load it without that check, because they must go on.
 
@@ -674,12 +674,19 @@ For someone changing the tools, in the Foundry repository:
 python tests/run_all.py --keep-going
 ```
 
-It runs, several at a time (`--jobs N`, by default one for each processor and at most 8; `--jobs 1` for one after another), every tool's `selftest`, and every file under `tests/` and `hooks/test_*.py`, each in its own process, in temp folders only. Exit 1 when any failed; without `--keep-going` it stops at the first failure. The longest entries start first, and an entry that waits on real seconds takes two places while it runs (`rq.py`'s selftest all but one). The last line names the longest entry: the run cannot be shorter than that. CI runs the same line on the three systems, and `ruff check .` once (the rules are in `ruff.toml`, the pinned version in `.github/workflows/tests.yml`).
+It runs, several at a time (`--jobs N`, by default one for each processor and at most 8; `--jobs 1` for one after another), every tool's `selftest`, and every other file under `tests/` and `hooks/test_*.py`, each in its own process, in temp folders only. Exit 1 when any failed; without `--keep-going` it stops at the first failure. The longest entries start first, and an entry that waits on real seconds takes two places while it runs (`rq.py`'s selftest all but one). The last line names the longest entry: the run cannot be shorter than that. CI runs the same line on the three systems, and `ruff check .` once (the rules are in `ruff.toml`, the pinned version in `.github/workflows/tests.yml`).
+
+**Where a tool's cases are.** In `tests/<tool>_selftest.py`, a script that runs alone too. `<tool>.py selftest` runs that file as a process of its own, and `run_all.py` runs it once, through the tool. A selftest replaces some of its tool's names (`rq.RES`, `flow.at`): write those with the module's name, `rq.RES = ...`. A name taken with `from rq import RES` and given a new value changes nothing the tool reads, and the case passes without testing. What judges a project's own files (`flow.py selftest`, `plan_flow.py selftest`) stays in the tool.
+
+**A new tool or skill** goes in one of the lists at the top of `founder.py` (`TOOLS` or `OPTIONAL_TOOLS`, `SKILLS` or `OPTIONAL_SKILLS`), and a tool with a selftest in `SELFTESTS` there and in `tests/run_all.py`: `tests/founder_lists_test.py` fails until it is. A selftest that can run in pieces has their names in `PARTS` in `run_all.py`: each is an entry, run as `<tool>.py selftest <part>`, with its own line in `SECONDS`.
+
+**Coverage.** One CI job runs the suite under coverage.py and puts a table of the lines run, by file, on the run's summary page. It has no threshold and never fails. By hand, in a virtual environment: `pip install coverage`, then `coverage run tests/run_all.py --keep-going`, `coverage combine` and `coverage report`. The processes the tests start are counted, and a scratch project's installed copy of a tool counts as the tool (`.coveragerc`). One case of `hooks/test_pre_tool.py` fails while measured, because it finds coverage.py's own modules.
 
 | File | What it checks |
 |---|---|
 | `tests/rq_start_test.py` | `rq.py`: a stop signal while the job's shell is being started ends the job, and its marker lines are written whole |
-| `tests/run_all_test.py` | The suite's runner: the order entries start and print in, a failure, the longest entry |
+| `tests/run_all_test.py` | The suite's runner: the order entries start and print in, a failure, the longest entry, a selftest in named parts, every `tests/*_selftest.py` run once |
+| `tests/founder_lists_test.py` | `founder.py`'s lists hold every tool and skill; in an install the selftests say that they are not there, and `doctor --selftest` and `office.py end-shift` still check the project's charts |
 | `tests/py311_syntax_test.py` | Every Python file in the repository is Python 3.11 syntax |
 | `tests/office_wall_test.py` | The hand-in wall between builder and grader: the measure's files and a run's records, in a commit or in the branch's tree |
 | `tests/board_edits_test.py` | The board's edit commands, the freeze marker, the stage-exit reader and the starter roadmap |

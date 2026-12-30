@@ -100,7 +100,7 @@ python scripts/foundry/founder.py doctor
 ```
 ok      python 3.14.3 (...)
 ok      profile ~/myproject/.foundry/foundry.toml
-ok      tools: all 13 present in scripts/foundry
+ok      tools: all 14 present in scripts/foundry
 ok      tool gm.py present (optional)
 ok      installed: version 0.4.0, all 59 files as install.py wrote them
 ok      skill foundry-founder (project)
@@ -121,7 +121,7 @@ ok      segno is installed: badges get QR plates
 doctor: 0 problem(s), 4 note(s)
 ```
 
-`doctor` exits 1 when it printed a `PROBLEM` line. A `note` is not a problem. `doctor --selftest` also runs each tool's selftest. Run before `init`, the missing state and roadmap are PROBLEM lines; that is expected. The PROBLEM lines are explained in [troubleshooting.md](troubleshooting.md#doctors-problem-lines).
+`doctor` exits 1 when it printed a `PROBLEM` line. A `note` is not a problem. `doctor --selftest` also checks the project's roadmap, road graph and plans (`flow.py selftest`, `plan_flow.py selftest`); the tools' own tests are in the Shiro Foundry repository. Run before `init`, the missing state and roadmap are PROBLEM lines; that is expected. The PROBLEM lines are explained in [troubleshooting.md](troubleshooting.md#doctors-problem-lines).
 
 ## Start the gym
 
