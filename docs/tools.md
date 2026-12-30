@@ -54,11 +54,11 @@ The founder's own tool. It scaffolds and reads; it does not write the roadmap or
 
 The crew office: badges, the time clock and the roster for the founder, the one manager and its employees.
 
-**Exit codes.** 0 done. 1 a check that found something (`handin` NOT READY; `timers show` with a bad entry or no file). 2 a command line that cannot be read, or a `--files` path whose folder is missing. 3 refused; the message says why.
+**Exit codes.** 0 done. 1 a check that found something (`handin` NOT READY; `timers show` with a bad entry or no file). 2 a command line that cannot be read, a `--files` path whose folder is missing, or a fault nothing foresaw (one line on stderr; `FOUNDRY_DEBUG=1` prints the traceback). 3 refused; the message says why. A damaged roster, key or state is refused in one line and never written over.
 
 **Reads.** The profile; the state file (`shift.id`, `shift.crew_max`, `rota.slots`, `tooling_known`, and for the round: usage, decisions, failures); the office; the queue's files; git (for `handin`, `me`, `clock-out --commits`).
 
-**Writes.** Only in the office: `badge_key.json`, `roster.json`, `timeclock.jsonl`, `badges/<id>.svg`, `handins/<id>.md`, `freeze.json`, `handins-seen.json`, `manager-timers.json`, `briefs/handoff-*.md`, `adr-next.json`. It never writes the tree.
+**Writes.** Only in the office: `badge_key.json`, `roster.json`, `timeclock.jsonl`, `timeclock-<date>.jsonl`, `badges/<id>.svg`, `handins/<id>.md`, `freeze.json`, `handins-seen.json`, `manager-timers.json`, `briefs/handoff-*.md`, `adr-next.json`. It never writes the tree.
 
 ### Badges and hiring
 
@@ -77,7 +77,7 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 `hire` in detail:
 
 - `--role` is `builder`, `grader`, `reviewer` or `scout`. `--title` names the card the badge is hired on and sets the role. The built-in titles: `builder`, `fixer` (role builder; session or temp); `grader` (role grader; session only; independent); `reviewer` (role reviewer; session or temp; independent); `scout`, `triager`, `cleaner` (role scout; temp or session). A project adds titles under `[titles]` in the profile. `--role` alone hires on the role's own card.
-- `--eta` is how long the job takes: `90m`, `2h`, `1h30m`. A bare number is minutes.
+- `--eta` is how long the job takes: `90m`, `2h`, `1h30m`. A bare number is minutes. More than 14 days is refused.
 - `--rq`: the badge reaches the shared resource through `rq.py run --id <its id>`, any seat; many badges share the queue. `--seat NAME`: one seat of its own. Both are refused when the profile names no shared resource.
 - `--files`: the files the badge owns, comma-separated prefixes or globs. A pattern whose folder does not exist is refused (exit 2) unless `--force-files`.
 - `--adr`: reserves the next decision-record number (`NNNN`) for the badge and prints it in the brief.
@@ -87,7 +87,7 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 - `--limit AREA=N`: the net lines this badge may add in an area of `.foundry/gm.toml`; `handin` makes more than 20 past it a PROBLEM.
 - The brief's push rule follows `git.push`: `false` (the default) prints "no push"; `true` prints "push only your own branch, never the main branch".
 
-`hire` refuses (exit 3): an unknown title or role; a title whose profile card is broken; a kind the card does not allow; a grader as a temp; a grader with no `--lane`; a second grader for a lane on the shift; `--rq` or `--seat` with no shared resource; a `--seat` another badge holds; any hire while the shift has no `crew_max`, or is at it.
+`hire` refuses (exit 3): an unknown title or role; a title whose profile card is broken; a kind the card does not allow; a grader as a temp; a grader with no `--lane`; a second grader for a lane on the shift; `--rq` or `--seat` with no shared resource; a `--seat` another badge holds; any hire while the shift has no `crew_max`, has one that is no number, or is at it.
 
 ### The clock
 
@@ -102,6 +102,9 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 | `office.py fail --badge LINE --what TEXT [--lane L] [--run-id R] [--verdict V] [--plan TEXT]` | Everyone | Reports a failure. It gets a report number, `R<seq>`; the manager files it with `board.py fail --from R<seq>` |
 | `office.py clock-out --badge LINE --result done\|partial\|failed\|handed-off\|cancelled [--note TEXT] [--commits a,b]` | Everyone | Clocks out. A sha the repository does not hold is refused. `done`, `handed-off` and `cancelled` (a badge hired by mistake and never used) close the badge: `clock-in` refuses it afterwards, and follow-up work is a new hire |
 | `office.py clock-out --by MGR_LINE --id EMP-07 --result lost [--note TEXT]` | Manager | Clocks out an employee who is gone |
+| `office.py clock archive --before DATE --by MGR_LINE` | Manager | Moves the progress posts nothing reads any more, from before `DATE` (`YYYY-MM-DD`), out of the time clock into `timeclock-<DATE>.jsonl`. Only posts of badges off the clock move, and each such badge keeps its last ones; every other punch stays ([state.md](state.md#the-clocks-archive)). The roster, the round, the map and the flow page read the same before and after. Refused for a day that is not past |
+
+A line of the time clock that cannot be read is skipped, and a value that cannot be real (an estimate in the year 60000) is left out of its event. `roster` and `round` say so in a `note:` line that names the lines.
 
 ### Hand-ins
 

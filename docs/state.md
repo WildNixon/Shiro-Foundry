@@ -324,6 +324,7 @@ Everything here is in `paths.office` of the main checkout. Every worktree reache
 | `badge_key.json` | The signing key. Written once, never replaced: a new key would void every badge | `office.py` |
 | [`roster.json`](#rosterjson) | Every badge issued | `office.py` |
 | [`timeclock.jsonl`](#timeclockjsonl) | Every punch, append-only | `office.py` |
+| [`timeclock-<date>.jsonl`](#the-clocks-archive) | Old progress posts moved out of the time clock | `office.py clock archive` |
 | `badges/<id>.svg` | The QR plates. They need the optional `segno`; without it no plate is drawn and the badge is its line alone | `office.py` |
 | `handins/<id>.md` | The hand-in check's result with the employee's report. An earlier READY hand-in with another report is kept as `<id>.<n>.md` | `office.py handin` |
 | [`freeze.json`](#freezejson) | The freeze marker. Absent means no freeze | `office.py freeze`, `sweep.py` |
@@ -378,7 +379,7 @@ Everything here is in `paths.office` of the main checkout. Every worktree reache
 
 ### `timeclock.jsonl`
 
-One JSON object a line, numbered by `seq`. Times are seconds since the epoch. The roster's statuses are worked out from this file.
+One JSON object a line, numbered by `seq`. A new event's number is past every number in the file and past its count of lines, so no `R<seq>` names two reports. A line that cannot be read stays where it is and is skipped, and the next punch starts on a line of its own. Times are seconds since the epoch. The roster's statuses are worked out from this file.
 
 ```json
 {"seq": 5, "at": 1795554936.6, "id": "EMP-01", "ev": "in"}
@@ -404,6 +405,13 @@ One JSON object a line, numbered by `seq`. Times are seconds since the epoch. Th
 | `shift-end` | `end-shift` | `note` |
 | `handoff` | `handoff` | `file` |
 | `timers` | `timers init` | `file`, `n` |
+| `archive` | `clock archive` | `file`, `n` (how many posts moved) |
+
+### The clock's archive
+
+`office.py clock archive --before DATE` moves `progress` events, and no other kind, into `timeclock-<DATE>.jsonl`, in the same shape and with their numbers. An event moves only when its badge is off the clock and the event is from before that day. These stay: each badge's last post, last note, last `my context N%` note and last event; any post with a run folder (`run`) or a `waiting_on`; any note with a `BENCH-READY` line; the highest number in the file; a damaged line. So a tool that reads `timeclock.jsonl` alone gets the same answer as before. Only the count of notes `office.py rotate` prints needs the moved posts, and it reads the archives too.
+
+The archive is written before the clock is. A command cut off in between leaves the posts in both files; they count once, and running it again finishes the move. A copy of `office.py` older than this command numbers a punch by the count of lines, so archive only when every checkout's tools are up to date.
 
 ### `freeze.json`
 
@@ -466,7 +474,7 @@ Each entry has `name`, `recurring`, `every` or `at`, and `prompt`. `office.py ti
 
 | File | What it is |
 |---|---|
-| `rq.queue.json` | The waiters, in the order they queued: a JSON list |
+| `rq.queue.json` | The waiters, in the order they queued: a JSON list. An entry with no `at` waits since its last `beat`; one with neither, or with no `id`, is left out |
 | `rq.lock/` | A folder that exists while the first seat is held. Another seat `S` uses `rq.lock.S/` |
 | `rq.lock/hold.json` | The hold |
 | `rq.last` | The first seat's last release note. Another seat `S` uses `rq.last.S` |

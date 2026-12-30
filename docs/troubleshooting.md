@@ -12,6 +12,7 @@ One rule covers all of them: **a refusal means stop.** A tool, a hook or a permi
 - [Hand-in PROBLEMs](#hand-in-problems)
 - [The hooks' refusals](#the-hooks-refusals)
 - [The charts](#the-charts)
+- [A file of the office is damaged](#a-file-of-the-office-is-damaged)
 - [The profile does not parse](#the-profile-does-not-parse)
 - [Doctor's PROBLEM lines](#doctors-problem-lines)
 - [FAQ](#faq)
@@ -636,6 +637,26 @@ lanes_for.py: stopped by an error it did not expect at lanes_for.py line 185, wi
 ```
 
 Exit 2. Look for a value of the wrong kind in the file it names. If the file is sound, run the command again with `FOUNDRY_DEBUG=1` and report the traceback.
+
+## A file of the office is damaged
+
+```
+refused: the roster ~/myproject/out/foundry/roster.json is damaged (ValueError: the file is empty). It is never replaced: a new one would lose every badge. Mend it, or restore it from a copy; nothing was written
+```
+
+Exit 3. The same is said of `badge_key.json`, `adr-next.json` and the state file. Nothing was written, so a copy put back in place is all it needs. Do not delete the file to get past the refusal: a new key voids every badge, and a new roster forgets them.
+
+```
+  note: timeclock.jsonl has 1 damaged line(s), skipped or read without the bad value: line 212: not JSON (cut off or damaged)
+```
+
+Nothing to do for the crew: every other punch counts, and new ones are safe. If the line was a clock-out or a report, have its badge post it again.
+
+```
+office.py: roster failed: PermissionError: [Errno 13] Permission denied: '~/myproject/out/foundry/timeclock.jsonl' (office ~/myproject/out/foundry; FOUNDRY_DEBUG=1 prints the traceback)
+```
+
+Exit 2, from `office.py` and `rq.py`: something no message foresaw. The line names the command and the error. Set `FOUNDRY_DEBUG=1` and run it again for the traceback, and report it.
 
 ## The profile does not parse
 

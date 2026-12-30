@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -178,8 +179,10 @@ def main() -> int:
         shutil.rmtree(lk)
 
         # the queue fails before it runs the lane, with exit 1: the code a lane's own non-PASS verdict has too
-        (s.office / "rq.queue.json").write_text('[{"id": "EMP-1"}]', encoding="utf-8")  # an entry rq.py cannot read
-        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/r2b", "--lanes", "G2 G3")
+        # (the queue's mutex is held by a process that runs, this one, for longer than rq.py waits)
+        mutex = s.office / "rq.mutex.lock"
+        mutex.write_text(f"{os.getpid()} {socket.gethostname()} {time.time():.3f} test\n", encoding="utf-8")
+        rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/r2b", "--lanes", "G2 G3", FOUNDRY_LOCK_WAIT="1")
         rows = s.rows("r2b")
         expect("a lane the queue never ran is not recorded as run whatever rq.py's exit code (here rq.py itself "
                "failed, exit 1): the row carries the note, the sweep stops with exit 6",
@@ -189,7 +192,7 @@ def main() -> int:
         rc, o = s.sweep("status", "--out", "out/sweeps/r2b")
         expect("... and status counts it as not run", rc == 0 and "run (0): none" in o and "not run by the queue (1" in o
                and "not run (the queue: exit 1)" in o and "left (1): G3" in o, (rc, o))
-        (s.office / "rq.queue.json").unlink()
+        mutex.unlink()
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/r2c", "--lanes", "G2 G3", FAKE_EXIT1="G2")
         rows = s.rows("r2c")
         expect("a lane the queue ran that exits 1 itself (a verdict that is not PASS) was run: no note, the sweep goes on",
