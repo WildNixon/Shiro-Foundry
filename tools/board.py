@@ -408,10 +408,12 @@ def parse_updated(s):
 
 
 def parse_or_none(s):
-    """parse_updated, or None for a missing or hand-mangled time."""
+    """parse_updated, or None for a missing or hand-mangled time. So is one outside 1971 to 9998: it parses, but a day
+    before or after it is no date, and Windows has no clock for it."""
     try:
-        return parse_updated(s) if isinstance(s, str) else None
-    except (ValueError, OverflowError, OSError):  # year 1 parses, and no zone can place it
+        d = parse_updated(s) if isinstance(s, str) else None
+        return d if d is not None and 1970 < d.year < 9999 else None
+    except (ValueError, OverflowError, OSError):
         return None
 
 
@@ -873,10 +875,12 @@ def apply_pending():
                 try:
                     argv, why = replay_argv(list(h["argv"]), h.get("ref"), state)
                     rc = why or edit_state(argv, at=parse_updated(h["at"]), state=state, applied=h["id"])
-                except OSError as e:
-                    # the write itself failed (a full disk, a file another program holds): not the edit's fault.
+                except (OSError, BadInput) as e:
+                    # the write itself failed (a full disk, a file another program holds), or the edit needs a part of
+                    # the state or the roadmap that is damaged just now: not the edit's fault.
                     # It stays held, unmarked, with the ones after it.
-                    print(f"  ! the held edits were not all applied this time ({type(e).__name__}: {e}); "
+                    why = str(e) if isinstance(e, BadInput) else f"{type(e).__name__}: {e}"
+                    print(f"  ! the held edits were not all applied this time ({why}); "
                           f"{len(todo) + 1} stay held, as they were")
                     write_pending(left + [h] + todo)
                     return done
@@ -987,10 +991,13 @@ def said_value(v):
     return f"text ({v[:40]!r})" if isinstance(v, str) else "a list" if isinstance(v, list) else "an object"
 
 
+HALF = re.compile("[\ud800-\udfff]")  # half a surrogate pair: JSON can name one (\ud800), no UTF-8 file can hold it
+
+
 def plain(v):
     """Any value as the text the map shows for it."""
     try:
-        return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)[:200]
+        return HALF.sub("\ufffd", v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)[:200])
     except (ValueError, RecursionError):
         return "?"
 
@@ -1002,6 +1009,11 @@ def read_shape(v, kind, path, found):
     def bad(want):
         found.append((path, f"is {said_value(v)}, not {want}"))
         return _OUT
+
+    def whole(at, text):
+        if HALF.search(text):
+            found.append((at, f"is {said_value(text)}, which holds half a character (a lone surrogate)"))
+        return plain(text)
     if isinstance(kind, Items):
         if not isinstance(v, list):
             return bad("a list")
@@ -1034,7 +1046,7 @@ def read_shape(v, kind, path, found):
         if not isinstance(v, str):
             bad("text")
             return _OUT if isinstance(v, (list, dict)) else plain(v)
-        return v
+        return whole(path, v)
     if kind == "iso":
         return _OUT if v is None else v if parse_or_none(v) is not None else bad("a time (YYYY-MM-DDTHH:MM)")
     if kind in ("whole", "number"):
@@ -1059,13 +1071,15 @@ def read_shape(v, kind, path, found):
         for i, x in enumerate(v):
             if not isinstance(x, str):
                 found.append((f"{path}[{i}]", f"is {said_value(x)}, not text"))
-            out.append(plain(x))
+            out.append(whole(f"{path}[{i}]", x) if isinstance(x, str) else plain(x))
         return out
     if kind == "ticks":
         for i, x in enumerate(v):
             if not isinstance(x, str) and not (isinstance(x, dict) and isinstance(x.get("text"), str)):
                 found.append((f"{path}[{i}]", f"is {said_value(x)}, not a line of text or an object with text"))
-        return [x if isinstance(x, (str, dict)) else plain(x) for x in v]
+        return [whole(f"{path}[{i}]", x) if isinstance(x, str) else plain(x) if not isinstance(x, dict) else
+                {**x, "text": whole(f"{path}[{i}].text", x["text"])} if isinstance(x.get("text"), str) else x
+                for i, x in enumerate(v)]
     if kind == "slots":
         out = []
         for i, x in enumerate(v):
@@ -1137,12 +1151,15 @@ def check_shape(state, known=None):
 def damage_refused(fn):
     """For the commands that change the state (they work on the file as it is, damage and all): one that trips over
     a damaged part is refused with exit 2, naming the part, and nothing is written. An error with no damage
-    behind it goes on to main's last handler."""
+    behind it goes on to main's last handler. A held edit that is being replayed (`applied`) raises BadInput instead:
+    the edit is sound and waits for the file to be mended (apply_pending)."""
     @functools.wraps(fn)
     def run(*a, **kw):
         try:
             return fn(*a, **kw)
         except BadInput as e:
+            if kw.get("applied"):
+                raise
             return refuse(f"refused: {e}. Nothing was written")
         except (AttributeError, IndexError, KeyError, TypeError, ValueError) as e:
             if kw.get("state") is None and not STATE.exists():
@@ -1150,6 +1167,8 @@ def damage_refused(fn):
             found = state_damage(kw.get("state") if kw.get("state") is not None else read_state(required=True, fill=False)[0])
             if not found or os.environ.get("FOUNDRY_DEBUG") == "1":
                 raise
+            if kw.get("applied"):
+                raise BadInput(f"{STATE.name}: {damage_text(found)}") from e
             return refuse(f"refused: this command needs a part of {STATE.as_posix()} that cannot be read "
                           f"({type(e).__name__}): {damage_text(found)}. Nothing was written; fix it by hand (git diff "
                           "shows the last edit)")
@@ -1172,7 +1191,8 @@ def write_state(state, path=None):
             raise BadInput(f"{path.as_posix()} cannot be read ({e}), so it is not written over; fix it by hand") from e
         known = damage_marks(on_disk) if isinstance(on_disk, dict) else None
     check_shape(state, known)
-    write_whole(path, json.dumps(state, indent=1, ensure_ascii=False) + "\n")
+    # half a character that was in the file already goes back as the escape it came from: UTF-8 cannot hold it
+    write_whole(path, HALF.sub(lambda m: f"\\u{ord(m[0]):04x}", json.dumps(state, indent=1, ensure_ascii=False)) + "\n")
 
 
 def write_whole(path, text):
@@ -2968,8 +2988,13 @@ def fail_row(f):
 def page_split(state):
     """What the map shows and what it leaves to the page beside it: {"log": (the latest PAGE_ENTRIES, the older),
     "notes": ..., "failures": the closed ones ...}. The log and the notes are kept newest first; failures are
-    filed at the end of their list. The state itself is never trimmed."""
-    closed = [f for f in state.get("failures", []) if f.get("status", "open") not in ("open", "planned")][::-1]
+    filed at the end of their list, and the latest is the one closed last (`closed`, else the day it was filed), so an
+    old one fixed today is on the map. The state itself is never trimmed."""
+    def day(f):
+        m = re.match(r"\d{4}-\d\d-\d\d", f.get("closed") or f.get("at") or "")
+        return m[0] if m else ""
+    closed = sorted([f for f in state.get("failures", []) if f.get("status", "open") not in ("open", "planned")][::-1],
+                    key=day, reverse=True)
     return {k: (xs[:PAGE_ENTRIES], xs[PAGE_ENTRIES:]) for k, xs in
             (("log", state.get("log", [])), ("notes", state.get("notes", [])), ("failures", closed))}
 
@@ -5777,6 +5802,10 @@ def main(argv):
     try:
         with reading_once():
             return command(argv)
+    except BrokenPipeError:  # what read the output (`| head`) has gone: no file is at fault
+        with contextlib.suppress(Exception):
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())  # so the flush at exit does not fail again
+        return 1
     except Exception as e:
         if os.environ.get("FOUNDRY_DEBUG") == "1":
             raise

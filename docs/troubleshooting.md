@@ -341,6 +341,8 @@ An edit that does not touch the damaged part works and keeps it. One that needs 
 refused: this command needs a part of ~/myproject/docs/progress/state.json that cannot be read (AttributeError): state.failures is text ('zz'), not a list. Nothing was written; fix it by hand (git diff shows the last edit)
 ```
 
+An edit held during a freeze that needs the damaged part stays held, with the ones after it, and the next writing command tries again.
+
 ### A file "is not UTF-8"
 
 An editor saved the state or the roadmap in another encoding. For the state, every command stops with that line (exit 1) and writes nothing. For the roadmap it is a warning: the map is drawn without the road, and an edit that reads the roadmap (`decide ask`, `decide adopt`, `milestone sync`) is refused until it is saved as UTF-8.

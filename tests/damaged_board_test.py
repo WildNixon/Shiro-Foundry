@@ -335,6 +335,37 @@ def run_cases(board, tmp, root):
     check("... nor over a file that cannot be read", "not written over" in refusal(board.write_state, good) and state_file.read_text(encoding="utf-8") == '{"notes": [')
     put(good)
 
+    # half a surrogate pair: JSON can name one, and no UTF-8 file can hold it
+    odd = swapped(swapped(good, ("own_key",), "half \ud83d"), ("shift", "blocks", 0, "note"), "half \ud83d")
+    put(odd)
+    rc, out, _ = run("note", "--by", "MGR-1", "x")
+    check("half a character in the state is named, and an edit keeps it", rc == 0 and "state.shift.blocks[0].note is" in out
+          and disk()["own_key"] == odd["own_key"] and disk()["shift"] == odd["shift"], out)
+    put(good)
+    for argv in (["note", "--by", "MGR-1", "caf\udce9"], ["queue", "add", "--file", json.dumps(
+            {"id": "s9", "title": "t", "crew_max": 1, "blocks": [{"title": "half \ud83d"}]})]):
+        res = run(*argv)
+        check(f"... and `{argv[0]}` does not add one", res[0] == 2 and "half a character" in res[1] and disk() == good, res)
+    for path in (("updated",), ("usage", "reset"), ("usage", "points", 0, "at")):
+        put(swapped(good, path, "0001-01-01T00:00+00:00"))
+        check(f"a time in the year 1 in {path[0]} still draws", not fell(run("build")))
+
+    # edits held during a freeze wait for a damaged part to be mended: they are not marked as failed
+    put(good)
+    pending = board.pending_file()
+    pending.parent.mkdir(parents=True, exist_ok=True)
+    held = [{"id": f"h{i}", "at": "2030-01-10T12:00:00+00:00", "argv": ["note", "--by", "MGR-1", f"held {i}"]} for i in (1, 2)]
+    pending.write_text("".join(json.dumps(h) + "\n" for h in held), encoding="utf-8")
+    put({**good, "notes": "a page of notes"})
+    rc, out, _ = run("build")
+    check("a held edit that needs a damaged part stays held, with the reason", "state.notes is text" in out
+          and board.read_pending() == held and disk()["notes"] == "a page of notes", out)
+    put(good)
+    rc, out, _ = run("build")
+    check("... and is applied once the part is mended", [n["text"] for n in disk()["notes"][:2]] == ["held 2", "held 1"]
+          and not pending.exists(), out)
+    put(good)
+
     # 3. the gym's files
     keep = {f: f.read_bytes() for f in series.glob("*.json")}
     contract = board.CONTRACTS / "G1-artifacts.md"
@@ -396,6 +427,12 @@ def run_cases(board, tmp, root):
     os.environ["FOUNDRY_DEBUG"] = "1"
     check("... and the exception itself with FOUNDRY_DEBUG=1", isinstance(run("check")[2], RuntimeError))
     del os.environ["FOUNDRY_DEBUG"]
+
+    def closed(*a):
+        raise BrokenPipeError(32, "Broken pipe")
+    board.consistency = closed
+    rc, out, err = run("check")
+    check("output cut short by its reader (`| head`) blames no file", err is None and rc == 1 and "stopped:" not in out, (rc, out, err))
     board.consistency = real
 
     # 6. what a command reads and writes
@@ -432,6 +469,14 @@ def run_cases(board, tmp, root):
     check("... and the build names both files, which are committed together", f"and {older.name}" in out, out)
     check("... an open failure is never moved off the map", "it fails often" in text and "it fails often" not in rest)
     check("... and the state is not trimmed", disk() == big)
+    st = copy.deepcopy(big)
+    st["failures"][0]["closed"] = "2030-01-10"
+    put(st)
+    run("build")
+    check("... and the latest closed failure is the one closed last, however long ago it was filed",
+          "failed-0." in page.read_text(encoding="utf-8") and "failed-0." not in older.read_text(encoding="utf-8"))
+    put(big)
+    run("build")
     stamp = older.stat().st_mtime_ns
     os.utime(older, ns=(stamp - 10**10, stamp - 10**10))
     stamp = older.stat().st_mtime_ns

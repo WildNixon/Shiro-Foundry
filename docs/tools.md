@@ -335,7 +335,7 @@ The progress map: where the project is, kept by hand and checked against the gym
 
 The brief's keys: `warnings`, `at`, `tree`, `now`, `slot`, `shift`, `blocks`, `next_block`, `queue`, `crew`, `attention`, `recent_runs`, `usage`, `checkpoints`, `checkpoints_passed_earlier`, `failures_open`, `untriaged`, `research_review`, `blockers`, `decisions_open`, `release`, `held_edits`. Only in a project with a shared resource: `resource`, `counted_sweep`, `counted_unmarked`, `dev_not_counted`.
 
-**The page of older entries.** The map shows the latest `board.page_entries` (default 50) log entries, notes and closed failures. Older ones move to `progress-map-older.html` in the map's folder, and the map links it. The state keeps every entry. The page is rewritten only when what it says changes; commit it with the map.
+**The page of older entries.** The map shows the latest `board.page_entries` (default 50) log entries, notes and closed failures. Older ones move to `progress-map-older.html` in the map's folder, and the map links it. The state keeps every entry. The page is rewritten only when what it says changes; commit it with the map. The latest closed failure is the one closed last, not the one filed last.
 
 **Damaged input.** A key of the wrong kind in the state, a gym file cut short or a file that is not UTF-8 is a warning that names the part. The map is drawn without it, and nothing on disk is repaired. A lane whose newest run cannot be read has no verdict: an older PASS does not stand in for it. See [troubleshooting.md](troubleshooting.md#parts-of-the-state-cannot-be-read).
 
