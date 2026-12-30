@@ -251,21 +251,60 @@ def ask_id(argv):
     return got.opts.get("id", "").strip() if got.pos[:1] == ["ask"] else None
 
 
-def held_settled():
-    """{decision id: "answered" or "withdrawn"} of the held edits that settle one and have not failed: the user has
-    spoken, and the register says so once the edit is applied."""
-    out = {}
-    for h in read_pending():
+def held_settled(state):
+    """{decision id: "answered" or "withdrawn"} of the held edits that settle one of `state` and have not failed: the user
+    has spoken, and the register says so once the edit is applied. An edit held for another question under the same number
+    settles nothing here; nor does one of an earlier version, which kept no question, while an ask it held waits too."""
+    out, held = {}, read_pending()
+    unsure = any(ask_id(h.get("argv")) == "" for h in held)
+    for h in held:
         if h.get("failed") or h["argv"][:1] != ["decide"] or not all(isinstance(a, str) for a in h["argv"]):
             continue
-        pos = read_argv(h["argv"]).pos
+        pos, ref = read_argv(h["argv"]).pos, h.get("ref")
         if len(pos) == 2 and pos[0] in ("answer", "withdraw"):
-            out[pos[1]] = "answered" if pos[0] == "answer" else "withdrawn"
+            there = decision_at(state, pos[1].strip())
+            if there and (same_words(there.get("question"), ref.get("key")) if isinstance(ref, dict) else not unsure):
+                out[there["id"]] = "answered" if pos[0] == "answer" else "withdrawn"
     return out
+
+
+# {decision id: why} of the numbers that may mean another question than the one they were printed for, as this run's
+# replay or its look at an earlier version's asks found them
+TWO_WAYS = {}
+
+
+def two_ways(argv, state, held=()):
+    """Why an edit that names a decision by its id is refused once, or None: the number was printed for a held question
+    and is another one in the register, so the words of the user in it could land on a question the user was not asked."""
+    slot = ref_slot(argv)
+    if slot is None or slot[0] != "decision":
+        return None
+    did = str(argv[slot[1]]).strip()
+    for h in held:
+        if not h.get("failed") and ask_id(h.get("argv")) == did:
+            note_two_ways(h["argv"], state)
+    return f"refused: {TWO_WAYS[did]}" if did in TWO_WAYS else None
+
+
+def note_two_ways(argv, state):
+    """Keeps the number of a held `decide ask` in TWO_WAYS when `state`, the replay behind it, has another question there."""
+    did, question = ask_id(argv), read_argv(argv).opts.get("question", "")
+    there = decision_at(state, did)
+    if there is not None and not same_words(there.get("question"), question):
+        now = next((d.get("id") for d in state["decisions"] if isinstance(d, dict) and d.get("status", "open") == "open"
+                    and same_words(d.get("question"), question)), None)
+        TWO_WAYS[did] = (f"{did} was printed for a question held during the freeze, {question[:80]!r}, and is another one in the "
+                         f"register: {str(there.get('question') or '')[:80]!r}. "
+                         + (f"The held one is {now}: give {now} for it" if now else "The held one did not apply (board.py pending)")
+                         + f". When {did} is meant, run this again, after the freeze if there is one")
 
 
 OLD_HELD = ("an earlier version held it with no word of its question, and the roadmap or the register got new decisions "
             "since: which question {} was cannot be told. Look at board.py decide list, then make this edit by hand")
+
+
+OLD_NUMBER = ("an earlier version held questions without their numbers, so what {0} was printed for cannot be told. Look at board.py "
+              "decide list for the number of the question that is meant, and run this again, after the freeze if there is one")
 
 
 def road_before(when):
@@ -279,9 +318,11 @@ def name_old_asks(held, state):
     """Gives the edits held by an earlier version, in place, what this one keeps with them: a `decide ask` the id it
     printed when it was held (that version let the replay count again, so a row added to the roadmap since moved it), and
     an edit that names a decision the question it was given for. The ids are counted again as they were then: from the
-    register's entries and the roadmap's rows that were there before the first held ask. When the newer ones do not
-    agree with that count, the asks are filed as they come, and an edit that names one of them is marked failed: an
-    answer is given by hand sooner than to a question the user may not have been asked. True when anything changed."""
+    register's entries and the roadmap's rows that were there before the first held ask. An edit that names one of them is
+    marked failed when the newer ones do not agree with that count, or when a newer row may have stood there already,
+    not committed, and the numbers then were others: an answer is given by hand sooner than to a question the user may
+    not have been asked. The asks get the counted ids unless a newer row gives one to other words: then they are filed as
+    they come. True when anything changed."""
     todo, asks = [], []
     for h in held:
         argv = h.get("argv")
@@ -310,18 +351,32 @@ def name_old_asks(held, state):
         argv = h.get("argv")
         if not h.get("failed") and isinstance(argv, list) and argv[:2] == ["decide", "adopt"] and argv[2:3] and argv[2] in road:
             names.setdefault(argv[2], road[argv[2]]["what"])
-    late += [(k, r["what"]) for k, r in road.items() if since and k not in names and k not in then]
-    given = {}
-    for h in asks:
-        did = ask_id(h["argv"]) or next_decision_id([*names, *then, *given])
-        if did:
-            given[did] = read_argv(h["argv"]).opts.get("question", "")
-    sure = (len(given) == len(asks) and all(same_words(words, given.get(k)) for k, words in late)
-            and all(h["argv"][slot[1]].strip() in {*names, *given} for h, slot in todo if slot))
+    rows = [(k, r["what"]) for k, r in road.items() if since and k not in names and k not in then]
+
+    def count(there):
+        """{id: question} of the held asks, counted on from the ids that were there."""
+        got = {}
+        for h in asks:
+            did = ask_id(h["argv"]) or next_decision_id([*names, *then, *there, *got])
+            if did:
+                got[did] = read_argv(h["argv"]).opts.get("question", "")
+        return got
+    given = count([])
+    named = {h["argv"][slot[1]].strip() for h, slot in todo if slot} - {*names}
+    counted = len(given) == len(asks) and all(same_words(words, given.get(k)) for k, words in rows)
+    sure = counted and all(same_words(words, given.get(k)) for k, words in late) and named <= {*given}
+    for n in range(1, len(rows) + 1):  # the first n of the newer rows stood there, not committed; the others came after
+        other = count([k for k, _ in rows[:n]])
+        if named <= {*other} and all(same_words(words, other.get(k)) for k, words in rows[n:]) \
+                and any(not same_words(other[k], given.get(k)) for k in named):
+            sure = False
+    if not sure:
+        for did in {*given, *(k for k, _ in rows), *(k for k, _ in late)} - {*names}:
+            TWO_WAYS[did] = OLD_NUMBER.format(did)
     ids = iter(given)
     for h, slot in todo:
         if slot is None:
-            if sure:
+            if counted:
                 did = next(ids)
                 h["argv"] = h["argv"] if ask_id(h["argv"]) else ask_with_id(h["argv"], did)
             continue
@@ -377,6 +432,9 @@ def hold_edit(argv, now):
             name_old_asks(held, disk)
         sim = held_state(disk, held)
         kept = held_argv(argv)
+        why = two_ways(kept, sim, held)
+        if why:
+            return refuse(why)
         ref, why = held_ref(kept, disk, sim)
         if why:
             return refuse(why)
@@ -470,6 +528,10 @@ def apply_pending():
                     return done
                 except (Exception, SystemExit) as e:  # one bad line must not lose the others
                     rc = f"{type(e).__name__}: {e}"
+                if ask_id(h["argv"]):
+                    note_two_ways(h["argv"], state)
+                elif ask_id(h["argv"]) == "" and rc == 0:  # an earlier version's, filed under a number nobody was told
+                    TWO_WAYS[state["decisions"][0]["id"]] = OLD_NUMBER.format(state["decisions"][0]["id"])
                 if rc == 0:
                     done += 1
                     ref = h.get("ref") or {}

@@ -473,7 +473,7 @@ One held edit a line:
 
 A line of the file that cannot be read as a held edit is kept as it is and skipped; `board.py pending` shows it as `UNREADABLE line, kept and skipped`.
 
-Before 0.4.0 an ask was held without its id and an answer without its question. At the first writing command (or the next held edit) `board.py` works the ids out again from the register and the roadmap as they were when the ask was held, and writes them in. When decisions added since make that uncertain, the asks are filed and the answer is marked `failed`, to be given by hand.
+Before 0.4.0 an ask was held without its id and an answer without its question. At the first writing command (or the next held edit) `board.py` works the ids out again from the register and the roadmap as they were when the ask was held, and writes them in. When decisions added since make that uncertain, the asks are filed and the answer is marked `failed`, to be given by hand. That is also so when only some of the held questions have a new row: the row may have stood there, not committed, before the ask, and the numbers printed were others then.
 
 ### `handins-seen.json`
 

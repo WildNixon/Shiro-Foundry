@@ -680,7 +680,7 @@ def attention(state, lanes, crew, res, now):
                     "checkout until it ends" + (f" (if no counted run is going, end it: {OFFICE} freeze off --by \"<your line>\")"
                                                 if fz["stale"] else ""), "keeping"))
     from board_edits import held_settled  # here only: board_edits is built on this file
-    held = held_settled()
+    held = held_settled(state)
     for d in open_decisions(state):
         if d.get("id") in held:  # the user has spoken: open still, for whatever it gates, but not to be asked again
             out.append(("s-plan", "held", f"{d.get('id')} {held[d.get('id')]}, held until the freeze ends (board.py pending): "

@@ -317,6 +317,12 @@ The item the edit named was gone at the replay, or two items read the same, so i
 
 The user's answer is kept with the question it was given for, and is never applied to another. Usually the roadmap's row for D3 has other words than the held question, so the ask did not apply either. Run `board.py decide adopt D3` when the row is that question, then give the answer again with `board.py decide answer D3 --words "..."`. After an upgrade the reason may be `an earlier version held it with no word of its question`: look at `board.py decide list` for the question's number, and give the answer by hand.
 
+```
+refused: D3 was printed for a question held during the freeze, 'May we delete the old backups?', and is another one in the register: 'Which colour?'. The held one is D4: give D4 for it. When D3 is meant, run this again, after the freeze if there is one
+```
+
+Another question took the number while yours was held. Nothing was recorded. Give the answer to the number of the question the user answered.
+
 ### DEAD?
 
 ```

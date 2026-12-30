@@ -154,6 +154,39 @@ def held_asks(p):
           p.register() == {"Which colour?": ("D2", "open", "")} and not p.state()["blockers"] and [bool(h.get("failed")) for h in p.held()]
           == [True, True] and "is another question now" in out, (p.register(), out))
 
+    # the number of a held question is taken, and the user's answer comes after that: in the freeze, and as the first command
+    # after it, whose own replay gives the held question another number
+    for name in ("in the freeze", "after it"):
+        p.again()
+        p.freeze(True)
+        p.ask(BACKUPS)
+        s = p.state()
+        s["decisions"].insert(0, {"id": "D2", "asked": "2030-01-01T06:30+00:00", "by": "FDR-1", "question": "Which colour?", "status": "open",
+                                  "answer": ""})
+        p.write_state(**s)
+        if name == "after it":
+            p.freeze(False)
+        rc, out = p.answer("D2", "no, keep them")
+        new = (re.search(r"give (D\d+) for it", out) or ["", ""])[1]
+        check(f"an answer to a number that means two questions by now, {name}: refused, with the held one's number", rc == 2 and new
+              and p.state()["decisions"][0].get("answer") == "", out)
+        rc, out = p.answer(new, "no, keep them")
+        p.replay()
+        rc2, out2 = p.answer("D2", "blue")
+        got = p.register()
+        check(f"... and both can be answered by their own numbers, {name}", rc == rc2 == 0 and got["Which colour?"] == ("D2", "answered", "blue")
+              and got[BACKUPS][1:] == ("answered", "no, keep them"), (got, out, out2))
+
+    # the open list marks the question that was answered, not the one that took its number
+    p.again()
+    p.freeze(True)
+    p.ask(BACKUPS), p.answer("D2", "no")
+    s = p.state()
+    s["decisions"].insert(0, {"id": "D2", "asked": "2030-01-01T06:30+00:00", "by": "FDR-1", "question": "Which colour?", "status": "open", "answer": ""})
+    p.write_state(**s)
+    out = p.board("decide", "list", "--open")[1]
+    check("a question under the number of a held answer to another one still waits", "Which colour?" in out and "held until" not in out, out)
+
     # made directly, an id the roadmap or the register has is refused as before
     p.again()
     p.rows(("D2", BACKUPS))
@@ -171,14 +204,25 @@ def old_pending(p):
         p.pending.write_text("".join(json.dumps({"id": f"20300101T0800{i:02d}-aaaaaaaa", "at": at(i), "argv": a}) + "\n"
                                      for i, a in enumerate(argvs)), encoding="utf-8", newline="\n")
     pair = (ask(BACKUPS), ask(FRIDAY), answer("D3", "yes, go ahead"))
-    for name, rows in (("no row added", []), ("the first one's row", [("D2", BACKUPS)]),
-                       ("a row for each", [("D2", BACKUPS), ("D3", FRIDAY)])):
+    for name, rows in (("no row added", []), ("a row for each", [("D2", BACKUPS), ("D3", FRIDAY)])):
         p.again()
         write(*pair)
         p.rows(*rows)
         rc, out = p.replay()
         check(f"held by an earlier version, {name}: the ids are the ones it printed and the answer lands on its question",
               p.register() == {BACKUPS: ("D2", "open", ""), FRIDAY: ("D3", "answered", "yes, go ahead")}, (p.register(), out))
+    # the first one's row alone: it was added since (D3 is Friday), or it stood there before the ask, not committed, and
+    # that version printed D3 for the backups. The two look the same afterwards
+    p.again()
+    write(*pair)
+    p.rows(("D2", BACKUPS))
+    rc, out = p.answer("D3", "yes, go ahead")
+    reg = p.register()
+    check("held by an earlier version, the first one's row: the ids fit the roadmap, and the answer is kept, not guessed; nor is one "
+          "given in the same breath", rc == 2 and reg == {BACKUPS: ("D2", "open", ""), FRIDAY: ("D3", "open", "")}
+          and [h["argv"][1] for h in p.held()] == ["answer"] and "earlier version" in out, (reg, out))
+    rc, out = p.answer("D3", "yes, go ahead")
+    check("... and is given by hand after a look at the list", rc == 0 and p.register()[FRIDAY] == ("D3", "answered", "yes, go ahead"), out)
     for name, rows, took in (("a row in other words", [("D2", "The old backups")], None), ("another question under D2", [], "Which colour?")):
         p.again()
         write(*pair, answer("D2", "no"))

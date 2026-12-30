@@ -204,7 +204,8 @@ from board_facts import (  # noqa: E402
     attention, check_item, failure_for, loop_line, loop_open, loop_series, loop_values, loop_verdict, loops_of,
     open_decisions, pass_lanes, read_resource, read_roadmap, recent_runs, rr_window, untriaged, usage_stop)
 from board_edits import (  # noqa: E402
-    apply_pending, edit_state, gm_desk, held_settled, hold_edit, init_state, promote, read_inbox, read_pending, REF_WORDS)
+    apply_pending, edit_state, gm_desk, held_settled, hold_edit, init_state, promote, read_inbox, read_pending, ref_slot,
+    REF_WORDS, two_ways)
 from board_render import build, drawn_name, MapNotDrawn  # noqa: E402
 
 PARTS = (board_state, board_facts, board_edits, board_render)
@@ -523,7 +524,7 @@ def decide_list(args):
     decs = [d for d in state.get("decisions") or [] if isinstance(d, dict)]
     shown = open_decisions(state) if "--open" in args else decs
     print(f"{len(shown)} decision(s)" + (" open" if "--open" in args else f", {len(open_decisions(state))} open"))
-    held = held_settled()
+    held = held_settled(state)
     for d in shown:
         tail = (f" -> {d.get('answer')}" if d.get("status") == "answered" else
                 f" (taken back by the user: \"{d['taken_back']}\"; the answer was: {d.get('answer')})" if d.get("taken_back") else
@@ -682,6 +683,10 @@ def write_command(cmd, argv):
             sweeps = counted_holds()  # again, now that no freeze can begin: one set since main() looked wins
             if not sweeps:
                 apply_pending()
+                names_decision = cmd in EDITS and (ref_slot(argv[1:]) or ("",))[0] == "decision"
+                why = names_decision and two_ways(argv[1:], read_state(required=True, fill=False)[0], read_pending())
+                if why:  # the number this edit names became another question in the replay just made
+                    return refuse(why)
                 rc = (init_state() if cmd == "init" else promote() if cmd == "promote" else
                       edit_state(argv[1:]) if cmd in EDITS else 0)
                 if rc and cmd in EDITS + ("init",):
