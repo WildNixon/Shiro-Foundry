@@ -5,10 +5,10 @@
 
 Each tool's `selftest` and each file under tests/ and hooks/test_*.py runs in its own process with the same
 interpreter. A tool's own cases are in tests/<tool>_selftest.py: that file runs once, through its tool, and one with
-named parts (PARTS) as an entry for each. Every one works in temp folders only. The longest start first, so the whole run takes about as long as
-its longest entry, which the last line names. An entry that waits on real seconds (TIMED) takes two of the N places
-while it runs, and rq.py's selftest (ALONE) all but one, so a full machine does not make them fail. Lines print in a
-fixed order whatever the order the entries end in. Exit 1 when any failed.
+named parts (PARTS) as an entry for each. Every one works in temp folders only. The longest start first, so the whole
+run takes about as long as its longest entry, which the last line names. An entry that waits on real seconds (TIMED)
+takes two of the N places while it runs, and rq.py's selftest (ALONE) all but one, so a full machine does not make them
+fail. Lines print in a fixed order whatever the order the entries end in. Exit 1 when any failed.
 """
 
 import os
