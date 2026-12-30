@@ -117,7 +117,8 @@ class Desk:
         # worktree; for any other root (the selftest's scratch project), that root's own office
         self.badges = off.office_dir() if root == ROOT else root / paths.get("office", "out/foundry")
         self.office = self.badges / "gm"
-        self.state_path = root / paths.get("state", "docs/progress/state.json")
+        self.state_rel = str(paths.get("state", "docs/progress/state.json")).replace("\\", "/")
+        self.state_path = root / self.state_rel
         self.handoff = root / paths.get("handoff", "docs/handoff")
         self.tools = Path(__file__).resolve().parent if root == ROOT else root / paths.get("tools", "scripts/foundry")
         self.usage_stop = prof.get("limits", {}).get("usage_stop", off.prof().get("limits.usage_stop"))
@@ -134,10 +135,18 @@ class Desk:
         return hit.group(0) if hit else None
 
     def state(self) -> dict:
+        """The state as the map reads it: a damaged entry stops nothing, and `damaged` has a line for each."""
+        self.damaged = []
         try:
-            return json.loads(self.state_path.read_text(encoding="utf-8-sig"))
-        except Exception:
+            raw = json.loads(self.state_path.read_text(encoding="utf-8-sig"))
+        except Exception as e:
+            if self.state_path.exists():
+                self.damaged = [f"{self.state_rel} cannot be read ({type(e).__name__}): the shift, the queue, the failures and "
+                                "the decisions are missing here; fix it by hand"]
             return {}
+        import board_state  # here only: a part of the board, which loads this file in turn
+        state, self.damaged = board_state.readable_state(raw, self.state_rel)
+        return state
 
     def read(self, name: str) -> list:
         return off.jsonl(self.office / name)[0]  # the one reader: a line that cannot be read is skipped
@@ -288,11 +297,12 @@ def alignment(d: Desk, st: dict, g: dict) -> dict:
         for b in s.get("blocks") or []:
             if b.get("status") in ("done", "skipped"):
                 continue
-            ids = set(pat.findall(b.get("title", "") + " " + b.get("done_when", ""))) & all_ids
+            title = b.get("title") or ""  # a drafted shift's file may hold a null, as the state may
+            ids = set(pat.findall(title + " " + (b.get("done_when") or ""))) & all_ids
             for i in ids:
-                named.setdefault(i, []).append(f"{s.get('id')} {b.get('title', '')[:40]}")
+                named.setdefault(i, []).append(f"{s.get('id')} {title[:40]}")
             if not ids:
-                loose.append({"shift": s.get("id"), "where": s["where"], "block": b.get("title", ""), "hours": hours(b.get("time", ""))})
+                loose.append({"shift": s.get("id"), "where": s["where"], "block": title, "hours": hours(b.get("time", ""))})
     return {"unowned": sorted(open_ids - set(named)), "loose": loose, "named": named}
 
 
@@ -438,6 +448,7 @@ def pulse(d: Desk, with_goal=True) -> dict:
                             "closes the loop, or the user raises its cap")
     if len(fl["decisions_open"]) > 0:
         todo.append(f"{len(fl['decisions_open'])} decision(s) wait on the user: " + ", ".join(fl["decisions_open"]))
+    todo += d.damaged
     return {"at": stamp(), "goal": {k: v for k, v in g.items() if k != "lines"}, "goal_lines": g.get("lines", []),
             "alignment": al, "flow": fl, "size": sz, "todo": todo, "desk": {"at_desk": here, "why": desk}}
 

@@ -62,6 +62,7 @@ Run `gm.py pulse`, and post `office.py progress`, at the start of each slot, aft
 | A backlog of planned failures | Order a fix round for the ones that block a line of the goal; propose dropping the ones that block nothing |
 | A loop of rounds stands at STOP | No round more. Ask the manager for its plan on the failure the STOP filed: another approach, a smaller job, or `rounds close`. Only the user raises the cap: escalate that, and `board.py rounds cap` takes their own words, never your ruling |
 | No commit for hours | Read the roster for STALE or OVERDUE. A loop (the same bar failed twice) is stopped and written up as a proposal, not tried a third time |
+| A damaged part of the state (`state.json: decisions[0] ...`) | Have the manager mend it by hand (`git diff` shows the last edit) before you act on the counts above it |
 | Usage is near the stop | Start nothing that would cross it, and tell the manager so. The stop is the user's: only they raise it |
 | (Not in the pulse's list: read `office.py roster` each time.) A seat is empty, or held by a session whose job is done, while a block waits | Ask the manager for its rotation line (retired, fresh seats, seats the next block needs: the manager's `references/rotation.md`). If the pool is short, put the one ask to the user yourself, with the number of sessions to open. You retire and hire no one: the manager does |
 | Decisions wait on the user | Bring them together, your recommendation first, one line on what each option costs |

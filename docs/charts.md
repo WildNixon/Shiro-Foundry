@@ -174,7 +174,7 @@ python scripts/foundry/plan_flow.py new store --title "The store" --question "On
 
 ```
 wrote ~/myproject/docs/flow/store.plan.toml
-next: write its stages, steps and decisions, then `plan_flow.py selftest store` and `plan_flow.py build store`
+next: write its stages, steps and decisions, then `plan_flow.py selftest store` and `plan_flow.py build store --by "<your line>"`
 ```
 
 `new` writes the file from a template whose comments explain each key. NAME is lower-case letters, digits and dashes. In the main checkout, `new` and `build` take the manager's badge or the founder's; in a worktree no badge is asked.

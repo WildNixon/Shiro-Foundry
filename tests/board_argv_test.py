@@ -50,15 +50,15 @@ FORMS = [
     ("fail", ["set", "F001"], {"status": "fixed", "note": "done"}, [], None),
     ("rr", [], {"kind": "review", "by": "TMP-1 x", "topic": "t", "finding": "a | b", "action": "c"}, [], None),
     ("decide", ["ask"], {"by": "FDR-1", "question": "Which?", "options": "a | b", "asked-by": "MGR-3"}, [], None),
-    ("decide", ["answer", "D1"], {"words": WORDS, "said-in": "local_1"}, [], None),
-    ("decide", ["withdraw", "D1"], {"note": "no longer"}, [], None),
+    ("decide", ["answer", "D1"], {"words": WORDS, "said-in": "local_1"}, [], ("decision", "D1", "q")),
+    ("decide", ["withdraw", "D1"], {"note": "no longer"}, [], ("decision", "D1", "q")),
     ("log", ["add"], {"by": "MGR-1", "title": "t", "done": "a | b", "verdicts": "G1 PASS", "commits": SHA}, [], None),
     ("now", [], {"headline": "h", "position": "p", "tree": SHA}, [], None),
     ("rota", ["set"], {"date": "2030-01-02", "slot": "day", "shift": "Q1", "note": "n"}, [], None),
     ("rota", ["slots"], {"rr-min": "60"}, [], None),
     ("checkpoint", ["add"], {"lane": "G2", "milestone": "M1", "block": "2", "note": "n"}, [], ("block", "2", "second block")),
     ("checkpoint", ["set", "G1"], {"builder": "EMP-3", "grader": "EMP-4"}, [], None),
-    ("blocker", ["add"], {"what": "w", "owner": "the user", "needs": "D1"}, [], None),
+    ("blocker", ["add"], {"what": "w", "owner": "the user", "needs": "D1"}, [], ("decision", "D1", "q")),
     ("blocker", ["rm", "2"], {"note": "gone", "by": "MGR-1"}, [], ("blocker", "2", "second blocker")),
     ("checklist", ["add", "a line"], {}, [], None),
     ("checklist", ["done", "2"], {}, [], ("checklist", "2", "second line")),
@@ -188,6 +188,12 @@ def main():
                       and at in [*got.pos_at, *got.opt_at.values()], (argv, ref))
                 # the list has moved on by the time of the replay: the number is written back at that argument alone
                 moved = copy.deepcopy(state)
+                if kind == "decision":  # its question is filed under another id by then, and its own names another
+                    moved["decisions"] = [{"id": "D1", "question": "another", "status": "open"}, {**state["decisions"][0], "id": "D2"}]
+                    out, why = board.replay_argv(line["argv"], ref, moved)
+                    check(f"{what}: at the replay only that argument is written again, with the question's id then",
+                          why is None and [(i, b) for i, (a, b) in enumerate(zip(line["argv"], out)) if a != b] == [(at, "D2")], (why, out))
+                    continue
                 where = moved["shift"]["blocks"] if kind == "block" else moved["queue" if kind == "queue-at" else
                                                                                {"blocker": "blockers"}.get(kind, kind)]
                 where.insert(0, copy.deepcopy(where[-1]) | {"title": "new", "id": "Q0", "what": "new"}

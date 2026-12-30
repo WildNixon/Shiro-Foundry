@@ -117,6 +117,20 @@ def read_json(path):
         return None
 
 
+STATE_PARTS = ("shift", "queue", "decisions", "failures", "milestones", "usage")  # what audit and push new read of the state
+
+
+def read_state(P):
+    """(the state, a line for each damaged place in the parts read here), by the board's own reading of it, so a damaged
+    entry stops nothing and none is passed over in silence; (None, []) when it is missing, and one line when it is there
+    and is not JSON."""
+    raw = read_json(P.path("state"))
+    if raw is None:
+        return None, [f"{P.rel('state')} cannot be read: fix it by hand"] if P.path("state").exists() else []
+    import board_state  # here only: init and doctor run without it
+    return board_state.readable_state(raw, P.rel("state"), *STATE_PARTS)
+
+
 # ---------------------------------------------------------------------------------------------------------- init
 
 def set_toml_value(text, section, key, value):
@@ -486,6 +500,9 @@ def cmd_doctor(argv):
     code, _, _ = git(root, "rev-parse", "--verify", "--quiet", mb + "^{commit}")
     if code not in (0, 1):
         say("note", f"not a git repository here: cannot check that main_branch ({mb}) names a branch")
+    elif code == 1 and git(root, "symbolic-ref", "--short", "HEAD")[1].strip() == mb:  # the branch is there, unborn
+        say("PROBLEM", f"main_branch ({mb}) has no commit yet, so no badge can be cut from it: make the first commit, then "
+                       "run doctor again")
     elif code == 1:
         say("PROBLEM", f"main_branch ({mb}) names a ref git cannot find here: every hand-in but the manager's reads NOT "
                        "READY. Set main_branch in the profile to the branch every badge is cut from")
@@ -633,7 +650,8 @@ def audit(P, at=None):
             seen.setdefault(r["id"], 0)
             seen[r["id"]] += 1
         F["duplicate_ids"] = sorted(i for i, n in seen.items() if n > 1)
-    state = read_json(P.path("state"))
+    state, damaged = read_state(P)
+    out["problems"] += damaged
     if state is None:
         out["not_read"].append(f"{P.rel('state')}: missing or not valid JSON")
         state = {}
@@ -822,7 +840,10 @@ def cmd_push(argv):
     if path.exists():
         print(f"refused: {path} exists")
         return 2
-    state = read_json(P.path("state")) or {}
+    state, damaged = read_state(P)
+    state = state or {}
+    for line in damaged:
+        print(f"  ! {line}")
     usage = state.get("usage") or {}
     pts = usage.get("points") or []
     stop = usage.get("stop", P.get("limits.usage_stop"))

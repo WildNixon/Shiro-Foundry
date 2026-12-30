@@ -23,9 +23,10 @@ The state file (`paths.state`, default `docs/progress/state.json`) is edited onl
 
 Each takes only its own options, sets `updated`, keeps the file's format and rebuilds the map. Exit 0: written, or held during a freeze. Exit 1: there is no state file (`run board.py init first`: founding is the founder's). Exit 2: the command cannot be read or names something the state does not have. Exit 3: a rule refuses it. Exit 4: held under a hold that looks dead. Exit 5: not held, run it again. A bare `--` ends the options, so a text may start with `--`.
 
-**An edit held during a freeze** (`recovery.md`) is kept in `<office>/pending-state.jsonl` and replayed after it. Three things to know when you make one:
+**An edit held during a freeze** (`recovery.md`) is kept in `<office>/pending-state.jsonl` and replayed after it. Four things to know when you make one:
 
 - A number that names an item (`blocker rm 2`, `checklist done 2`, `block 3 done`, `checkpoint add --block 3`, `queue move <id> 2`, `queue add --at 2`) is read against the state as it is written, the list `board.py check` prints, and held as the item itself: the blocker's or line's text, the block's title, the queued shift's id. An item that a held edit adds has no number until it is applied.
+- A held `decide ask` keeps the id it printed, and a held `decide answer` or `withdraw` (and `blocker add --needs`) the question it names: an answer never lands on another question. `decide list --open` shows a decision whose answer is held as `answered, held until the freeze ends`: do not ask the user again.
 - The edit is checked against the state as it will be after the edits already held. A second `blocker rm` of the same blocker is refused at once (exit 2).
 - At the replay each edit finds its item again. One whose item is gone, or cannot be told from another, stays in the file with the reason (`board.py pending` prints `FAILED: ...`), and the later ones are still applied. Make that edit by hand if it is still wanted, then delete the file.
 
@@ -160,7 +161,7 @@ Newest first: `date`, `time`, `slot` (the rota slot's id), `title`, `by` (the ba
 
 ## `now`
 
-`headline`, `position` and `tree` (the last code commit), set by `board.py now`. `--tree auto` takes the last commit on the branch that is not only records (the map's files, reports, notes, run records); a sha is checked against git.
+`headline`, `position` and `tree` (the last code commit), set by `board.py now`. `--tree auto` takes the last commit on the branch that is not only records (the map's files, the road graph's two files, reports, notes, run records); a sha is checked against git.
 
 ## `tooling_known`
 

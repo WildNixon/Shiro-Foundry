@@ -274,6 +274,8 @@ Do not run the edit again, and keep no list of your own. During a freeze `board.
 
 An edit that names an item by its number is held by what the item is (the text in parentheses above), so a list that changes meanwhile does not send it to the wrong item. The number is read against the state as it is written: the list `board.py check` prints during the freeze.
 
+The same holds for a question. A held `decide ask` keeps the id it printed, and a held `decide answer` keeps the question it answers. `decide list --open` and `brief` show a decision whose answer is held as `answered, held until the freeze ends`: do not ask the user again.
+
 ### An edit refused while others are held
 
 ```
@@ -308,6 +310,12 @@ python scripts/foundry/board.py pending
 ```
 
 The item the edit named was gone at the replay, or two items read the same, so it could not be told which one was meant. That one edit is kept with its reason; the later ones were applied. Decide whether the edit is still wanted, make it by hand if so, then delete the file the message names. A line marked FAILED is not tried again.
+
+```
+  ! a held edit did not apply (it was held for the decision D3, 'May we delete the old backups?', and the register has no such question) and stays in pending-state.jsonl: {...}
+```
+
+The user's answer is kept with the question it was given for, and is never applied to another. Usually the roadmap's row for D3 has other words than the held question, so the ask did not apply either. Run `board.py decide adopt D3` when the row is that question, then give the answer again with `board.py decide answer D3 --words "..."`. After an upgrade the reason may be `an earlier version held it with no word of its question`: look at `board.py decide list` for the question's number, and give the answer by hand.
 
 ### DEAD?
 
@@ -429,7 +437,7 @@ D1 withdrawn (adopted from docs/ROADMAP.md, which no longer names it)
 
 ```
 ! docs/ROADMAP.md: the decisions row(s) D5 open like a row and were not read (a missing cell, or a pipe inside a cell: write it another way); the tools do not know these decisions.
-! docs/ROADMAP.md has more than one decision row for D4: the last one is read; give each its own id.
+! docs/ROADMAP.md has more than one decision row for D4: the first one is read; give each its own id.
 ```
 
 `flow.py selftest` fails on the same rows and names each by its line. Close every cell with a pipe, write a pipe inside a cell as `\|`, and give each row its own id.
@@ -786,6 +794,7 @@ An agent that sees this message stops and tells the user: the profile is the fou
 | `paths.flow_out (out/flow) is not git-ignored` | Every build would dirty the tree | Add `/out/flow/` to `.gitignore` |
 | `git.worktrees (.claude/worktrees) is not git-ignored` | The first crew worktree would make the main checkout read as dirty to a counted run | Run `founder.py init` again (it adds the line), or add `/.claude/worktrees/` to `.gitignore` |
 | `Python's bytecode (scripts/foundry/__pycache__) is not git-ignored` | Running a tool leaves untracked files, and a counted run is refused on one | Run `founder.py init` again (it adds the line), or add `__pycache__/` to `.gitignore` |
+| `main_branch (main) has no commit yet` | A new repository: there is nothing to cut a badge's branch from | Make the first commit, then run doctor again |
 | `state docs/progress/state.json is missing` | Not founded yet | `founder.py init` (it runs `board.py init`) |
 | `state ... is not valid JSON` | The file was damaged by a hand edit | Restore it from git; edit only through `board.py` |
 | `roadmap docs/ROADMAP.md is missing` | Not founded yet | `founder.py init` writes a starter |
