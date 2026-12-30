@@ -112,45 +112,50 @@ def jfile(d):
 
 
 def read_j(d):
-    f = jfile(d)
-    if not f.exists():
-        return []
-    out = []
-    for l in f.read_text(encoding="utf-8").splitlines():
-        try:
-            if l.strip():
-                out.append(json.loads(l))
-        except ValueError:  # a torn line never stops the journal
-            continue
-    return out
+    return fp.read_jsonl(jfile(d))[0]  # a damaged line never stops the journal: main() and facts() say it was left out
 
 
 def append_j(d, ev):
     """Call under office.locked(d)."""
-    f = jfile(d)
-    prefix = ""
-    if f.is_file() and f.stat().st_size > 0:
-        with open(f, "rb") as rh:
-            rh.seek(-1, 2)
-            if rh.read(1) != b"\n":
-                prefix = "\n"
-    with open(f, "a", encoding="utf-8", newline="\n") as fh:
-        fh.write(prefix + json.dumps(ev, ensure_ascii=False) + "\n")
+    fp.append_jsonl(jfile(d), ev)
     return ev
 
 
+NEEDS = {"add": ("by", "kind", "what"), "plan": ("by",), "carry": (), "status": ("set",), "approve": ("by",),
+         "ready": (), "end": ("by",)}  # the texts each event cannot be read without; all of them need "at"
+TEXTS = ("by", "kind", "what", "set", "role", "fix", "where", "src", "files", "how", "owner", "note", "commit", "of",
+         "words", "file")
+
+
+def sound(e):
+    """Whether fold can read this event: the fields it needs are there, and each field is of its kind. An event of a
+    kind this tool does not know is sound: fold passes it by."""
+    if not isinstance(e, dict):
+        return False
+    ev = e.get("ev")
+    if not isinstance(ev, str) or ev not in NEEDS:
+        return isinstance(ev, str)
+    stamp = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 4.1e9  # noqa: E731
+    texts = lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)  # noqa: E731
+    ids, origin = e.get("ids", []), e.get("origin")
+    return (stamp(e.get("at")) and all(k in e for k in NEEDS[ev]) and all(isinstance(e.get(k, ""), str) for k in TEXTS)
+            and stamp(e.get("end", None if ev == "end" else 0))
+            and isinstance(ids, list) and all(type(n) is int for n in ids)
+            and all(e.get(k) is None or texts(e[k]) for k in ("carry", "to"))
+            and (origin is None or (isinstance(origin, dict) and texts([origin.get("crew"), origin.get("id")]))))
+
+
 def fold(events):
-    """(entries by number, ready events, end events, skipped add count) from the journal's events, in order."""
+    """(entries by number, ready events, end events, skipped event count) from the journal's events, in order."""
     entries, readies, ends, skipped = {}, [], [], 0
     named = lambda e: [entries[n] for n in e.get("ids", []) if n in entries]  # noqa: E731
     for e in events:
-        ev = e.get("ev")
+        if not sound(e):
+            skipped += 1
+            continue
+        ev = e["ev"]
         if ev == "add":
-            try:
-                at, by, kind, what = e["at"], e["by"], e["kind"], e["what"]
-            except KeyError:
-                skipped += 1
-                continue
+            at, by, kind, what = e["at"], e["by"], e["kind"], e["what"]
             n = len(entries) + 1
             entries[n] = {"n": n, "id": f"J{n}", "at": at, "by": by, "role": e.get("role", ""),
                           "kind": kind, "what": what, "fix": e.get("fix", ""), "where": e.get("where", ""),
@@ -167,7 +172,7 @@ def fold(events):
                     x["carry"] = e["carry"]
         elif ev == "carry":
             for x in named(e):
-                x["carry"], x["carry_note"], x["touched"] = e.get("to", []), e.get("note", ""), e["at"]
+                x["carry"], x["carry_note"], x["touched"] = e.get("to") or [], e.get("note", ""), e["at"]
         elif ev == "status":
             for x in named(e):
                 st = e["set"]
@@ -251,8 +256,11 @@ def facts(d, state, now, events=None):
     """Where the journal stands at `now`: the shift's end and the plan's due time, the entries with no plan, the
     planned ones the user has not approved, and one word: OPEN (not due yet), DUE (past due and not ready), READY
     (the plan file is written and waits for the user) or APPROVED (ready, and nothing waits for the user)."""
-    events = read_j(d) if events is None else events
+    damaged = []
+    if events is None:
+        events, damaged = fp.read_jsonl(jfile(d))
     entries, readies, ends, skipped = fold(events)
+    skipped += len(damaged)
     # drop entries stamped in the future (a clock step back) but keep their numbers stable
     future = [n for n, x in entries.items() if x["at"] > now]
     for n in future:
@@ -294,7 +302,7 @@ def warnings(d, state, now, manager_on=True):
         f = facts(d, state, now)
     except Exception as e:  # the journal never breaks the check
         return [f"The shift journal cannot be read ({type(e).__name__}: {e}); run `{P.tool('journal.py')} due`."]
-    skipped_warn = ([f"The shift journal has {f['skipped']} malformed add line(s); run `{P.tool('journal.py')} due`."]
+    skipped_warn = ([f"The shift journal has {f['skipped']} malformed line(s), left out; run `{P.tool('journal.py')} due`."]
                      if f.get("skipped") else [])
     if now < f["due"] or f["state"] == "APPROVED":
         return skipped_warn
@@ -357,12 +365,9 @@ def read_pack(path, crew=""):
     if not p.is_file():
         return [], f"{path}: no such file yet"
     rows = []
-    for l in p.read_text(encoding="utf-8").splitlines():
-        try:
-            r = json.loads(l) if l.strip() else None
-        except ValueError:
-            continue
-        if isinstance(r, dict) and r.get("id") and r.get("what"):
+    for r in fp.read_jsonl(p)[0]:
+        if isinstance(r.get("id"), (str, int)) and r["id"] and r.get("what"):
+            r["id"] = str(r["id"])  # as `take` writes it in the origin, so a lesson taken is known again
             r["crew"] = str(r.get("crew") or crew)
             if r["crew"] and r["crew"] != me():
                 rows.append(r)
@@ -371,7 +376,8 @@ def read_pack(path, crew=""):
 
 def waiting(events, sources=None):
     """(the lessons other crews carried here that this journal has not taken, notes on sources not read)."""
-    taken = {(e["origin"].get("crew"), e["origin"].get("id")) for e in events if e.get("ev") == "add" and e.get("origin")}
+    taken = {(e["origin"].get("crew"), e["origin"].get("id")) for e in events
+             if sound(e) and e["ev"] == "add" and e.get("origin")}
     out, notes = [], []
     for crew, path in (sources if sources is not None else [(c, p) for c, ps in lessons().items() for p in ps]):
         rows, why = read_pack(path, crew)
@@ -664,7 +670,7 @@ def due_text(f, now):
         head += f"; {'in ' + office.ago(left) if left > 0 else office.ago(-left) + ' ago'}"
     lines = [head]
     if f.get("skipped"):
-        lines.append(f"  {f['skipped']} journal line(s) skipped (malformed add)")
+        lines.append(f"  {f['skipped']} journal line(s) skipped (malformed)")
     if f["unplanned"]:
         lines.append(f"  no plan yet: {ids_text(f['unplanned'])}")
     if f["pending"]:
@@ -738,7 +744,7 @@ def cmd_take(a, d, now):
                                        f"({r['result']})" if r.get("result") else "",
                                        f"Here: {form}" if form else "", f"Note: {r['note']}" if r.get("note") else "") if t)
             where = r.get("target") or r.get("where") or ""
-            where = ", ".join(where) if isinstance(where, list) else str(where)
+            where = ", ".join(str(w) for w in where) if isinstance(where, list) else str(where)
             kind = r.get("kind") if r.get("kind") in KINDS else "improvement"
             n += 1
             append_j(d, {"at": now, "ev": "add", "by": rec["id"], "role": rec["role"], "kind": kind,
@@ -1326,6 +1332,11 @@ def main(argv):
     a = p.parse_args(argv[1:])
     fn = {"add": cmd_add, "mine": cmd_mine, "show": cmd_show, "plan": cmd_plan, "set": cmd_set, "due": cmd_due,
           "ready": cmd_ready, "approve": cmd_approve, "carry": cmd_carry, "take": cmd_take}[a.cmd]
+    f = jfile(office.office_dir())
+    damaged = fp.read_jsonl(f)[1]
+    if damaged:  # on stderr, so --json stays JSON
+        print(f"journal: {len(damaged)} damaged line(s) of {f} left out: " + "; ".join(damaged[:5])
+              + ("; ..." if len(damaged) > 5 else ""), file=sys.stderr)
     try:
         return fn(a, office.office_dir(), office.now_ts())
     except office.Refused as e:
@@ -1334,4 +1345,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(fp.guarded("journal.py", main, sys.argv))

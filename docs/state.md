@@ -502,7 +502,7 @@ touched: src
 {"at": 1795554965.6, "ev": "approve", "by": "MGR-1", "ids": [1], "words": "Yes, fix J1 next slot."}
 ```
 
-An entry's id is its place among the `add` events: the first is `J1`.
+An entry's id is its place among the `add` events that can be read: the first is `J1`. A damaged line is left out and named by every `journal.py` command; a new event always starts on a fresh line.
 
 Under `journal/`:
 

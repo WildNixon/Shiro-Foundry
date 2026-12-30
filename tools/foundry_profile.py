@@ -22,8 +22,9 @@ In code:
     P.skill("employee")              # the skill name a brief tells a hire to load
 
 Environment overrides (tests and odd layouts): FOUNDRY_ROOT (the checkout), FOUNDRY_MAIN (the main checkout),
-FOUNDRY_PROFILE (the toml file), FOUNDRY_<SECTION>_<KEY> for any scalar key, e.g. FOUNDRY_PATHS_OFFICE, and
-FOUNDRY_LOCK_WAIT (seconds a command waits for a lock on a shared file; default 20).
+FOUNDRY_PROFILE (the toml file), FOUNDRY_<SECTION>_<KEY> for any scalar key, e.g. FOUNDRY_PATHS_OFFICE,
+FOUNDRY_LOCK_WAIT (seconds a command waits for a lock on a shared file; default 20), and FOUNDRY_DEBUG=1 (the
+traceback of an error no tool expected, which is one line without it).
 Standard library only; Python 3.11 or newer (tomllib).
 """
 
@@ -37,6 +38,7 @@ import sys
 import tempfile
 import time
 import tomllib
+import traceback
 from pathlib import Path
 
 VERSION = "0.3.0"
@@ -366,6 +368,52 @@ def atomic_write(path, text, keep_mode=True):
         raise
 
 
+def read_jsonl(path):
+    """(rows, notes) of a file with one JSON object a line: the objects in order, and one note, "line N: ...", for
+    each line that is not a JSON object (cut off, not UTF-8, another kind of value), which is left out. Blank lines
+    are neither. A missing file is ([], [])."""
+    try:
+        raw = Path(path).read_bytes()
+    except FileNotFoundError:
+        return [], []
+    rows, notes = [], []
+    # split at the newline alone: str.splitlines() would also cut a line at a U+2028 inside its text
+    for n, line in enumerate(raw.split(b"\n"), 1):
+        if not line.strip():
+            continue
+        try:
+            v = json.loads(line.decode("utf-8-sig" if n == 1 else "utf-8"))
+        except UnicodeDecodeError:
+            notes.append(f"line {n}: not UTF-8 text")
+        except (ValueError, RecursionError):
+            notes.append(f"line {n}: not JSON (cut off or damaged)")
+        else:
+            if isinstance(v, dict):
+                rows.append(v)
+            else:
+                notes.append(f"line {n}: a JSON {type(v).__name__}, not an object")
+    return rows, notes
+
+
+def append_jsonl(path, obj):
+    """Add one object as the last line of a line file, on disk before this returns. A file whose last line was cut
+    off gets a newline first, so the new line is never glued to it. Call it holding the file's lock."""
+    path = Path(path)
+    data = (json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+b") as fh:
+        if fh.seek(0, os.SEEK_END):
+            fh.seek(-1, os.SEEK_END)
+            if fh.read(1) != b"\n":
+                data = b"\n" + data
+        fh.write(data)
+        fh.flush()
+        try:
+            os.fsync(fh.fileno())
+        except OSError:  # a file system without fsync: the line is written all the same
+            pass
+
+
 def _run_git(args, cwd):
     try:
         r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=20)
@@ -619,6 +667,40 @@ def arguments(parser, *names):
         parser.add_argument(name.rstrip("!?"), **more)
 
 
+def _file_in_hand(e):
+    """The data file an error is about: the one the system names, else the last one the failing code held in a
+    variable, innermost call first. None when there is none to name."""
+    if isinstance(e, OSError) and isinstance(e.filename, (str, bytes, os.PathLike)):
+        return os.fsdecode(e.filename)
+    for frame, _ in reversed(list(traceback.walk_tb(e.__traceback__))):
+        for v in reversed(list(frame.f_locals.values())):
+            try:
+                if isinstance(v, Path) and v.suffix != ".py" and v.is_file():
+                    return str(v)
+            except (OSError, ValueError):
+                continue
+    return None
+
+
+def guarded(tool, main, *args):
+    """A tool's main(), with the last resort for an error it did not foresee: one line on stderr that names the file
+    in hand and the place in the code, and exit code 2. FOUNDRY_DEBUG=1 prints the traceback before it."""
+    try:
+        return main(*args)
+    except Exception as e:  # noqa: BLE001 - this is the last resort
+        if os.environ.get("FOUNDRY_DEBUG") == "1":
+            traceback.print_exc()
+        here = Path(__file__).resolve().parent
+        mine = [s for s in traceback.extract_tb(e.__traceback__)
+                if s.filename != __file__ and Path(s.filename).resolve().parent == here]
+        at = f" at {Path(mine[-1].filename).name} line {mine[-1].lineno}" if mine else ""
+        f = _file_in_hand(e)
+        what = " ".join(f"{type(e).__name__}: {e}".split())[:300]
+        print(f"{tool}: stopped by an error it did not expect{at}" + (f", with {f} in hand" if f else "")
+              + f": {what}. FOUNDRY_DEBUG=1 prints the traceback.", file=sys.stderr)
+        return 2
+
+
 class Cases:
     """The cases of one tool's selftest: expect() keeps each as passed or failed, with the detail of a failed one;
     report() prints them (with `listed`, the passed ones too) and the count, and gives the exit code."""
@@ -843,4 +925,4 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(guarded("foundry_profile.py", main, sys.argv))

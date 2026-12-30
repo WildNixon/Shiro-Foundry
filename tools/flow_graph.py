@@ -130,7 +130,7 @@ def canon(v):
 
 
 def sha(v):
-    return hashlib.sha256(canon(v).encode("utf-8")).hexdigest()
+    return hashlib.sha256(canon(v).encode("utf-8", "surrogatepass")).hexdigest()  # a damaged text still has a hash
 
 
 def body_hash(g):
@@ -152,36 +152,53 @@ def load(root):
         return None, []
     try:
         g = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         return None, [f"{ASSET.as_posix()} could not be read ({type(e).__name__})"]
     bad = []
     if not isinstance(g, dict) or not isinstance(g.get("nodes"), dict) or not isinstance(g.get("edges"), list):
         return None, [f"{ASSET.as_posix()} is not a graph (nodes and edges)"]
+    nodes = {}
     for nid, n in g["nodes"].items():
-        if not isinstance(n, dict) or n.get("type") not in TYPES:
-            bad.append(f"node {nid} has no known type")
+        if isinstance(n, dict) and n.get("type") in TYPES:
+            nodes[nid] = n
+        else:  # every reader asks a node for its type, so one without is said here and goes no further
+            bad.append(f"node {nid} has no known type and was left out")
+    g["nodes"] = nodes
     keep = []
     for e in g["edges"]:
-        if isinstance(e, dict) and all(isinstance(e.get(k), str) for k in ("from", "out", "to", "in")):
-            keep.append(e)
-        else:
+        if not (isinstance(e, dict) and all(isinstance(e.get(k), str) for k in ("from", "out", "to", "in"))):
             bad.append("a link without from, out, to and in was left out")
+        elif e.get("ids") is not None and not (isinstance(e["ids"], list) and all(isinstance(x, str) for x in e["ids"])):
+            bad.append(f"link {ekey(e)} has ids that are not a list of texts, and was left out")
+        else:
+            keep.append(e)
     g["edges"] = keep
     return g, bad
 
 
+def is_json(line):
+    try:
+        json.loads(line)
+    except (ValueError, RecursionError):  # UnicodeDecodeError is a ValueError
+        return False
+    return True
+
+
 def read_log(root):
+    """The edit log's entries in order. The log is a signed chain, so a line that is not a JSON object is not passed
+    over: it keeps its place as {"unreadable": why, "cut": it is no JSON at all}, and log_problems stops at it."""
     f = Path(root) / LOG
-    if not f.exists():
-        return []
-    out = []
-    for line in f.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            try:
-                out.append(json.loads(line))
-            except ValueError:
-                out.append({"unreadable": line[:60]})
-    return out
+    rows, notes = fp.read_jsonl(f)
+    if not notes:
+        return rows
+    bad = {int(re.match(r"line (\d+)", note)[1]): note for note in notes}
+    rest, out = iter(rows), []
+    for n, line in enumerate(f.read_bytes().split(b"\n"), 1):
+        if n in bad:
+            out.append({"unreadable": bad[n], "cut": not is_json(line)})
+        elif line.strip():
+            out.append(next(rest, {"unreadable": f"line {n}: written while the log was read"}))
+    return out + list(rest)
 
 
 def office():
@@ -304,9 +321,14 @@ def log_problems(log, key=None, off=None):
     lines, prev = [], None
     for i, e in enumerate(log, 1):
         if not isinstance(e, dict) or "unreadable" in e or e.get("seq") != i or e.get("prev") != prev:
-            lines.append(f"TAMPERED: edit log entry {i} is unreadable, out of order or does not follow the one before")
+            why = f" ({e['unreadable']})" if isinstance(e, dict) and "unreadable" in e else ""
+            lines.append(f"TAMPERED: edit log entry {i} is unreadable, out of order or does not follow the one before{why}")
             break
-        if key and off and e.get("sig") != off.sign(key, canon({k: v for k, v in e.items() if k != "sig"})):
+        try:
+            signed = not (key and off) or e.get("sig") == off.sign(key, canon({k: v for k, v in e.items() if k != "sig"}))
+        except UnicodeError:  # a text no tool here could have written, so nobody signed it
+            signed = False
+        if not signed:
             lines.append(f"TAMPERED: edit log entry {i} ({e.get('op')} by {e.get('by')}) does not carry the office's signature")
         prev = sha(e)
     return lines, prev
@@ -390,25 +412,24 @@ def cycle(edges):
     nxt = collections.defaultdict(list)
     for e in edges:
         nxt[e["from"]].append(e["to"])
-    state = {}
-
-    def walk(n, path):
-        state[n] = 1
-        for m in nxt[n]:
-            if state.get(m) == 1:
-                return path[path.index(m):] + [m] if m in path else [n, m]
-            if m not in state:
-                r = walk(m, path + [m])
-                if r:
-                    return r
-        state[n] = 2
-        return None
-
-    for n in list(nxt):
-        if n not in state:
-            r = walk(n, [n])
-            if r:
-                return r
+    state = {}  # 1: on the path being walked, 2: walked, no loop through it
+    for start in list(nxt):
+        if start in state:
+            continue
+        state[start] = 1
+        path, todo = [start], [iter(nxt[start])]  # a loop, not a recursion: a long road is a deep one
+        while path:
+            for m in todo[-1]:
+                if state.get(m) == 1:
+                    return path[path.index(m):] + [m]
+                if m not in state:
+                    state[m] = 1
+                    path.append(m)
+                    todo.append(iter(nxt.get(m, ())))
+                    break
+            else:
+                state[path.pop()] = 2
+                todo.pop()
     return None
 
 
@@ -486,13 +507,7 @@ def append_log(root, entry):
     f.parent.mkdir(parents=True, exist_ok=True)
     size = f.stat().st_size if f.exists() else 0
     try:
-        with open(f, "a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
-            fh.flush()
-            try:
-                os.fsync(fh.fileno())
-            except OSError:  # a file system without fsync: the line is written all the same
-                pass
+        fp.append_jsonl(f, json.loads(canon(entry)))  # through canon: the keys in the order the log keeps
     except BaseException:
         try:
             os.truncate(f, size)
@@ -563,7 +578,7 @@ def repair(root, by, office_dir=None):
             raise Refused("there is no edit log to repair from" + ("" if load(root)[0] is None else
                           f": {ASSET.as_posix()} was not written by flow.py graph"))
         cut = False
-        if isinstance(log[-1], dict) and "unreadable" in log[-1] and not log_problems(log[:-1], key, off)[0]:
+        if isinstance(log[-1], dict) and log[-1].get("cut") and "unreadable" in log[-1] and not log_problems(log[:-1], key, off)[0]:
             log, cut = log[:-1], True  # half a line at the end: an append that was cut short
         chain, _ = log_problems(log, key, off)
         if chain or not log:
@@ -578,8 +593,8 @@ def repair(root, by, office_dir=None):
             return 0
         if cut:
             f = Path(root) / LOG
-            text = f.read_text(encoding="utf-8")
-            fp.atomic_write(f, "".join(line + "\n" for line in text.splitlines()[:-1] if line.strip()))
+            whole = [line for line in f.read_bytes().split(b"\n") if line.strip()][:-1]  # each was read just now
+            fp.atomic_write(f, "".join(line.decode("utf-8").rstrip("\r") + "\n" for line in whole))
             print(f"took a half-written last line out of {LOG.as_posix()} (an append that was cut short)")
         if not same:
             was = ("was missing" if g is None and not bad else "could not be read" if g is None else
@@ -618,7 +633,7 @@ def edit(root, by, op, change, office_dir=None):
             ok, lines = verify(root, d)
             if not ok:
                 raise Refused("the asset does not match its edit log, so no edit is added on top of it: "
-                              + "; ".join(x for x in lines if x.startswith("TAMPERED"))
+                              + "; ".join([x for x in lines if x.startswith("TAMPERED")] or lines)
                               + ". `flow.py graph repair --by <the manager's line>` writes the asset again from the log")
         kind, k, before, after, text = change(g)
         loop = cycle(g["edges"])

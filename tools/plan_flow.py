@@ -42,6 +42,7 @@ out): the same code `flow.py graph` and gym_init.py give for the same freeze.
 import collections
 import datetime as dt
 import json
+import math
 import os
 import re
 import sys
@@ -181,10 +182,23 @@ def write_refused(root, cmd, opts):
 
 
 def read(path):
+    """A file's text, or None when there is none to read. Bytes that are not UTF-8 are replaced: an anchor asks only
+    whether the file holds a text."""
     try:
-        return path.read_text(encoding="utf-8")
-    except OSError:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except (OSError, ValueError):  # ValueError: a name no file can have
         return None
+
+
+def plainly(v):
+    """A TOML value as the page's data can hold it: a date or a time, inf and nan as their text."""
+    if isinstance(v, dict):
+        return {k: plainly(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [plainly(x) for x in v]
+    if isinstance(v, (dt.date, dt.time)) or (isinstance(v, float) and not math.isfinite(v)):
+        return str(v)
+    return v
 
 
 def roadmap_rows(root, ids, bad):
@@ -204,26 +218,8 @@ def roadmap_rows(root, ids, bad):
 
 def cycle(ids, pre):
     """One id on a cycle of `pre` (id -> the ids it needs), or None."""
-    seen = {}
-
-    def walk(n):
-        if seen.get(n) == 1:
-            return n
-        if seen.get(n) == 2:
-            return None
-        seen[n] = 1
-        for p in pre.get(n, ()):
-            hit = walk(p)
-            if hit:
-                return hit
-        seen[n] = 2
-        return None
-
-    for i in ids:
-        hit = walk(i)
-        if hit:
-            return hit
-    return None
+    loop = flow_graph.cycle([{"from": i, "to": p} for i in dict.fromkeys([*ids, *pre]) for p in pre.get(i, ())])
+    return loop[-1] if loop else None
 
 
 def build_model(root, path, name=None, rows=(), bad=None, then="the plan's order"):
@@ -234,12 +230,15 @@ def build_model(root, path, name=None, rows=(), bad=None, then="the plan's order
         shown = path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         shown = path.name
-    text = read(path)
-    if text is None:
-        return {}, [], bad + [f"{shown} is missing"], {}
     try:
-        plan = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as e:
+        plan = plainly(tomllib.loads(path.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return {}, [], bad + [f"{shown} is missing"], {}
+    except OSError as e:
+        return {}, [], bad + [f"{shown} could not be read ({type(e).__name__})"], {}
+    except UnicodeDecodeError as e:
+        return {}, [], bad + [f"{shown} is not UTF-8 text ({e.reason} at byte {e.start}); save it as UTF-8"], {}
+    except (ValueError, RecursionError) as e:  # TOMLDecodeError is a ValueError
         return {}, [], bad + [f"{shown} is not TOML: {e}"], {}
     nodes, edges = {}, []
 
@@ -260,8 +259,16 @@ def build_model(root, path, name=None, rows=(), bad=None, then="the plan's order
     def names(raw, key):
         v = raw.get(key, [])
         if not isinstance(v, list) or any(not isinstance(x, str) for x in v):
-            bad.append(f"{raw['id']}: {key} must be a list of ids")
+            bad.append(f"{raw['id']}: {key} must be a list of {'ids' if key in ('needs', 'gates') else 'texts'}")
             return []
+        return v
+
+    def words(raw, key):
+        """A text the page prints. Another kind of value is a problem line, and reads as if it were not there."""
+        v = raw.get(key, "")
+        if not isinstance(v, str):
+            bad.append(f"{raw['id']}: {key} must be text in quotes, not {type(v).__name__}")
+            return ""
         return v
 
     def add(n):
@@ -289,18 +296,22 @@ def build_model(root, path, name=None, rows=(), bad=None, then="the plan's order
     stages = tables("stage")
     order = [s["id"] for s in stages]
     for i, s in enumerate(stages):
-        add({"id": s["id"], "type": "stage", "title": s.get("title", ""), "about": s.get("about", ""), "n": i + 1, "state": "stage", "steps": [], "label": ""})
+        add({"id": s["id"], "type": "stage", "title": words(s, "title"), "about": words(s, "about"), "n": i + 1, "state": "stage", "steps": [], "label": ""})
         if i:
             link(order[i - 1], "next", s["id"], "after", "then", then)
     if not stages:
         bad.append("the plan has no stage")
     for raw in tables("step"):
-        st = raw.get("stage")
-        n = {"id": raw["id"], "type": "step", "title": raw.get("title", ""), "stage": st, "plan_state": raw.get("state"), "effort": raw.get("effort"),
-             "confidence": raw.get("confidence"), "needs": names(raw, "needs")}
+        # a value of another kind than text is none of the words below, so each check there gives it its one line
+        st, state, effort, sure = (v if isinstance(v, str) else None if v is None else str(v)
+                                   for v in (raw.get(k) for k in ("stage", "state", "effort", "confidence")))
+        n = {"id": raw["id"], "type": "step", "title": words(raw, "title"), "stage": st, "plan_state": state, "effort": effort,
+             "confidence": sure, "needs": names(raw, "needs")}
         for k in STEP_KEYS:
-            if raw.get(k):
-                n[k] = raw[k]
+            several = isinstance(raw.get(k), list) and all(isinstance(x, str) for x in raw[k])
+            v = raw[k] if several else words(raw, k)
+            if v:
+                n[k] = v
         if st not in order:
             bad.append(f"{raw['id']}: no stage '{st}'")
         if n["plan_state"] not in STATES:
@@ -325,8 +336,8 @@ def build_model(root, path, name=None, rows=(), bad=None, then="the plan's order
     hit = cycle(list(steps), steps)
     if hit:
         bad.append(f"the steps' needs form a cycle through {hit}")
-    decisions = tables("decision")
-    asked = list(dict.fromkeys(list(rows) + [d["roadmap"] for d in decisions if isinstance(d.get("roadmap"), str) and d["roadmap"]]))
+    decisions = [dict(d, **{k: words(d, k) for k in ("title", "question", "lean", "answer", "roadmap")}) for d in tables("decision")]
+    asked = list(dict.fromkeys(list(rows) + [d["roadmap"] for d in decisions if d["roadmap"]]))
     road = roadmap_rows(root, asked, bad)
     for raw in decisions:
         row = road.get(raw.get("roadmap")) if raw.get("roadmap") else None
@@ -343,7 +354,7 @@ def build_model(root, path, name=None, rows=(), bad=None, then="the plan's order
             else:
                 link(raw["id"], "decides", g, "gate", "gate", "the answer shapes this stage")
     for raw in tables("lane"):
-        add({"id": raw["id"], "type": "lane", "title": raw.get("title", ""), "checks": names(raw, "checks"), "state": "waits", "label": "no contract yet", "of": raw.get("of", "")})
+        add({"id": raw["id"], "type": "lane", "title": words(raw, "title"), "checks": names(raw, "checks"), "state": "waits", "label": "no contract yet", "of": raw.get("of", "")})
         if raw.get("of") not in order:
             bad.append(f"{raw['id']}: its stage '{raw.get('of')}' is not a stage")
         else:
@@ -367,8 +378,20 @@ def build_model(root, path, name=None, rows=(), bad=None, then="the plan's order
             tally["states"][k] = tally["states"].get(k, 0) + v
         for k, v in ef.items():
             tally["efforts"][k] = tally["efforts"].get(k, 0) + v
-    head = plan.get("meta", {}) if isinstance(plan.get("meta", {}), dict) else {}
+    head = plan.get("meta", {})
+    if not isinstance(head, dict):
+        bad.append(f"meta must be a table ([meta]), not {type(head).__name__}")
+        head = {}
+    for k in ("title", "question"):
+        if not isinstance(head.get(k, ""), str):
+            bad.append(f"meta: {k} must be text in quotes, not {type(head[k]).__name__}")
+            head[k] = ""
+    for k, _ in SECTIONS:
+        if not isinstance(head.get(k, []), list):
+            bad.append(f"meta: {k} must be a list, one line each, not {type(head[k]).__name__}")
     sections = [{"title": title, "items": head[k]} for k, title in SECTIONS if isinstance(head.get(k), list) and head[k]]
+    if not isinstance(plan.get("section", []), list):
+        bad.append("section must be written as [[section]] tables")
     for s in plan.get("section", []) if isinstance(plan.get("section", []), list) else []:
         if isinstance(s, dict) and s.get("title"):
             sections.append({"title": str(s["title"]), "items": s["items"]} if isinstance(s.get("items"), list) else {"title": str(s["title"]), "text": str(s.get("text", ""))})
@@ -535,6 +558,18 @@ def chart(name):
     return {"name": name, "plan": rel, "model": lambda root: build_model(root, root / rel, name), "render": render}
 
 
+def model_of(c, root):
+    """The chart's model; a plan that cannot be modelled at all is one problem line and no node, so it never takes
+    the other plans down with it."""
+    try:
+        return c["model"](root)
+    except Exception as e:  # noqa: BLE001 - whatever this plan holds, the next one is still to be drawn
+        if os.environ.get("FOUNDRY_DEBUG") == "1":
+            raise
+        return {}, [], [f"{Path(c.get('plan') or c['name']).name} could not be drawn ({type(e).__name__}: {e}); "
+                        "FOUNDRY_DEBUG=1 prints the traceback"], {}
+
+
 def plan_names(root):
     return sorted(p.name[:-len(SUFFIX)] for p in (root / PLANS).glob("*" + SUFFIX))
 
@@ -555,7 +590,11 @@ def put(path, text):
 
 def run(c, cmd, rest, opts, root):
     """One command on one chart. Returns the exit code; None when the command or its arguments are not known."""
-    nodes, edges, bad, meta = c["model"](root)
+    nodes, edges, bad, meta = model_of(c, root)
+    if cmd in ("show", "trace") and not nodes:
+        for line in bad:
+            print("PROBLEM " + line, file=sys.stderr)
+        return 1
     if cmd == "selftest" and not rest:
         for line in bad:
             print("PROBLEM " + line)
@@ -584,8 +623,16 @@ def run(c, cmd, rest, opts, root):
         data = graph_data(root, nodes, edges, bad, meta, time.time())
         out = Path(opts["--out"]) if isinstance(opts.get("--out"), str) else root / OUT  # a branch's chart never lands on the main checkout's page
         out.mkdir(parents=True, exist_ok=True)
-        put(out / f"{c['name']}.html", c["render"](data))
-        put(out / f"{c['name']}.graph.json", json.dumps(data, ensure_ascii=False, indent=1) + "\n")
+        try:
+            drawn = c["render"](data), json.dumps(data, ensure_ascii=False, indent=1) + "\n"
+        except Exception as e:  # noqa: BLE001 - as in model_of: the other plans are still to be drawn
+            if os.environ.get("FOUNDRY_DEBUG") == "1":
+                raise
+            print(f"PROBLEM {c['name']}: its page could not be drawn ({type(e).__name__}: {e}); FOUNDRY_DEBUG=1 prints the traceback",
+                  file=sys.stderr)
+            return 1
+        put(out / f"{c['name']}.html", drawn[0])
+        put(out / f"{c['name']}.graph.json", drawn[1])
         print(f"wrote {out / (c['name'] + '.html')} and {c['name']}.graph.json: {data['meta']['counts']}")
         for line in bad:
             print("PROBLEM " + line)
@@ -754,8 +801,11 @@ def main(argv, root=None):
     known = plan_names(root)
     if cmd == "list" and len(args) <= 1:
         for name in known:
-            nodes, edges, bad, meta = chart(name)["model"](root)
+            nodes, edges, bad, meta = model_of(chart(name), root)
             print(f"{name:14} {meta.get('plan', {}).get('title', '') or '(no title)'}: {counts(nodes, edges)}, {len(bad)} problems")
+            if not nodes:  # nothing of it is drawn, so the count alone would not say why
+                for line in bad:
+                    print("PROBLEM " + line)
         if not known:
             print(f'no plan under {PLANS.as_posix()}; start one with `plan_flow.py new NAME --title "…"`')
         return 0
@@ -780,4 +830,4 @@ def main(argv, root=None):
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(fp.guarded("plan_flow.py", main, sys.argv[1:]))

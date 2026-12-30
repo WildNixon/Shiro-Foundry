@@ -101,7 +101,7 @@ def load_json(path, default, optional=False):
         if not optional:
             absent(f"{path.name} is missing")
         return default
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         NOT_READ.append(f"{path.name} could not be read ({type(e).__name__})")
         return default
     if not isinstance(v, type(default)):
@@ -439,26 +439,85 @@ def series_points(root):
 
 
 def timeclock(root):
-    evs = []
-    try:
-        with open(at(root, "office") / "timeclock.jsonl", encoding="utf-8") as f:
-            for line in f:
-                if not line.strip():  # office.py's own reader skips blank lines too
-                    continue
-                try:
-                    d = json.loads(line)
-                except ValueError:
-                    SKIPPED["timeclock lines"] += 1
-                    continue
-                if isinstance(d, dict) and num(d.get("at")) is not None and isinstance(d.get("id"), str):
-                    evs.append(d)
-                else:
-                    SKIPPED["timeclock lines"] += 1
-    except FileNotFoundError:
+    f = at(root, "office") / "timeclock.jsonl"
+    if not f.exists():
         absent("timeclock.jsonl is missing")
+        return []
+    try:
+        rows, notes = fp.read_jsonl(f)
     except OSError:
         NOT_READ.append("timeclock.jsonl could not be read")
+        return []
+    evs = [d for d in rows if num(d.get("at")) is not None and isinstance(d.get("id"), str)]
+    if len(evs) < len(rows) + len(notes):
+        SKIPPED["timeclock lines"] += len(rows) + len(notes) - len(evs)
     return evs
+
+
+def open_deps(ms, mid):
+    """The milestones not done yet that `mid` waits on."""
+    return [d for d in ms[mid]["deps"] if not ms[d]["done"]]
+
+
+def depths(ms, ids):
+    """({id: how many unfinished milestones must follow one another before it can start}, [ids a loop runs
+    through]). A loop is cut where it closes. Walked without recursion: a long road is a deep one."""
+    depth, loops = {}, []
+    for top in ids:
+        if top in depth:
+            continue
+        on, walk = {top}, [[top, iter(open_deps(ms, top)), 0]]  # each step: the milestone, its deps still to see, its depth so far
+        while walk:
+            mid, rest, _ = walk[-1]
+            for x in rest:
+                if x in depth:
+                    walk[-1][2] = max(walk[-1][2], depth[x] + 1)
+                elif x in on:
+                    loops.append(x)
+                    walk[-1][2] = max(walk[-1][2], 1)
+                else:
+                    on.add(x)
+                    walk.append([x, iter(open_deps(ms, x)), 0])
+                    break
+            else:
+                deep = walk.pop()[2]
+                on.discard(mid)
+                depth[mid] = deep
+                if walk:
+                    walk[-1][2] = max(walk[-1][2], deep + 1)
+    return depth, loops
+
+
+def longest_chain(M):
+    """The unfinished milestones of the longest chain, first to last: each waits on the one before it."""
+    ms = M["ms"]
+    depth = depths(ms, M["open_ms"])[0]
+    first = lambda ids: min(ids, key=lambda mid: (-depth[mid], mnum(mid)), default=None)
+    chain, cur = [], first(depth)
+    while cur is not None:
+        chain.append(cur)
+        cur = first([d for d in open_deps(ms, cur) if depth[d] < depth[cur]])
+    return chain[::-1]
+
+
+def width(M):
+    """How many can start at once and what sets the earliest end: brief.json's "width", which board.py's brief
+    repeats. {"goal", "ready", "ready_ids", "in_push", "in_work", "chain_len", "chain", "lines"}; `lines` are the two
+    sentences as flow.py prints them, none when no milestone is open."""
+    ids = lambda state: sorted((m["id"] for m in M["open_ms"].values() if m["state"] == state), key=mnum)
+    ready, chain, work = ids("ready"), longest_chain(M), len(ids("work"))
+    # in the push already and held by nothing: they can start too, but the push has them
+    push = sum(1 for mid in ids("queued") if not M["ms"][mid]["gates"] and not open_deps(M["ms"], mid))
+    lines = []
+    if chain:
+        shown = chain if len(chain) <= 20 else chain[:12] + ["…"] + chain[-4:]
+        beside = " and ".join([f"the {push} in this push"] * bool(push) + [f"the {work} in work"] * bool(work))
+        lines = [f"Longest chain to {GOAL}: {len(chain)} unfinished milestone{'' if len(chain) == 1 else 's'}: {' → '.join(shown)}. "
+                 "Its first sets the earliest date for its last.",
+                 f"Width: {len(ready)} ready to start, so more than {len(ready)} at once has nothing to start on"
+                 + (f" (beside {beside})" if beside else "") + "."]
+    return {"goal": GOAL, "ready": len(ready), "ready_ids": ready, "in_push": push, "in_work": work,
+            "chain_len": len(chain), "chain": chain, "lines": lines}
 
 
 def build_model(root, now):
@@ -553,20 +612,8 @@ def build_model(root, now):
         m["pgates"] = {d["id"]: d["partial"][m["id"]] for d in open_dec.values() if m["id"] in d["partial"]}
 
     # depth among the open milestones, cycles guarded
-    depth = {}
-
-    def dep(mid, seen=()):
-        if mid in depth:
-            return depth[mid]
-        if mid in seen:
-            warns.append(f"dependency cycle through {mid}")
-            return 0
-        od = [x for x in ms[mid]["deps"] if x in open_ms]
-        depth[mid] = 1 + max(dep(x, seen + (mid,)) for x in od) if od else 0
-        return depth[mid]
-
-    for mid in open_ms:
-        dep(mid)
+    depth, loops = depths(ms, open_ms)
+    warns += [f"dependency cycle through {mid}" for mid in loops]
     top = max([v for k, v in depth.items() if not ms[k]["last"]], default=0)
     for mid in open_ms:
         if ms[mid]["last"]:
@@ -577,12 +624,13 @@ def build_model(root, now):
             if d in open_ms:
                 succ[d].append(mid)
 
-    def downstream(mid, acc=None):
-        acc = acc if acc is not None else set()
-        for s in succ[mid]:
-            if s not in acc:
-                acc.add(s)
-                downstream(s, acc)
+    def downstream(mid):
+        acc, todo = set(), [mid]
+        while todo:
+            for s in succ[todo.pop()]:
+                if s not in acc:
+                    acc.add(s)
+                    todo.append(s)
         return acc
 
     unmet_p0 = lambda i: i in reqs and reqs[i]["p"] == TOP and reqs[i]["status"] not in MET
@@ -641,9 +689,8 @@ def build_model(root, now):
         m["block"] = next((b.get("status") or "pending" for b in blocks if re.search(rf"\b{re.escape(mid)}\b", b["title"])
                            and b.get("status") != "skipped"), None)
         m["fails_open"] = sum(1 for f in fails if m["lane"] and f.get("lane") == m["lane"] and f.get("status") in ("open", "planned"))
-        open_deps = [d for d in m["deps"] if d in open_ms]
         m["state"] = ("done" if m["done"] else "work" if m["stage"] or m["crew"] else "queued" if m["block"]
-                      else "user" if m["gates"] else "waits" if open_deps else "ready")
+                      else "user" if m["gates"] else "waits" if open_deps(ms, mid) else "ready")
         m["depth"] = depth.get(mid, 0)
 
     for sid, s in stages.items():
@@ -890,7 +937,7 @@ def flow_numbers(M):
 
 
 def findings(M, F):
-    ms, now = M["ms"], M["now"]
+    now = M["now"]
     out = []
 
     def add(kind, head, text):
@@ -903,6 +950,8 @@ def findings(M, F):
     if ready:
         part = lambda m: " (" + f"{len(m['left'])} {TOP}" + "".join(f"; {', '.join(ids)} waits on {d}" for d, ids in m["pgates"].items()) + ")"
         add("act", "Ready to start", "No decision or open milestone holds back " + ", ".join(f"{m['id']} {m['title']}{part(m)}" for m in ready) + ".")
+    for line in width(M)["lines"]:
+        add("info", *line.split(": ", 1))
     decs = sorted([d for d in M["open_dec"].values() if d["p0"] or d["reach"]], key=lambda d: (-len(d["p0"]), mnum(d["id"])))
     if decs:
         add("user", "Decisions holding the most work",
@@ -952,18 +1001,6 @@ def findings(M, F):
     if M["orphans"]:
         add("act", f"{len(M['orphans'])} unmet {TOP} requirements that only finished milestones hold",
             ", ".join(M["orphans"]) + ". Their Where cells name no open milestone and no open decision names them, so no planned work closes them.")
-    chain = []
-    for mid in M["open_ms"]:
-        c, cur = [mid], mid
-        while True:
-            nxt = [d for d in ms[cur]["deps"] if d in M["open_ms"] and d not in c]  # 'not in c': a cycle ends the walk
-            if not nxt:
-                break
-            cur = max(nxt, key=lambda x: ms[x]["depth"])
-            c.append(cur)
-        chain = c if len(c) > len(chain) else chain
-    if len(chain) > 1:
-        add("info", "Longest chain of open milestones", " → ".join(reversed(chain)) + ". Its first link sets the earliest date for its last.")
     for w in M["warns"]:
         add("act", "Roadmap shape", w)
     return out
@@ -1556,6 +1593,7 @@ def logic_checks():
 def brief(M, F, finds):
     return {"built": dt.datetime.fromtimestamp(M["now"]).astimezone().isoformat(timespec="minutes"),
             "tiles": {a: b for a, b, _ in tiles(M, F)},
+            "width": width(M),
             "findings": finds,
             "milestones": {m["id"]: {"state": m["state"], "pipeline": STAGES[m["stage"]], "lane": m["lane"], "p0_left": len(m["left"]),
                                      "gates": m["gates"], "part_gates": m["pgates"], "after_open": [d for d in m["deps"] if d in M["open_ms"]], "crew": m["crew"]}
@@ -1650,4 +1688,4 @@ def main(argv):
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(fp.guarded("flow.py", main, sys.argv[1:]))

@@ -617,6 +617,26 @@ Not a problem. The founder or the manager seeds it once: `flow.py graph seed --b
 
 A `flow.py graph` edit with a crew badge is refused: only the manager on the clock and the founder edit the graph. During a freeze it is refused for them too ([above](#a-graph-edit-or-gym_initpy-refused-during-a-freeze)). When `flow.py graph verify` or the page says the graph was changed by hand, stop editing, find who changed the file (`git log -- docs/flow`), and ask the user to restore the last good version themselves.
 
+## A damaged line, or an error a tool did not expect
+
+```
+journal: 1 damaged line(s) of ~/myproject/out/foundry/journal.jsonl left out: line 12: not JSON (cut off or damaged)
+```
+
+A write was cut short, or the file was changed by hand. The command went on without that line. If the damaged line was an `add` that had been whole before, the entries after it now read one id lower: put the line right before you act on an id.
+
+```
+TAMPERED: edit log entry 7 is unreadable, out of order or does not follow the one before (line 7: not JSON (cut off or damaged))
+```
+
+The road graph's edit log is a signed chain, so a damaged line there is never passed over. When it is the last line and cut off, `flow.py graph repair --by "<the manager's line>"` takes it out. Anywhere else, restore the file from git.
+
+```
+lanes_for.py: stopped by an error it did not expect at lanes_for.py line 185, with ~/myproject/gym/lane-inputs.toml in hand: AttributeError: 'int' object has no attribute 'get'. FOUNDRY_DEBUG=1 prints the traceback.
+```
+
+Exit 2. Look for a value of the wrong kind in the file it names. If the file is sound, run the command again with `FOUNDRY_DEBUG=1` and report the traceback.
+
 ## The profile does not parse
 
 ```
