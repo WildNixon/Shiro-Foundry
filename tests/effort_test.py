@@ -109,6 +109,8 @@ def table_cases(p):
     check("a level from the environment is checked too", rc == 2 and "FOUNDRY_EFFORT_SCOUT must be one of" in out, out)
     rc, out = p.tool("foundry_profile.py", "show", "effort.scout", FOUNDRY_EFFORT_SCOUT=" ")
     check("a blank one counts as unset", rc == 0 and "low" in out, out)
+    rc, out = p.tool("foundry_profile.py", "show", "effort.scout", FOUNDRY_EFFORT_SCOUT="max ")
+    check("one with a space after it (a Windows `set X=max & ...`) is the level", rc == 0 and "max" in out and "low" not in out, out)
     p.write("")
 
 
@@ -200,6 +202,15 @@ def lane_cases(p, base):
     got = {x.split()[0]: x.split()[-1] for x in out.splitlines() if re.match(r"u\d ", x)}
     check("filled in, it labels each pair of a rows file", rc == 0 and got == {u: v[4] for u, v in spec.items()}, out)
     check("and counts them", "labels: paid 1, wasted 1, saved 1, lost 1, even 2, floor 1" in out, out)
+    # what the cheap arm did not earn is no reason for a PASS, however much less it cost
+    for what, rows in (("a canned arm", lambda u: ((4, 900, {}), (4, 300, {"canned": True}))),
+                       ("an arm of 0 eu", lambda u: ((4, 900, {}), (4, 0, {}))),
+                       ("two arms that found nothing", lambda u: ((0, 900, {}), (0, 300, {})))):
+        (run / "arms.jsonl").write_text("".join(
+            json.dumps({"unit": u, "arm": arm, "found": key[u][:n], "eu": eu, **more}) + "\n"
+            for u in spec for arm, (n, eu, more) in zip(("high", "low"), rows(u))), encoding="utf-8")
+        rc, out = p.run(PY, lane, "labels", run)
+        check(f"{what} gives no PASS by its price", rc == 0 and "saved 0" in out and "\nMEASURING: " in out, out)
     rc, out = write([u for u in spec if u != "u3"])
     check("a unit left out voids the run", "VOID" in out and "lack an arm: u3" in out, out)
     rc, out = write(spec, [{"unit": "u1", "arm": "low", "found": [], "eu": "cheap"}])

@@ -149,7 +149,7 @@ Each pair gets one label, for the step from the prereg's `arms.from` to its `arm
 | even | the same, within `eu_margin`; or less, but no model answered (a canned row) | any |
 | floor | any | neither arm found anything |
 
-The headline is the mean of `d_acc - rate * d_eu / 1000`. PASS needs its interval above 0 and at most `max_lost` percent of the units labelled lost. When effort's share of that reward lies outside the prereg's window, the lane prints the labels and says MEASURING: it gives no verdict on effort. The rate, the margins, the window and the fewest units are the prereg's, set before any counted data.
+The headline is the mean of `d_acc - rate * d_eu / 1000`. Effort spared on a canned or a floor pair earns nothing there; effort added still costs. PASS needs its interval above 0 and at most `max_lost` percent of the units labelled lost. When effort's share of that reward lies outside the prereg's window, the lane prints the labels and says MEASURING: it gives no verdict on effort. The rate, the margins, the window and the fewest units are the prereg's, set before any counted data.
 
 `python gym/lanes/<the lane's file>.py labels <run folder>` prints the pairs of a folder with their labels, and publishes nothing. Both arms cost money: quote the run first and give the command a cap (the `gym` skill, `references/paid_and_effort.md`).
 

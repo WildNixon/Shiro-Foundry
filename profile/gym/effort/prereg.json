@@ -15,7 +15,7 @@
     "comment": "everything else is the same in both arms: the model, the prompt, the units"
   },
   "unit_of_inference": "one unit of the job (one question, one folder to read); a unit run twice in an arm counts once",
-  "statistic": "headline = the mean over units of d_acc - rate * d_eu / 1000, d = the `to` arm minus the `from` arm",
+  "statistic": "headline = the mean over units of d_acc - rate * d_eu / 1000, d = the `to` arm minus the `from` arm; d_eu below 0 counts as 0 on a canned or a floor unit",
   "estimator": "paired bootstrap resampling distinct units, B = 2000, seed 0 (gym_kit.paired_bootstrap)",
   "min_n": {"units": null, "comment": "the fewest units a verdict may rest on"},
   "reward": {
@@ -33,7 +33,7 @@
   ],
   "vetoes": [
     {"name": "dropped_content", "what": "a cheaper answer that found less is lost, never saved"},
-    {"name": "canned", "what": "a cheaper arm that no model answered (canned, or 0 eu) is even, never saved"},
+    {"name": "canned", "what": "a cheaper arm that no model answered (canned, or 0 eu) is even, never saved, and its price earns no reward"},
     {"name": "padding", "what": "a wrong fact counts against the answer, so a longer list of guesses does not score higher"}
   ],
   "controls": [

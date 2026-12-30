@@ -25,6 +25,7 @@ so it says MEASURING. The grader fills both before any counted data.
                     floor    both arms found nothing: the unit is too hard to tell them apart
                     "No gain" and "held" mean within acc_margin points.
     the reward      d_acc - rate * d_eu / 1000, per unit. The headline is its mean; PASS needs the interval above 0.
+                    Effort spared on a canned or a floor pair earns nothing (that part is 0); effort added still costs.
     the guard       at most max_lost percent of the units may be labelled lost.
     the window      effort's share of the reward (the size of the effort part over the size of both parts) must lie in
                     [window_low, window_high]. Outside it the lane prints eu and labels and decides nothing.
@@ -202,9 +203,12 @@ def pairs_of(rows, key, terms):
         acc = [mean(rs, lambda r: accuracy(r["found"], key[unit])) for rs in (a, b)]
         eu = [mean(rs, lambda r: r["eu"]) for rs in (a, b)]
         canned = any(r.get("canned") or r["eu"] == 0 for r in b)
-        pairs.append({"unit": unit, "acc_from": acc[0], "acc_to": acc[1], "eu_from": eu[0], "eu_to": eu[1],
-                      "label": label(acc[0], eu[0], acc[1], eu[1], terms["acc_margin"] or 0, terms["eu_margin"] or 0, canned),
-                      "effort_part": (terms["rate"] or 0) * (eu[1] - eu[0]) / 1000.0})
+        word = label(acc[0], eu[0], acc[1], eu[1], terms["acc_margin"] or 0, terms["eu_margin"] or 0, canned)
+        d_eu = eu[1] - eu[0]
+        if d_eu < 0 and (canned or word == "floor"):
+            d_eu = 0  # no model answered, or nobody found anything: cheap, and no evidence for the cheaper effort
+        pairs.append({"unit": unit, "acc_from": acc[0], "acc_to": acc[1], "eu_from": eu[0], "eu_to": eu[1], "label": word,
+                      "effort_part": (terms["rate"] or 0) * d_eu / 1000.0})
     return pairs, lacking
 
 
@@ -350,8 +354,9 @@ def selftest():
         ("MARGINAL", None, _run(_rows(mixed)), down, key, "half the units cost less and half cost more"),
         ("MEASURING", "even", _run(_rows([(100, 900, 100, 880)] * 20)), dict(down, window_high=0.5), key,
          "effort is all of the reward and the window says half: labels, no verdict"),
-        ("MEASURING", "even", _run(canned), dict(down, min_n=99), key, "a canned arm never earns saved"),
-        ("MEASURING", "floor", _run(_rows([(0, 900, 0, 300)] * 20)), dict(down, min_n=99), key, "neither arm found anything"),
+        ("MEASURING", "even", _run(canned), down, key, "a canned arm never earns saved, nor a PASS by its price"),
+        ("MEASURING", "floor", _run(_rows([(0, 900, 0, 300)] * 20)), down, key, "neither arm found anything, one for less"),
+        ("FAIL", "floor", _run(_rows([(0, 900, 0, 300)] * 20)), up, key, "neither arm found anything, one for more"),
         ("MEASURING", None, _run(_rows(held)), blank, key, "a prereg that registers nothing"),
         ("MEASURING", None, _run(_rows(held)), down, {}, "no key"),
         ("VOID", None, _run(_rows(held)[:-1]), down, key, "a unit with no row in one arm"),

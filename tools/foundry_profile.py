@@ -541,8 +541,8 @@ def _env_overrides(data):
                 if e is not None and _blank_is_unset(sec, k) and (
                         not e.strip() or (isinstance(like, list) and not _coerce(e, like))):
                     e = None  # blank, or a list of only blank items (", ,"): unset
-                if e is not None and sec == "paths":
-                    e = e.strip()  # a set paths override loses its padding
+                if e is not None and sec in ("paths", "effort"):
+                    e = e.strip()  # a set paths or effort override loses its padding
                 if e is not None:
                     val[k] = _coerce(e, like)
         else:
