@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""office.py's own cases: `python tools/office.py selftest`, which runs this file, or this file itself.
+"""office.py's own cases: `python tools/office.py selftest [PART ...]`, which runs this file, or this file itself.
 
 Every case runs against a scratch project in a temp folder: its own profile, checkout, office and state. Most start
-office.py as a process, as a session does; the others call its functions here.
+office.py as a process, as a session does; the others call its functions here. The cases are in parts (PARTS), each
+with a scratch project of its own, so tests/run_all.py runs them side by side; with no PART they run one after another.
+Inside a part a later case may use what an earlier one left in the office.
 """
 import datetime as dt
 import hashlib
@@ -15,6 +17,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 OFFICE = Path(__file__).resolve().parent.parent / "tools" / "office.py"
 sys.dont_write_bytecode = True  # nothing is written outside the temp folder, a .pyc included
@@ -35,20 +38,9 @@ from office import (  # noqa: E402
     vendored_warnings, write_roster)
 
 
-def selftest():
-    """Every case runs against a scratch project in a temp folder: its own profile, checkout, office and state. The
-    FOUNDRY_ variables of the caller are set aside for the run and put back at its end."""
-    saved = {k: os.environ.pop(k) for k in [k for k in os.environ if k.startswith("FOUNDRY_")]}
-    tmp = Path(tempfile.mkdtemp(prefix="foundry-office-selftest-")).resolve()
-    try:
-        return _selftest(tmp)
-    finally:
-        for k in [k for k in os.environ if k.startswith("FOUNDRY_")]:
-            os.environ.pop(k)
-        os.environ.update(saved)
-
-
-def _selftest(tmp):
+def scratch(tmp):
+    """The scratch project every part starts from, in `tmp`, and what the cases are written with: runners of office.py
+    at a clock of their own, expect(), git, badge_of(). It points the FOUNDRY_ variables of this process at itself."""
     # a GIT_DIR or GIT_WORK_TREE left by a hook would point the scratch git commands at the real repo
     nogit = {k: v for k, v in os.environ.items()
              if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX")}
@@ -120,8 +112,6 @@ def _selftest(tmp):
         """a runner of this tool against one scratch office: (exit code, output) at the clock t + at"""
         return runner({**env, "FOUNDRY_PATHS_OFFICE": str(office), **extra}, t=t, timeout=60)
 
-    expect_profile = (ROOT == proj and PRE == "TB1" and office_dir() == tmp / "office" and state_file() == tmp / "state.json"
-                      and has_resource() and crew_name() == "testbed" and lessons() == {"other": "other-carry.jsonl"})
     def expect(what, cond, detail=""):
         (ok if cond else bad).append(what + ("" if cond else f": {detail.strip()[:300]}"))
 
@@ -131,6 +121,37 @@ def _selftest(tmp):
         except Exception as e:
             return None, f"{type(e).__name__}: {e}"
 
+    def badge_of(out):
+        return next(l[len("badge: "):] for l in out.splitlines() if l.startswith("badge: "))
+
+    repo = tmp / "repo"
+    henv = {k: v for k, v in env.items() if k in nogit or k.startswith("FOUNDRY_")}
+
+    def g(*args, cwd=repo):
+        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=genv, timeout=60)
+        assert r.returncode == 0, (args, r.stdout, r.stderr)
+        return r.stdout.strip()
+
+    # the state once the first cases are done: room for nine, and a known tooling bug for the brief
+    st2 = {**state, "shift": {"id": "test-shift", "crew_max": 9},
+           "tooling_known": ["known bug 1: the queue exits 127 on an absolute path; use a relative path"]}
+    return SimpleNamespace(tmp=tmp, repo=repo, nogit=nogit, genv=genv, put=put, resource=resource, proj=proj,
+                           check_cmd=check_cmd, prof_head=prof_head, run=run, env=env, state=state, ROOT=ROOT,
+                           PRE=PRE, RES=RES, DEFAULT_SLOTS=DEFAULT_SLOTS, STALE_S=STALE_S,
+                           MGR_STALE_S=MGR_STALE_S, OVERDUE_S=OVERDUE_S, t0=t0, ok=ok, bad=bad, runner=runner,
+                           office_at=office_at, expect=expect, trap=trap, badge_of=badge_of, henv=henv, g=g,
+                           st2=st2)
+
+
+def part_crew(s):
+    """The badge, the time clock, the resource queue as the office reads it, amend, end-shift, and the hand-in: one
+    office from its first appointment to its manager's relief."""
+    tmp, repo, genv, put, proj, run, env, ROOT = s.tmp, s.repo, s.genv, s.put, s.proj, s.run, s.env, s.ROOT
+    PRE, RES, STALE_S, MGR_STALE_S, OVERDUE_S, t0 = s.PRE, s.RES, s.STALE_S, s.MGR_STALE_S, s.OVERDUE_S, s.t0
+    runner, expect, badge_of, henv, g, st2 = s.runner, s.expect, s.badge_of, s.henv, s.g, s.st2
+
+    expect_profile = (ROOT == proj and PRE == "TB1" and office_dir() == tmp / "office" and state_file() == tmp / "state.json"
+                      and has_resource() and crew_name() == "testbed" and lessons() == {"other": "other-carry.jsonl"})
     expect("the selftest runs on its scratch profile: the checkout, the badge prefix, the office, the state, the crews",
            expect_profile, f"{ROOT} {PRE} {office_dir()} {state_file()} {crew_name()} {lessons()}")
     os.environ.update({"FOUNDRY_CREW": "Home Crew", "FOUNDRY_LESSONS": json.dumps({"far": ["a.jsonl", "b.jsonl"]})})
@@ -138,9 +159,6 @@ def _selftest(tmp):
            crew_name() == "home-crew" and lessons() == {"far": ["a.jsonl", "b.jsonl"]}, f"{crew_name()} {lessons()}")
     os.environ.pop("FOUNDRY_CREW")
     os.environ.pop("FOUNDRY_LESSONS")
-
-    def badge_of(out):
-        return next(l[len("badge: "):] for l in out.splitlines() if l.startswith("badge: "))
 
     rc, out = run("appoint", "--name", "mgr-a")
     mgr = badge_of(out)
@@ -425,8 +443,6 @@ def _selftest(tmp):
     expect("a manager's session is recorded and shown", rc == 0 and "session local_mgr" in out2, out + out2)
 
     # the brief: the manager on the clock, the queue rule, and the state's known tooling bugs
-    st2 = {**state, "shift": {"id": "test-shift", "crew_max": 9},
-           "tooling_known": ["known bug 1: the queue exits 127 on an absolute path; use a relative path"]}
     (tmp / "state.json").write_text(json.dumps(st2), encoding="utf-8")
     rc, out = run("hire", "--by", mgr, "--name", "temp-1", "--role", "scout", "--kind", "temp", "--job", "read", "--eta", "30m",
                   "--rq", at=4200)
@@ -648,15 +664,7 @@ def _selftest(tmp):
            and "the check ran" in hc[0], str(hc))
     (tmp / "check.rc").write_text("0", encoding="utf-8")
     # handin, against a scratch repo: main, then a branch in a linked worktree
-    repo = tmp / "repo"
     wt = tmp / "repo-wt"
-    henv = {k: v for k, v in env.items() if k in nogit or k.startswith("FOUNDRY_")}
-
-    def g(*args, cwd=repo):
-        r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=genv, timeout=60)
-        assert r.returncode == 0, (args, r.stdout, r.stderr)
-        return r.stdout.strip()
-
     repo.mkdir()
     g("init", "-q", "-b", "main")
     put(repo, "src/app/core/lib.py", "A = 1\n")
@@ -934,6 +942,55 @@ def _selftest(tmp):
     expect("an appointment on a fresh session records that session, not the old manager's",
            rc == 0 and read_roster(Path(env["FOUNDRY_PATHS_OFFICE"]))["badges"].get("MGR-3", {}).get("session") == "local_mgr2", out)
 
+    # concurrent punches under the lock lose nothing
+    d = Path(env["FOUNDRY_PATHS_OFFICE"])
+    before = len(read_events(d))
+    procs = [subprocess.Popen([sys.executable, str(OFFICE), "_stress", "40"], env={**env, "FOUNDRY_NOW": str(t0 + 9000)})
+             for _ in range(6)]
+    for p in procs:
+        p.wait(timeout=120)
+    evs = read_events(d)
+    seqs = [e["seq"] for e in evs]
+    expect("240 concurrent appends all land, numbered once each",
+           len(evs) - before == 240 and seqs == list(range(1, len(evs) + 1)), f"{len(evs) - before} landed")
+
+    # the roster's JSON names a plate only when the file is there (no segno, no plate: null)
+    plates = [b["plate"] for b in crew(d)["badges"]]
+    gone = d / "badges" / "EMP-01.svg"
+    held = gone.read_bytes() if gone.is_file() else None
+    if held is not None:
+        gone.unlink()
+    p_gone = next((b["plate"] for b in crew(d)["badges"] if b["id"] == "EMP-01"), "absent")
+    if held is not None:
+        gone.write_bytes(held)
+    expect("the roster's JSON gives a badge's plate as null when the file is not there, never a path that does not exist",
+           bool(plates) and all(p is None or Path(p).is_file() for p in plates) and p_gone is None
+           and (any(plates) if HAVE_SEGNO else not any(plates)), str(plates) + str(p_gone))
+
+    # the plate: deterministic, and the line round-trips through parse into the same plate
+    roster = read_roster(d)
+    rec = roster["badges"]["EMP-01"]
+    fields, _ = parse_line(rec["line"])
+    rebuilt = make_line(load_key(d), {k: fields[k] for k in FIELDS})
+    expect("the line round-trips through parse into the same line", rebuilt == rec["line"])
+    p1 = plate(d, rec)
+    if p1 is None:  # segno is optional: every case above ran without a plate
+        print("  skip the plate is an SVG (segno is not installed)")
+    else:
+        svg1 = p1.read_text(encoding="utf-8")
+        svg2 = plate(d, {**rec, "line": rebuilt}).read_text(encoding="utf-8")
+        expect("the plate is an SVG and the same line draws the same plate", svg1.startswith("<svg") and svg1 == svg2)
+
+
+def part_hire(s):
+    """Which slot a badge is for, sessions, closed badges, the walls of an integration branch, and what a hire prints
+    and warns of."""
+    tmp, nogit, genv, put, resource, proj = s.tmp, s.nogit, s.genv, s.put, s.resource, s.proj
+    prof_head, env, state, DEFAULT_SLOTS, t0, ok = s.prof_head, s.env, s.state, s.DEFAULT_SLOTS, s.t0, s.ok
+    bad, runner, office_at, expect, badge_of, henv = s.bad, s.runner, s.office_at, s.expect, s.badge_of, s.henv
+    g, st2 = s.g, s.st2
+
+    (tmp / "state.json").write_text(json.dumps(st2), encoding="utf-8")  # room for nine
     # an appoint just before a slot boundary mints the next slot's badge and says so;
     # --this-slot keeps the current slot; 30 min before, the current slot. Each case in its own crew office.
     _, s0x, s1x = slot_at(DEFAULT_SLOTS, t0 + 50_000)
@@ -1517,6 +1574,13 @@ def _selftest(tmp):
         print("  skip the worktree's board.py case: no board.py beside office.py")
     g("worktree", "remove", "--force", str(wj), cwd=rj)
 
+
+def part_top(s):
+    """A temp's host, the founder and the general manager."""
+    tmp, put, state, PRE, DEFAULT_SLOTS, t0 = s.tmp, s.put, s.state, s.PRE, s.DEFAULT_SLOTS, s.t0
+    office_at, expect, badge_of, st2 = s.office_at, s.expect, s.badge_of, s.st2
+
+    (tmp / "state.json").write_text(json.dumps(st2), encoding="utf-8")  # room for nine
     # a temp's host is its hiring badge's session as the roster holds it at the hire; backfill reads only
     # the record's by and that badge's session; nothing is typed in
     (tmp / "state-host.json").write_text(json.dumps({"shift": {"id": "h", "crew_max": 8}, "rota": {"slots": DEFAULT_SLOTS}}))
@@ -1801,6 +1865,21 @@ def _selftest(tmp):
     rc = office_at(dg2, t0, FOUNDRY_PATHS_STATE=str(tmp / "state-gm.json"))("gm", "--name", "gm-c", "--words", said, at=140)[0]
     expect("the office's first G.M. badge numbers past the G.M. the desk appointed itself before (gm/gm.json's GM-1)",
            rc == 0 and read_roster(dg2).get("gm") == "GM-2" and "GM-1" not in read_roster(dg2)["badges"], str(read_roster(dg2)))
+
+
+def part_round(s):
+    """Titles and models, the freeze, the round, the branch warning, the inbox gate, the hand-off and the timers."""
+    tmp, repo, genv, put, resource, prof_head = s.tmp, s.repo, s.genv, s.put, s.resource, s.prof_head
+    env, RES, DEFAULT_SLOTS, t0, runner, expect = s.env, s.RES, s.DEFAULT_SLOTS, s.t0, s.runner, s.expect
+    trap, badge_of, henv, g, st2 = s.trap, s.badge_of, s.henv, s.g, s.st2
+
+    (tmp / "state.json").write_text(json.dumps(st2), encoding="utf-8")  # room for nine
+    repo.mkdir()
+    g("init", "-q", "-b", "main")
+    put(repo, "src/app/core/lib.py", "A = 1\n")
+    put(repo, "docs/readme.md", "x\n")
+    g("add", "-A")
+    g("commit", "-q", "-m", "base")
 
     # titles, models, the push rule, the freeze, the round, the hand-off brief and the timers, in an office of
     # their own: a profile with [titles], [models], [flagged] and git.push, and a state with usage, decisions,
@@ -2472,6 +2551,15 @@ def _selftest(tmp):
     rc, out = run_t("timers", "show", at=137)
     expect("a timers file of another shape is named as such (exit 1)", rc == 1 and 'not {"timers": [...]}' in out, out)
 
+
+def part_rotate(s):
+    """A quiet office, a lane's files by its table, a hire's size lines, and the rotation of sessions."""
+    tmp, put, resource, check_cmd, prof_head, env = s.tmp, s.put, s.resource, s.check_cmd, s.prof_head, s.env
+    DEFAULT_SLOTS, t0, runner, expect, trap = s.DEFAULT_SLOTS, s.t0, s.runner, s.expect, s.trap
+    badge_of, henv, g, st2 = s.badge_of, s.henv, s.g, s.st2
+
+    (tmp / "state.json").write_text(json.dumps(st2), encoding="utf-8")  # room for nine
+    iso = lambda ts: dt.datetime.fromtimestamp(ts, dt.timezone.utc).isoformat()
     # a quiet office with no shared resource: nothing needs the manager; then no state file at all
     dq = tmp / "office-quiet"
     _, q0, q1 = slot_at(DEFAULT_SLOTS, t0 + 86400)
@@ -2494,7 +2582,7 @@ def _selftest(tmp):
     rc, out = run_q("round", ts=q0 + 701, state_name="state-quiet-over.json")
     expect("with no stop in the state the round reads limits.usage_stop from the profile",
            rc == 0 and "usage 80% is at or past the stop at 80%" in out, out)
-    if (tools_here / "journal.py").is_file():
+    if (OFFICE.parent / "journal.py").is_file():
         quiet["usage"]["points"] = [{"at": iso(q1 - 2000), "weekly": 10}]
         (tmp / "state-quiet-late.json").write_text(json.dumps(quiet), encoding="utf-8")
         rc, out = run_q("round", "--json", ts=q1 - 1800, state_name="state-quiet-late.json")
@@ -2873,45 +2961,15 @@ def _selftest(tmp):
     expect("a time text that names no session hire is not read as a fact that none is needed",
            "names no session hire (an estimate" in out and "no new session is needed" not in out, out)
 
-    # concurrent punches under the lock lose nothing
-    d = Path(env["FOUNDRY_PATHS_OFFICE"])
-    before = len(read_events(d))
-    procs = [subprocess.Popen([sys.executable, str(OFFICE), "_stress", "40"], env={**env, "FOUNDRY_NOW": str(t0 + 9000)})
-             for _ in range(6)]
-    for p in procs:
-        p.wait(timeout=120)
-    evs = read_events(d)
-    seqs = [e["seq"] for e in evs]
-    expect("240 concurrent appends all land, numbered once each",
-           len(evs) - before == 240 and seqs == list(range(1, len(evs) + 1)), f"{len(evs) - before} landed")
 
-    # the roster's JSON names a plate only when the file is there (no segno, no plate: null)
-    plates = [b["plate"] for b in crew(d)["badges"]]
-    gone = d / "badges" / "EMP-01.svg"
-    held = gone.read_bytes() if gone.is_file() else None
-    if held is not None:
-        gone.unlink()
-    p_gone = next((b["plate"] for b in crew(d)["badges"] if b["id"] == "EMP-01"), "absent")
-    if held is not None:
-        gone.write_bytes(held)
-    expect("the roster's JSON gives a badge's plate as null when the file is not there, never a path that does not exist",
-           bool(plates) and all(p is None or Path(p).is_file() for p in plates) and p_gone is None
-           and (any(plates) if HAVE_SEGNO else not any(plates)), str(plates) + str(p_gone))
+def part_limits(s):
+    """Late amendments, a silent temp, the check's marker, line limits, merged commits and build folders."""
+    tmp, genv, put, proj, env, state, STALE_S = s.tmp, s.genv, s.put, s.proj, s.env, s.state, s.STALE_S
+    t0, runner, office_at, expect, trap, badge_of = s.t0, s.runner, s.office_at, s.expect, s.trap, s.badge_of
+    st2 = s.st2
 
-    # the plate: deterministic, and the line round-trips through parse into the same plate
-    roster = read_roster(d)
-    rec = roster["badges"]["EMP-01"]
-    fields, _ = parse_line(rec["line"])
-    rebuilt = make_line(load_key(d), {k: fields[k] for k in FIELDS})
-    expect("the line round-trips through parse into the same line", rebuilt == rec["line"])
-    p1 = plate(d, rec)
-    if p1 is None:  # segno is optional: every case above ran without a plate
-        print("  skip the plate is an SVG (segno is not installed)")
-    else:
-        svg1 = p1.read_text(encoding="utf-8")
-        svg2 = plate(d, {**rec, "line": rebuilt}).read_text(encoding="utf-8")
-        expect("the plate is an SVG and the same line draws the same plate", svg1.startswith("<svg") and svg1 == svg2)
-
+    (tmp / "state.json").write_text(json.dumps(st2), encoding="utf-8")  # room for nine
+    (tmp / "state-crew5.json").write_text(json.dumps({**state, "shift": {"id": "test-shift", "crew_max": 5}}), encoding="utf-8")
     # amend warns on a badge that has handed in, and refuses one clocked out as done, saying to hire anew
     dk = tmp / "office-j230"
     run_k = office_at(dk, t0)
@@ -3097,23 +3155,59 @@ def _selftest(tmp):
            and "(old_tmp.txt): if one is yours" in seen["early"][1] and seen["early"][0] == seen["late"][0],
            seen["late"][1] + seen["early"][1])
 
-    for x in ok:
-        print(f"  ok   {x}")
-    for x in bad:
-        print(f"  FAIL {x}")
-    print(f"office selftest: {len(ok)} ok, {len(bad)} failed" + (f" (scratch kept: {tmp.as_posix()})" if bad else ""))
-    if not bad:
-        def unlock(fn, path, _exc):  # git writes its objects read-only, which some systems will not delete
-            try:
-                os.chmod(path, 0o700)
-                fn(path)
-            except OSError:
-                pass
-        shutil.rmtree(tmp, **({"onexc": unlock} if sys.version_info >= (3, 12) else {"onerror": unlock}))
-    return 1 if bad else 0
+
+PARTS = {"crew": part_crew, "hire": part_hire, "top": part_top, "round": part_round, "rotate": part_rotate,
+         "limits": part_limits}
+
+
+def run_part(name):
+    """(the scratch folder, the cases that passed, the ones that failed) of one part, in a scratch project of its own.
+    The FOUNDRY_ variables of the caller are set aside for the run and put back at its end."""
+    mine = lambda: [k for k in os.environ if k.startswith("FOUNDRY_")]
+    saved = {k: os.environ.pop(k) for k in mine()}
+    try:
+        s = scratch(Path(tempfile.mkdtemp(prefix=f"foundry-office-selftest-{name}-")).resolve())
+        PARTS[name](s)
+        return s.tmp, s.ok, s.bad
+    finally:
+        for k in mine():
+            os.environ.pop(k)
+        os.environ.update(saved)
+
+
+def remove(tmp):
+    def unlock(fn, path, _exc):  # git writes its objects read-only, which some systems will not delete
+        try:
+            os.chmod(path, 0o700)
+            fn(path)
+        except OSError:
+            pass
+    shutil.rmtree(tmp, **({"onexc": unlock} if sys.version_info >= (3, 12) else {"onerror": unlock}))
+
+
+def main(names):
+    unknown = [n for n in names if n not in PARTS]
+    if unknown:
+        print(f"office selftest: no part {unknown[0]!r}; the parts are {', '.join(PARTS)}", file=sys.stderr)
+        return 2
+    n_ok, n_bad, kept = 0, 0, []
+    for name in names or PARTS:
+        tmp, ok, bad = run_part(name)
+        for x in ok:
+            print(f"  ok   {x}")
+        for x in bad:
+            print(f"  FAIL {x}", flush=True)
+        n_ok, n_bad = n_ok + len(ok), n_bad + len(bad)
+        if bad:
+            kept.append(tmp.as_posix())
+        else:
+            remove(tmp)
+    print(f"office selftest{''.join(' ' + n for n in names)}: {n_ok} ok, {n_bad} failed"
+          + (f" (scratch kept: {', '.join(kept)})" if kept else ""))
+    return 1 if n_bad else 0
 
 
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # some consoles default to a code page
-    sys.exit(selftest())
+    sys.exit(main(sys.argv[1:]))
