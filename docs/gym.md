@@ -181,7 +181,7 @@ What the board takes from it: the last point's `verdict`, `n`, `run_id` and `ts`
 
 `independence` in a point says what the two badge lines showed ([below](#who-graded-and-who-built)). A point written before the runner knew them has none.
 
-A series never changes grader version or prereg in place: a new instrument starts a new file, and the old one is moved aside, not deleted.
+A series never changes grader version or prereg in place: a new instrument starts a new file, and the old one is moved aside, not deleted. The manager moves it and commits, before the lane's next counted run: `git mv gym/series/G1.json gym/series/G1.json.archived-<date>`. Without the move that run collects and grades, then stops at the publish with exit 3 and no point.
 
 ## The order of work between builder and grader
 

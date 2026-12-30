@@ -568,7 +568,7 @@ The office's `freeze.json` is damaged, or holds a time or a length that is not a
 refused: graph confirm would change tracked files in the main checkout during a freeze (the manager's freeze by MGR-1 since 15:16, lane G1, limit 60 min (to 16:16): counted G1); nothing written. Wait until the counted run ends, its records are committed and the freeze is lifted (see it with `python ~/myproject/scripts/foundry/office.py freeze show`).
 ```
 
-Exit 3. `flow.py graph seed`, `link`, `unlink`, `confirm`, `node` and `undo`, and `gym_init.py init` and `lane add`, write tracked files. In the main checkout they are refused while the manager's freeze is on or a counted run or sweep holds or waits for the shared resource. Unlike a `board.py` edit, the command is not held: run it again after the freeze. `flow.py graph show`, `trace` and `verify`, and `gym_init.py check`, only read and always run. In a worktree nothing is frozen.
+Exit 3. `flow.py graph seed`, `link`, `unlink`, `confirm`, `node`, `undo` and `repair`, and `gym_init.py init` and `lane add`, write tracked files. In the main checkout they are refused while the manager's freeze is on or a counted run or sweep holds or waits for the shared resource. Unlike a `board.py` edit, the command is not held: run it again after the freeze. `flow.py graph show`, `trace` and `verify`, and `gym_init.py check`, only read and always run. In a worktree nothing is frozen.
 
 ### The prereg is still a template
 
@@ -624,7 +624,7 @@ Common warnings: `main has N commit(s) your branch lacks` (say so in the report;
 Blocked: docs/flow/road.graph.json and docs/flow/road.edits.jsonl are written only by `scripts/foundry/flow.py graph ...` (link, unlink, confirm, node, undo), which takes the manager's badge line (--by "FB1 ID:MGR-...") and logs the edit. ...
 ```
 
-`graph_readonly.py` stopped a direct write of the road graph: a write that names one of its two files, or a shell command that removes, moves or replaces them through their folder (`rm -rf docs/flow`, a copy into it, `git checkout .`, `git restore .`, `git clean`, `git stash push` with a pathspec that covers it). A command handed to a shell by name (`bash -c "..."`) is read too. It refuses everyone, the manager too. The manager and the founder change the graph with `flow.py graph ...`; anyone else asks the manager. If the command only read the file and was refused anyway, stop and tell the manager: the manager decides whether it was a false positive.
+`graph_readonly.py` stopped a direct write of the road graph: a write that names one of its two files, or a shell command that removes, moves or replaces them through their folder (`rm -rf docs/flow`, a copy into it, `git checkout .`, `git restore .`, and `git clean` or `git stash push` with a pathspec that covers it). A command handed to a shell by name (`bash -c "..."`) is read too. It refuses everyone, the manager too. The manager and the founder change the graph with `flow.py graph ...`; anyone else asks the manager. If the command only read the file and was refused anyway, stop and tell the manager: the manager decides whether it was a false positive.
 
 ```
 Blocked: `python -` reads the script from stdin, which can hang the call in this shell. Write the script to a file (a scratch folder is fine) and run it by path: `<python> <file>`. If it was a stray probe, delete it and run the rest of the command. (The same holds for a python with no script: `python <<EOF`, `python < file`, `... | python`.)
@@ -666,7 +666,7 @@ NOTE the road graph is not seeded yet, so its links are guessed from the roadmap
 
 Not a problem. The founder or the manager seeds it once: `flow.py graph seed --by "<line>"`.
 
-A `flow.py graph` edit with a crew badge is refused: only the manager on the clock and the founder edit the graph. During a freeze it is refused for them too ([above](#a-graph-edit-or-gym_initpy-refused-during-a-freeze)). When `flow.py graph verify` or the page says the graph was changed by hand, stop editing, find who changed the file (`git log -- docs/flow`), and ask the user to restore the last good version themselves.
+A `flow.py graph` edit with a crew badge is refused: only the manager on the clock and the founder edit the graph. During a freeze it is refused for them too ([above](#a-graph-edit-or-gym_initpy-refused-during-a-freeze)). When `flow.py graph verify` or the page says the graph was changed by hand, stop editing, find who changed the file (`git log -- docs/flow`), file a failure, then run `flow.py graph repair --by "<line>"`: it writes the graph again from its signed log. When it refuses because the log itself is broken, ask the user to restore the two files ([below](#a-damaged-line-or-an-error-a-tool-did-not-expect)).
 
 ## A damaged line, or an error a tool did not expect
 
@@ -680,7 +680,7 @@ A write was cut short, or the file was changed by hand. The command went on with
 TAMPERED: edit log entry 7 is unreadable, out of order or does not follow the one before (line 7: not JSON (cut off or damaged))
 ```
 
-The road graph's edit log is a signed chain, so a damaged line there is never passed over. When it is the last line and cut off, `flow.py graph repair --by "<the manager's line>"` takes it out. Anywhere else, restore the file from git.
+The road graph's edit log is a signed chain, so a damaged line there is never passed over. When it is the last line and cut off, `flow.py graph repair --by "<the manager's line>"` takes it out. Anywhere else, ask the user to run `git checkout <last good sha> -- docs/flow/road.graph.json docs/flow/road.edits.jsonl`: the two files, never the folder, which also holds the plan files. Then make the graph edits logged after that commit again.
 
 ```
 lanes_for.py: stopped by an error it did not expect at lanes_for.py line 185, with ~/myproject/gym/lane-inputs.toml in hand: AttributeError: 'int' object has no attribute 'get'. FOUNDRY_DEBUG=1 prints the traceback.

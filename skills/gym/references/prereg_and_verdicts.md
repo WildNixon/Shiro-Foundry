@@ -13,8 +13,11 @@ A/B with a Jaccard precondition that pools across rounds (the short example afte
 
 ## Template
 
+In a Foundry project, fill in the `gym/prereg/<lane>.json` that `gym_init.py` wrote: the runner and the lane read its fields.
+
 ```json
 {
+  "status": "registered",
   "prereg_id": "<lane>-v1-<question in 3-5 words>",
   "written_at": "<ISO-8601 timestamp with UTC offset>",
   "written_before": "<proof no counted data existed: e.g. 'gym/series/x.json did not exist'>",
@@ -31,9 +34,10 @@ A/B with a Jaccard precondition that pools across rounds (the short example afte
   "estimator": "paired bootstrap resampling distinct qids, B = 2000, seed 0; plus a sign test on discordant pairs",
   "min_n": {"units": 200, "distinct_items": 40},
   "bars": [
-    {"id": "b1", "what": "H1 >= +5 points and CI lower bound > 0", "kind": "ship"},
-    {"id": "b2", "what": "B beats the retrieval-augmented null", "kind": "ship"},
-    {"id": "b3", "what": "ungrounded-number rate <= 0.022", "kind": "guard (must not regress)"}
+    {"id": "b1", "what": "H1 >= threshold, in points", "kind": "guard", "threshold": 5},
+    {"id": "b2", "what": "the CI of H1 lies above 0", "kind": "ship"},
+    {"id": "b3", "what": "B beats the retrieval-augmented null", "kind": "guard"},
+    {"id": "b4", "what": "ungrounded-number rate <= threshold", "kind": "guard", "threshold": 0.022}
   ],
   "controls": [
     {"name": "rotated_key", "expect": "open-book score under a key rotated one letter <= 15", "void_if": "> 15 on >= 40 pairs"},
@@ -41,16 +45,21 @@ A/B with a Jaccard precondition that pools across rounds (the short example afte
   ],
   "decision_rule": {
     "VOID": "any precondition or control fails (report n = 0)",
+    "STARVED": "units or distinct items below min_n, and the rows show a stall/pause share > 0.5",
     "MEASURING": "units < min_n.units or distinct items < min_n.distinct_items",
-    "STARVED": "as MEASURING, and the rows show a stall/pause share > 0.5",
-    "PASS": "every ship bar and every guard bar holds",
-    "MARGINAL": "CI straddles the ship bar, guards hold",
-    "FAIL": "otherwise"
+    "FAIL": "a guard bar fails, or the CI of H1 lies below 0",
+    "PASS": "every guard bar holds and the CI of H1 lies above 0",
+    "MARGINAL": "every guard bar holds and the CI of H1 straddles 0"
   },
+  "contract": {"path": "gym/contracts/<lane>-artifacts.md", "sha256": "<sha256 of that file as the grader read it>"},
   "constants_pinned_in_code": ["MIN_UNITS = 200", "SEED_FMT = 'set-%d'"],
   "amendments": []
 }
 ```
+
+The words are tested in the order written, and the first that holds is the verdict. `gym_kit.decide()` tests one bar,
+against the CI: pass it `bar=0.0` for b2, and name every guard that failed in `guards_failed`. A bar on the point estimate, like
+b1, is such a guard. Left out, an effect of +1 with a tight CI reads PASS.
 
 A second shape, shortened: a paraphrase A/B that one round cannot decide, so pooling is registered up front.
 
@@ -74,6 +83,11 @@ amendment keeps the old value, and the manager agrees first. Each one carries `i
 sentence proving whether counted data existed yet), `reason` and `what`. If data already existed, the amendment may
 only fix reporting (for example, how a VOID is labelled). It may not move a bar, a minimum n or the decision rule, in either direction. When a review finds that the design itself was wrong (wrong unit, wrong path graded),
 write v2 of the prereg, mark v1 superseded, and treat earlier rows as a different instrument.
+
+A v2 `prereg_id` or a new `GRADER_VERSION` starts a new series file. Before the lane's next counted run the grader says so in
+its hand-in, and the manager moves the old file aside, outside a freeze, and commits:
+`git mv gym/series/<lane>.json gym/series/<lane>.json.archived-<date>`. Without the move the run collects and grades, then
+stops at the publish with exit 3, and its result is lost.
 
 ## The `verdict()` contract
 
