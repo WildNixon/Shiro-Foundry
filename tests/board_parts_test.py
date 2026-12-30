@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """What board.py takes from its parts and from the tools beside it: `python tests/board_parts_test.py`.
 
-  - the waiters on the map are the queue's own (rq.live), not a copy of its rules.
+  - the waiters on the map are the queue's own (rq.live), not a copy of its rules;
+  - the map's open decisions and the brief say whose question it is and where it was relayed from.
 
 The project is a scratch one in a temp folder; nothing outside it is read or written.
 """
+import contextlib
+import io
+import json
 import os
 import sys
 import tempfile
@@ -44,6 +48,33 @@ def queue_cases(board):
     check("the times are rq.py's own: changed there, they are changed on the map", got == [("EMP-3", 1), ("EMP-2", 2), ("EMP-1", 2), ("4", 2)], got)
 
 
+def decision_cases(board):
+    base = board.starter_state()
+    base["decisions"] = [
+        {"id": "D3", "asked": "2030-01-02T10:00", "by": "GM-1", "asked_by": "MGR-3", "relayed_from": "local_<b>", "question": "Which?", "status": "open"},
+        {"id": "D2", "asked": "2030-01-02T09:00", "by": "FDR-1", "asked_by": "FDR-1", "question": "When?", "status": "open"},
+        {"id": "D1", "asked": "2030-01-02T08:00", "by": "FDR-1", "question": "Old?", "status": "open"}]
+    cells = {i: row.split("</td>")[2] for row in board.decisions_html(base).split("<tr>") for i in ("D1", "D2", "D3") if f"<td>{i}</td>" in row}
+    check("the map says who filed an open decision, for whom, and where it was relayed from",
+          "GM-1 for MGR-3" in cells["D3"] and "relayed from local_&lt;b&gt;" in cells["D3"], cells["D3"])
+    check("... and no more than who filed it when that is who asks, or the entry does not say",
+          all(">FDR-1</span>" in cells[k] and " for " not in cells[k] and "relayed" not in cells[k] for k in ("D1", "D2")), cells)
+    done = board.decisions_html({"decisions": [dict(base["decisions"][0], status="answered", answer="this one", answered="2030-01-02T11:00")]})
+    cell = done.split("<tr>")[-1].split("</td>")
+    check("an answered one names the session beside the answer", "relayed from" in cell[6] and "this one" in cell[6] and "relayed" not in cell[2], cell)
+    board.STATE.parent.mkdir(parents=True, exist_ok=True)
+    board.write_state(base)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        board.main(["board.py", "brief", "--keys", "decisions_open"])
+    got = {d["id"]: d for d in json.loads(out.getvalue())["decisions_open"]}
+    check("the brief has the same two keys, each only when the entry has it", {k: (d.get("asked_by"), d.get("relayed_from")) for k, d in got.items()}
+          == {"D3": ("MGR-3", "local_<b>"), "D2": ("FDR-1", None), "D1": (None, None)} and "relayed_from" not in got["D2"]
+          and "asked_by" not in got["D1"], got)
+    page = board.decisions_html(board.normalize(dict(base, decisions=[dict(base["decisions"][0], asked_by={"a": 1}, relayed_from=5)])))
+    check("a hand-typed value of the wrong kind there does not stop the map", "Which?" in page, page)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="foundry-parts-", ignore_cleanup_errors=True) as td:
         base = Path(td).resolve()
@@ -58,6 +89,7 @@ def main():
         sys.path.insert(0, str(TOOLS))
         import board
         queue_cases(board)
+        decision_cases(board)
     print(f"board_parts_test: {OK} ok, {len(FAILS)} failed")
     return 1 if FAILS else 0
 

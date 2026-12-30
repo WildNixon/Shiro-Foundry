@@ -1049,7 +1049,7 @@ STATE_SCHEMA = {
     "usage": {"stop": "number", "reset": "iso", "points": "points"},
     "decisions": Items(("id", "question", "status"), "question", {
         **dict.fromkeys(("id", "asked", "by", "question", "recommend", "needed_before", "status", "answer", "answered",
-                         "brief", "note", "withdrawn", "settled", "from", "inbox", "exception"), "text"),
+                         "brief", "note", "withdrawn", "settled", "from", "inbox", "exception", "asked_by", "relayed_from"), "text"),
         "options": "texts"}),
     "rules": "texts", "tooling_known": "texts",
 }
@@ -2861,9 +2861,15 @@ def decisions_html(state):
             answer = (f'<span class="meta">withdrawn{" " + esc(d["withdrawn"]) if d.get("withdrawn") else ""}'
                       f'{": " + esc(d["note"]) if d.get("note") else ""}</span>')
         brief_ = f'<a href="{page_rel(ROOT / d["brief"])}">brief</a>' if d.get("brief") else "—"
+        # who filed it, whose question it is when that is someone else, and the session it was relayed from: with an
+        # answer, that is where the user typed the words, so it stands beside them
+        whose = f" for {d['asked_by']}" if d.get("asked_by") and d["asked_by"] != d.get("by") else ""
+        relayed = f'<br><span class="meta">relayed from {esc(d["relayed_from"])}</span>' if d.get("relayed_from") else ""
+        if d.get("status") == "answered":
+            answer, relayed = answer + relayed, ""
         return (f"<tr><td>{esc(d.get('id'))}</td><td>{chip(d.get('status', 'open'))}</td>"
                 f"<td style=\"white-space:nowrap\">{esc(str(d.get('asked', ''))[:16].replace('T', ' '))}<br>"
-                f"<span class=\"meta\">{esc(d.get('by', ''))}</span></td><td>{esc(d.get('question', ''))}</td>"
+                f"<span class=\"meta\">{esc(d.get('by', ''))}{esc(whose)}</span>{relayed}</td><td>{esc(d.get('question', ''))}</td>"
                 f"<td>{f'<ul class=tl>{opts}</ul>' if opts else '—'}{rec}</td><td>{esc(d.get('needed_before') or '—')}</td>"
                 f"<td>{answer or '—'}</td><td>{brief_}</td></tr>")
 
@@ -5038,7 +5044,9 @@ def brief(state, lanes, facts, warns, now, crew, full=False, keys=None):
         # the questions that wait on the user, newest first; the options and the brief are in --full and on the map
         "decisions_open": [d if full else
                            {"id": d.get("id"), "asked": d.get("asked"), "by": d.get("by"), "question": cut(d.get("question"), 200),
-                            "recommend": cut(d.get("recommend"), 120), "needed_before": d.get("needed_before") or None}
+                            "recommend": cut(d.get("recommend"), 120), "needed_before": d.get("needed_before") or None,
+                            # whose question it is, and the session it was relayed from, when the entry says
+                            **{k: d[k] for k in ("asked_by", "relayed_from") if d.get(k)}}
                            for d in open_decisions(S)],
         # the G.M.'s inbox: questions at the desk (open) or taken to the user (escalated), but one a decision names
         "inbox": dict(zip(("open", "escalated"), office.inbox_waiting(qs, office.inbox_named(S))), gm_at_desk=desk,
