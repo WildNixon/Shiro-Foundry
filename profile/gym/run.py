@@ -289,6 +289,8 @@ d = office.office_dir()
 if not (d / "roster.json").is_file():
     print(json.dumps({"none": "the crew office has no roster"}))
     raise SystemExit(0)
+if not (d / "badge_key.json").is_file():  # load_key would make a new one, and every badge out there would be void
+    raise SystemExit("its badge key, badge_key.json, is missing")
 key, roster, out = office.load_key(d), office.read_roster(d), {}
 for who, line in json.loads(sys.argv[2]).items():
     try:
@@ -309,15 +311,21 @@ def tools_folder(root):
         tops += [main] if os.path.normcase(main) != os.path.normcase(root) else []
     named = (os.environ.get("FOUNDRY_PATHS_TOOLS") or "").strip()
     env = os.environ.get("FOUNDRY_PROFILE")
+    if env and not os.path.isfile(env):  # as the tools read it: a mistyped name does not mean "no office"
+        raise Refused("the badge lines cannot be checked: FOUNDRY_PROFILE names no file (%s)" % env)
     for f in [env] if env else [os.path.join(t, ".foundry", "foundry.toml") for t in tops]:
         if named or not os.path.isfile(f):
             continue
         try:
             with open(f, "rb") as fh:
                 paths = tomllib.load(fh).get("paths")
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, RecursionError) as e:
             raise Refused("the badge lines cannot be checked: the profile %s cannot be read (%s)" % (f, e))
-        named = str((paths if isinstance(paths, dict) else {}).get("tools") or "").strip()
+        named = paths.get("tools", "") if isinstance(paths, dict) else "" if paths is None else None
+        if not isinstance(named, str):
+            raise Refused("the badge lines cannot be checked: the profile %s cannot be read (paths must be a table, and "
+                          "paths.tools a text)" % f)
+        named = named.strip()
         break
     for top in tops:
         folder = os.path.join(top, named or os.path.join("scripts", "foundry"))
@@ -334,8 +342,8 @@ def badge_records(root, lines):
         return None, "no crew office was found from the profile"
     env = {k: v for k, v in os.environ.items() if k not in GIT_REDIRECTS}
     env["PYTHONIOENCODING"] = "utf-8"
-    try:  # -P: a json.py at the project's top is not read in place of the library's
-        r = subprocess.run([sys.executable, "-P", "-c", ASK_OFFICE, folder, json.dumps(lines)], cwd=root, env=env, timeout=60,
+    try:  # -P: a json.py at the project's top is not read in place of the library's; -B: no bytecode in the tree
+        r = subprocess.run([sys.executable, "-P", "-B", "-c", ASK_OFFICE, folder, json.dumps(lines)], cwd=root, env=env, timeout=60,
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         said = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError, IndexError) as e:

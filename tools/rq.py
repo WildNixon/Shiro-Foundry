@@ -307,12 +307,13 @@ def me():
     return P.tool("rq.py")
 
 
-_DEFER = 0       # > 0 while this process is inside the queue's mutex: a stop signal's exception waits for its end
+_DEFER = 0       # > 0 while this process is inside the queue's mutex or starts a job's shell (run_line): a stop
+                 # signal's exception waits for its end
 _PENDING = None  # the exception of a stop signal that arrived meanwhile; raised as the mutex is left
 
 
 def _leave_mutex():
-    """One mutex level left: raise the stop that arrived inside it, now that the mutex's folder is gone and the
+    """One mutex level left (or a shell started): raise the stop that arrived inside it, now that the mutex's folder is gone and the
     queue file is whole."""
     global _DEFER, _PENDING
     _DEFER = max(0, _DEFER - 1)
@@ -1027,8 +1028,8 @@ def on_stop_signals():
         quiet_signals()
         exc = KeyboardInterrupt() if signum == signal.SIGINT else SystemExit(128 + signum)
         if _DEFER > 0:
-            _PENDING = exc  # inside the queue's mutex: raised as the mutex is left (_leave_mutex)
-            diag(f"stop signal {signum} held back until the mutex is left")
+            _PENDING = exc  # inside the queue's mutex, or starting a shell: raised at its end (_leave_mutex)
+            diag(f"stop signal {signum} held back until the mutex is left or the shell is started")
             return
         diag(f"stop signal {signum} raised at once")
         raise exc
@@ -1062,15 +1063,24 @@ def run_line(sh, line, env, deadline=None, said=None):
     but a stop of this process. With one, it is ended, tree and all, when the deadline passes: the exit code is then
     124. An interrupt or a stop signal that reaches this process ends the line, tree and all, before it is passed
     on. (A line in a session of its own does not get the terminal's Ctrl+C itself: this process gets it and ends
-    the line.) `said` is printed once the shell has been started, and not when it could not be."""
-    if os.name == "nt":
-        proc, job = win_start([sh, "-c", line], env)
-        diag(f"start rq={os.getpid()} shell={proc.pid} {LAST.get('start')}")
-    else:
-        proc, job = subprocess.Popen([sh, "-c", line], env=env, start_new_session=True), None
+    the line.) `said` is printed once the shell has been started, and not when it could not be. A stop that arrives
+    while the shell is being started waits until this process knows it: raised in the middle, it would release the
+    seat and leave the job running."""
+    global _DEFER
+    _DEFER += 1
     try:
-        if said:
-            print(said, flush=True)
+        if os.name == "nt":
+            proc, job = win_start([sh, "-c", line], env)
+            diag(f"start rq={os.getpid()} shell={proc.pid} {LAST.get('start')}")
+        else:
+            proc, job = subprocess.Popen([sh, "-c", line], env=env, start_new_session=True), None
+    except BaseException:
+        _leave_mutex()
+        raise
+    try:
+        _leave_mutex()  # a stop that waited is raised here, where the job is ended with it
+        if said:  # in one write, its newline with it: the job already prints to the same place
+            print(said + "\n", end="", flush=True)
         while True:
             left = 1.0 if deadline is None else deadline - time.time()
             if left <= 0:
@@ -1162,7 +1172,7 @@ def run(a):
             print(f"{RUNNING} {seat}: {line}", flush=True)
             code, ended = run_line(sh, line, env, deadline, said=started_line(token))
             if not ended and 0 <= code <= 255:
-                print(finished_line(code, token), flush=True)
+                print(finished_line(code, token) + "\n", end="", flush=True)
         if ended:
             print(f"rq: {a.id}'s job was still running at its limit ({span(a.max)} plus {span(max_grace())} grace) "
                   "and was ended with what it started; exit 124. A counted run it was in is VOID: not run.", flush=True)

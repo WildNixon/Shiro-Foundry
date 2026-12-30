@@ -16,7 +16,7 @@ When your brief names a findings file, write each finding there as one JSON obje
  "by": "EMP-07", "repro": "python tests/a.py --rows 3"}
 ```
 
-- `where`: `path:line` or `path:line-line`, the path from the checkout's top. Name the lines the defect is on, not the whole function: findings whose lines overlap are joined into one.
+- `where`: `path:line` or `path:line-line` with no column, the path from the checkout's top (never an absolute one: another reader's worktree has another). Name the lines the defect is on, not the whole function: findings whose lines overlap are joined into one.
 - `severity`: high, med or low. `by`: your badge id. No field but these six.
 - `mark`: R only when you made it happen, with the command in `repro`. S when you read it and did not run it. X when you looked into a finding and it is not one: say why in `what`.
 - Run `findings.py check <file>` before you hand in. It prints one PROBLEM line for each wrong field, and one is enough to stop the manager's merge. Nothing found is an empty list, `[]`.

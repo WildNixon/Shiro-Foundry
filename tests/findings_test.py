@@ -165,7 +165,8 @@ def main():
         # --- wrong fields ---
         good = finding("a.py:1", "R")
         wrong = [("where", 7), ("where", None), ("where", "a.py"), ("where", "a.py:0"), ("where", "a.py:9-2"), ("where", "a.py:x"),
-                 ("where", "a.py:\u0663"), ("where", ["a.py:1"]), ("what", 3), ("what", "  "), ("what", {"a": 1}), ("what", "\ud800"),
+                 ("where", "a.py:40:7"), ("where", "a.py:1-2:3"), ("where", "/home/x/wt/a.py:4"), ("where", "C:\\wt\\a.py:4"),
+                 ("where", "../a.py:4"), ("where", "a.py:\u0663"), ("where", ["a.py:1"]), ("what", 3), ("what", "  "), ("what", {"a": 1}), ("what", "\ud800"),
                  ("severity", "High"), ("severity", 1), ("severity", ["high"]), ("severity", None), ("mark", "r"), ("mark", True), ("mark", {}),
                  ("by", 4), ("by", []), ("by", ["EMP-1", 2]), ("by", None), ("repro", 5), ("repro", ""), ("repro", None), ("line", 4)]
         for key, value in wrong:
@@ -212,6 +213,9 @@ def main():
               code == 0 and out.splitlines() == ["| | Finding | Where |", "|---|---|---|", "| **R** High | a \\| b c | `z.py:9` |",
                                                  "| **R** Med, disputed | one<br>other | `m.py:2-4` |", "| **S** Low | w | `a.py:1` |",
                                                  "| **X** High | no | `a.py:4` |"], out)
+
+        check("a cell: a | is escaped, and so is a backslash before it",
+              fi._cell("a\\|b | c\\d") == "a\\\\\\|b \\| c\\d", fi._cell("a\\|b | c\\d"))
 
         # --- the schema as the skills give it ---
         for page in ("foundry-manager/references/brief-template.md", "foundry-employee/references/reviewer-scout.md"):

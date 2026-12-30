@@ -225,6 +225,28 @@ def main():
         check("a revoked badge's line is refused", code == 2 and "revoked" in out and b is None, (code, out))
         code, out, b, _ = counted(*both, FOUNDRY_PROFILE=str(base / "none.toml"))
         check("a profile that cannot be read is a refusal, not `not checked`", code == 2 and "refused" in out and b is None, (code, out))
+        keyf = root / "out" / "crew" / "badge_key.json"
+        keyf.rename(base / "key.kept")
+        code, out, b, _ = counted(*both)
+        made = keyf.exists()
+        keyf.unlink(missing_ok=True)
+        (base / "key.kept").rename(keyf)
+        check("an office whose badge key is gone: a refusal that says so, and no new key is made",
+              code == 2 and "badge_key.json" in out and b is None and not made, (code, out, made))
+        code, out, b, _ = counted(*both, PYTHONDONTWRITEBYTECODE="")
+        check("PYTHONDONTWRITEBYTECODE set to nothing: still no bytecode of the office's in the tree the run samples",
+              b and b["status"] == "met" and "__pycache__" not in out, (code, out))
+        # a gym with no tools where the default says: a profile that names them wrongly is not "no office"
+        bare = base / "bare"
+        (bare / ".foundry").mkdir(parents=True)
+        shutil.copytree(REPO / "profile" / "gym", bare / "gym", ignore=shutil.ignore_patterns("__pycache__"))
+        ask = "import sys; sys.path.insert(0, 'gym'); import run; print(run.independence('.', 'x', 'y')['status'])"
+        for name, text, more, want in (("no key for them", "", {}, "not checked"), ("a number", "[paths]\ntools = 7\n", {}, "Refused"),
+                                       ("a text for the table", 'paths = "x"\n', {}, "Refused"),
+                                       ("a FOUNDRY_PROFILE that names no file", "", {"FOUNDRY_PROFILE": "none.toml"}, "Refused")):
+            (bare / ".foundry" / "foundry.toml").write_text(text, encoding="utf-8")
+            code, out = run(PY, "-c", ask, cwd=bare, **more)
+            check(f"no tools at the default place, the profile gives {name}: {want}", want in out, out)
 
         # --- regrade ---
         rid, gfile = met["run_id"], root / "gym" / "grades" / f"G1-{met['run_id']}.md"

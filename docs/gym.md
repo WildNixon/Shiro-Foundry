@@ -274,7 +274,7 @@ The runner finds the crew office through the profile (`paths.tools`, `paths.offi
 | `not met` | Both lines are genuine and one of those rules fails. `why` says which. A badge with no session on the roster is `not met` |
 | `not checked` | A line is missing, or there is no crew office. A gym with no office runs as before |
 
-A line the office refuses (changed, unknown, revoked) is a refusal: exit 2, before the run, nothing written. So are an empty `--grader` and a profile that cannot be read. The record names the badges and never holds a line. `independence` never changes the verdict word or the exit code.
+A line the office refuses (changed, unknown, revoked) is a refusal: exit 2, before the run, nothing written. So are an empty `--grader`, a profile that cannot be read, and an office whose badge key is gone. The record names the badges and never holds a line. `independence` never changes the verdict word or the exit code.
 
 A sweep passes no lines, so its records say `not checked`. `regrade` with both lines writes a record that does say it.
 

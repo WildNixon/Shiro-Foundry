@@ -580,7 +580,7 @@ A file holds a JSON list of findings, or one finding a line. An empty file holds
 
 | Field | What |
 |---|---|
-| `where` | `path:line` or `path:line-line`, the path from the checkout's top. `\` reads as `/` |
+| `where` | `path:line` or `path:line-line`, the path from the checkout's top. `\` reads as `/`. No column, and no path that starts elsewhere (`/`, `C:`, `..`): two readers in two worktrees must name one file one way |
 | `what` | What is wrong, in words |
 | `severity` | `high`, `med` or `low` |
 | `mark` | `R` reproduced, `S` read only, `X` refuted |
@@ -627,6 +627,7 @@ It runs, several at a time (`--jobs N`, by default one for each processor and at
 
 | File | What it checks |
 |---|---|
+| `tests/rq_start_test.py` | `rq.py`: a stop signal while the job's shell is being started ends the job, and its marker lines are written whole |
 | `tests/run_all_test.py` | The suite's runner: the order entries start and print in, a failure, the longest entry |
 | `tests/py311_syntax_test.py` | Every Python file in the repository is Python 3.11 syntax |
 | `tests/office_wall_test.py` | The hand-in wall between builder and grader: the measure's files and a run's records, in a commit or in the branch's tree |

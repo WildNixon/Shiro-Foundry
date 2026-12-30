@@ -51,6 +51,7 @@ MARK = {"R": 0, "X": 1, "S": 2}
 FIELDS = ("where", "what", "severity", "mark", "by", "repro")
 MERGED = ("disputed", "from")  # only in a merged finding
 WHERE = re.compile(r"(.+):([0-9]{1,9})(?:-([0-9]{1,9}))?")
+ABSOLUTE = re.compile(r"/|[A-Za-z]:")
 
 
 # --- reading ---
@@ -89,9 +90,15 @@ def _report(doc):
     if not m or not m[1].strip():
         bad.append(f"where is {_kind(where)}: path:line or path:line-line")
     elif int(m[2]) < 1 or int(m[3] or m[2]) < int(m[2]):
-        bad.append(f"where is {where!r}: lines count from 1, the first before the last")
+        bad.append(f"where is {_kind(where)}: lines count from 1, the first before the last")
+    elif WHERE.fullmatch(m[1]):  # path:line:column would read as line `column` of a file named path:line
+        bad.append(f"where is {_kind(where)}: path:line or path:line-line, with no column")
     else:
-        row["where"] = _where(posixpath.normpath(m[1].strip()), int(m[2]), int(m[3] or m[2]))
+        path = posixpath.normpath(m[1].strip())
+        if ABSOLUTE.match(path) or path.split("/")[0] == "..":  # readers in two worktrees would never meet in one path
+            bad.append(f"where is {_kind(where)}: the path from the checkout's top, not one that starts elsewhere")
+        else:
+            row["where"] = _where(path, int(m[2]), int(m[3] or m[2]))
     if _text(doc.get("what")):
         row["what"] = doc["what"].strip()
     else:
@@ -237,7 +244,8 @@ def dump(rows):
 # --- the table ---
 
 def _cell(text):
-    return " ".join(str(text).split()).replace("|", "\\|")
+    """A text on one line of a table: a | in it, and any backslash just before the |, is escaped."""
+    return re.sub(r"(\\*)\|", r"\1\1\\|", " ".join(str(text).split()))
 
 
 def table(rows):
