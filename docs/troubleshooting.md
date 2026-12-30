@@ -72,7 +72,7 @@ In `board.py check`:
 
 Neither means the session is dead; they mean nobody has heard from it. Only `office.py progress` counts as being heard: commits and chat messages do not.
 
-What to do, as the employee: post `progress` with an honest `--pct` and a new `--eta`. If you are waiting on someone else's job, post once with `--waiting-on <that badge or queue id>`.
+What to do, as the employee: post `progress` with an honest `--pct` and a new `--eta`. If you are waiting on someone else's job, post once with `--waiting-on <that badge or queue id>`: it keeps you UP while that job waits in the queue or holds a seat, and not before.
 
 What to do, as the manager: read the queue first (an employee whose job waits or holds a seat is not STALE). Then message the session. If it is gone, clock it out and hire again:
 
@@ -602,7 +602,7 @@ Exit 2. Give a new name under `out/`. A `--check-only` run uses its folder up as
 | `your branch changes a run's records` | You changed a path under `measure.records` and you are neither a grader nor the manager | Take the change out. If a counted run wrote them in your worktree, tell the manager, who commits them |
 | `your branch changes the road graph` | You changed `road.graph.json` or `road.edits.jsonl` | Take the change out. Ask the manager for the edit (`flow.py graph ...`) |
 | `the repo's own git config sets user.name` | A test or script ran `git config` in a worktree, which rewrites every checkout's identity | Tell the manager. Do not unset it unless you set it. Give a scratch identity by `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment variables |
-| `commit(s) lack the trailer line` | Your title is flagged, and a commit's message does not end with the profile's trailer | Reword each commit on your own branch so its message ends with the line. Never a commit already merged |
+| `commit(s) lack the trailer line` | Your title is flagged, and a commit's message does not end with the profile's trailer | Reword each commit on your own branch so its message ends with the line. Never a commit already merged. When another model did build the commit, keep the true trailer and tell the manager |
 | `the project's hand-in check ... exited N` | The command in `measure.handin_check` failed | Fix what it names and run `handin` again |
 | `commit X does not exist in this repo` | A sha passed with `--commits` is wrong or ambiguous | Read the sha from the commit's own output |
 

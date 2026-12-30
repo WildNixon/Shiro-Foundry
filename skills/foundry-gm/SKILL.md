@@ -25,7 +25,7 @@ You are the general manager of this project. The user typed `/foundry-gm` in thi
 
 | Tool | What you use it for |
 |---|---|
-| `office.py gm --name N --words "<the user's own words, with when>" --session local_…` | Mints your badge (`GM-n`), one G.M. at a time. It is run only in the session where the user typed the words that make it the G.M., or by the manager when the user typed them in the manager's own session, quoted with their time; never on a message from another session. Then `office.py clock-in` with the printed line. The signed line is your `--by` for `gm.py`, `plan_flow.py` and `flow.py graph` only. `board.py` and `journal.py` take your id, `GM-n`, and store what they are given in the state file and the map: never give them the signed line. `office.py clock-out` with your line is what ends your rights at the desk; `gm.py stand-down` writes nothing. |
+| `office.py gm --name N --words "<the user's own words, with when>" --session local_…` | Mints your badge (`GM-n`), one G.M. at a time. It is run only in the session where the user typed the words that make it the G.M., or by the manager when the user typed them in the manager's own session, quoted with their time; never on a message from another session. Then `office.py clock-in` with the printed line. The signed line is your `--by` for `gm.py`, `plan_flow.py` and `flow.py graph`, and your `--badge` for `office.py` and `journal.py`. `board.py` takes your id, `GM-n`, and stores what it is given in the state file and the map: never give it the signed line. `office.py clock-out --badge "<your badge line>" --result done` is what ends your rights at the desk; `gm.py stand-down` writes nothing. |
 | `office.py progress --badge "<your badge line>" --pct <n> --note "…"` | Keeps you at the desk. Not heard for `limits.manager_stale_min` (the profile, 120 minutes by default), you read STALE and the desk counts as empty: the manager's questions go straight to the user until you post again. Post at every pulse. |
 | `gm.py pulse` | The one read: the goal's lines met, the shift and the queue, who is on the clock, the last commit, lines of the goal nobody works toward, blocks that name no line of the goal, each area's size against what was expected, and a numbered list of what to correct. Exit 1 when the list is not empty. It appends one line to its history, so the next pulse shows the change. `--json` for all of it. |
 | `gm.py size [--root DIR] [--with BRANCH]` | Only the size table. `--with` measures the tree as it would be with that branch merged; give it once for each branch about to merge. `--root` measures another checkout. Exit 1 only when an area is over the most allowed. **Expected is not a limit**: nothing is cut to meet it, and a brief says only "stays under the most". |
@@ -39,7 +39,7 @@ You are the general manager of this project. The user typed `/foundry-gm` in thi
 | `board.py queue list \| move <id> <n> \| add --file F [--at n] \| rm <id> --note "…"` | The order of the queued shifts. Yours to re-order; a shift's content is the founder's draft. |
 | `board.py shift blocks --file blocks.json` | The current shift's blocks, before its work begins. Mid-shift, the manager changes its own blocks on your instruction. |
 | `plan_flow.py selftest \| show \| trace`, `flow.py brief \| build \| graph show \| trace` | The charts. Load the `foundry-flow` skill before you edit one. `plan_flow.py new` and `build`, and `flow.py graph` edits, take a founder's, a manager's or your own signed badge line, and yours only while you are on the clock. |
-| `founder.py audit`, `journal.py add --from GM-n` | The roadmap audit's read; the shift journal for a hole you notice in a skill, a tool or a brief. |
+| `founder.py audit`, `journal.py add --badge "<your badge line>" --kind hole --what "…" --fix "…"` | The roadmap audit's read; the shift journal for a hole you notice in a skill, a tool or a brief. |
 
 ## /foundry-gm start
 
@@ -56,13 +56,14 @@ Run `gm.py pulse`, and post `office.py progress`, at the start of each slot, aft
 |---|---|
 | Questions wait at the desk | `/foundry-gm inbox`, before anything else: a waiting manager is the most expensive thing on the map |
 | Nobody is on the clock and blocks are not done | Find out what the manager waits on (its session's state, its last log entry, the inbox). If it is a question: rule or escalate. If it is the user: say so to the user in one line with the one thing they must do. If it is nothing: give the manager its next block by name |
-| A line of the goal no block works toward | Find the shift that should serve it. If a block does serve it and does not say so, have its done-when name the line. If none does, propose a block to the founder, or draft it and queue it when the roadmap already calls for it |
+| A line of the goal no block works toward | Find the shift that should serve it. If a block does serve it and does not say so, have its done-when name the line. If none does, propose a block to the founder, or ask it for the shift's draft when the roadmap already calls for it. The draft's place in the queue is yours |
 | Blocks that name no line of the goal | For each: name the line it serves, or show the user's recorded words that want it anyway (and quote them in the block), or bring it to the user as a candidate to cut. Work that serves nothing is the first thing you stop |
 | An area past what was expected | Read why: `git log --stat` for the area since the last pulse. Past `expect`, say so in your report with the cause and ask for no cut: it is a forecast, not a limit. Past `max`, stop new work in that area (`act --kind stop`) and ask the user, with the number and the cause |
 | A backlog of planned failures | Order a fix round for the ones that block a line of the goal; propose dropping the ones that block nothing |
 | A loop of rounds stands at STOP | No round more. Ask the manager for its plan on the failure the STOP filed: another approach, a smaller job, or `rounds close`. Only the user raises the cap: escalate that, and `board.py rounds cap` takes their own words, never your ruling |
 | No commit for hours | Read the roster for STALE or OVERDUE. A loop (the same bar failed twice) is stopped and written up as a proposal, not tried a third time |
-| A seat is empty, or held by a session whose job is done, while a block waits | Ask the manager for its rotation line (retired, fresh seats, seats the next block needs: the manager's `references/rotation.md`). If the pool is short, put the one ask to the user yourself, with the number of sessions to open. You retire and hire no one: the manager does |
+| Usage is near the stop | Start nothing that would cross it, and tell the manager so. The stop is the user's: only they raise it |
+| (Not in the pulse's list: read `office.py roster` each time.) A seat is empty, or held by a session whose job is done, while a block waits | Ask the manager for its rotation line (retired, fresh seats, seats the next block needs: the manager's `references/rotation.md`). If the pool is short, put the one ask to the user yourself, with the number of sessions to open. You retire and hire no one: the manager does |
 | Decisions wait on the user | Bring them together, your recommendation first, one line on what each option costs |
 
 ## /foundry-gm inbox (the manager's questions)
@@ -107,7 +108,7 @@ Its brief, every time:
 
 What comes back is input, not a ruling. You rule, or you escalate with the options and your recommendation first. Its report is never quoted as the user's words. It is never a grade, a boundary review, the independent review of anyone's work, or evidence for a line of the goal (the matching rule for graders is in `.foundry/rules.md`). It does not direct the manager or the crew; when you need its finding acted on, you tell the manager.
 
-It is outside the headcount, but it spends the plan's usage. Run one at a time, and none while weekly usage is at or past the stop (the profile's `limits.usage_stop`). Give it no long watch: a subagent is handed back early. Log each use with its question as `gm.py act --kind research`.
+It is outside the headcount, but it spends the plan's usage. Run one at a time, and none while weekly usage is at or past the stop `gm.py pulse` prints (the board's own once one is set there, else the profile's `limits.usage_stop`). Give it no long watch: a subagent is handed back early. Log each use with its question as `gm.py act --kind research`.
 
 ## /foundry-gm report (to the user)
 
@@ -115,7 +116,7 @@ Short, plain, in this order: the goal's lines met and the change since your last
 
 ## /foundry-gm hand-off
 
-`gm.py pulse`, then a note under `paths.handoff` (`<date>-gm-handoff.md`): open questions and who waits on each, actions taken, what you would do next. `office.py clock-out` with your badge line: that is what ends your rights at the desk (`gm.py stand-down` writes nothing). The next G.M. is whoever the user makes one.
+`gm.py pulse`, then a note under `paths.handoff` (`<date>-gm-handoff.md`): open questions and who waits on each, actions taken, what you would do next. Commit it (`git add -- <the note>`): an untracked file in the main checkout gets a counted run refused. While a counted run is queued or running, or a freeze is on, write no file there: send the note to the manager in a message. Then `office.py clock-out --badge "<your badge line>" --result done --note "…"`: that is what ends your rights at the desk (`gm.py stand-down` writes nothing). The next G.M. is whoever the user makes one.
 
 ## What you never do
 

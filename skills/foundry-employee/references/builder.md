@@ -21,7 +21,7 @@ You change the product or its tooling. Each rule below is here because breaking 
 - When the code was already right and only untested, no test can fail on the base. Break the code on purpose in a scratch copy, show the new test catches it, and say so.
 - Commit your fix before any control run, then take the base's files from `git show <base>:<file>` or `git archive` into a scratch folder. Never restore a file with git, or check the base out, over uncommitted work: it throws the fix away.
 - A test that needs a file outside the test folder loads it inside the test and skips when it is absent. Loaded at import, it can pass the project's quick check and fail the full one.
-- Write check output under your own worktree's git-ignored output folder, with your badge id in its name, and quote counts from that output, not from memory or another session's file. The session scratchpad can be shared between sessions: another run's output there has been handed in as one's own.
+- Write check output in your own worktree's `<paths.office>/` (default `out/foundry/`, git-ignored), with your badge id in its name, and quote counts from that output, not from memory or another session's file. The session scratchpad can be shared between sessions: another run's output there has been handed in as one's own.
 - A test that claims a state (a race window, a blocked signal, a held lock) asserts it reached that state. One that would pass without reaching it proves nothing.
 - A field a test or lane reads is measured at run time. Setting it by a build flag or a switch is not a measurement.
 - A test never runs `git config`. A linked worktree shares the main repo's config, so it rewrites every checkout's identity. Pass `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in the command's environment.
@@ -60,6 +60,6 @@ You change the product or its tooling. Each rule below is here because breaking 
 
 - Never rewrite a commit the main branch already has, pushed or not. Fix a wrong title with a git note.
 - Rebase your own unmerged branch only if the brief allows it. After a reword, check `git diff --stat <main>...<tip>` still shows only your change, and that the branch still sits on its own base, not on main's tip.
-- A commit you built on another model's turn keeps the trailer of the model that built it. Correct a wrong one with a git note, not an amend.
+- A commit you built on another model's turn keeps the trailer of the model that built it. Correct a wrong trailer by rewording the commit while your branch is unmerged, and with a git note once the main branch has it. `office.py handin` reads the commit message, never a note. On a flagged title it makes a commit that names another model a PROBLEM: when that model did build it, keep the true trailer and send the manager the PROBLEM's words.
 - Read a sha from its commit's own output before you quote it anywhere.
 - No commits in the main checkout, and none anywhere to the main branch while a counted run is queued or running or a freeze is on (`office.py me` says FREEZE for both).
