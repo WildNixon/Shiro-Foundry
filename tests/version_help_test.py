@@ -90,7 +90,8 @@ def main():
                 tops[args[0]] = out
             asks = [[t.name, *c.split(), h] for t in TOOLS for c in commands(t.name, tops[t.name]) for h in ("--help", "-h")]
             asked = {t.name: sum(1 for a in asks if a[0] == t.name) for t in TOOLS}
-            check("the commands of every tool were found", all(n >= 2 for t, n in asked.items() if t not in ("flow_graph.py", "flow_page.py"))
+            parts = {t.name for t in TOOLS if "has no commands of its own" in t.read_text(encoding="utf-8")}  # flow_page.py, board_*.py
+            check("the commands of every tool were found", all(n >= 2 for t, n in asked.items() if t != "flow_graph.py" and t not in parts)
                   and asked.get("office.py", 0) > 30 and asked.get("board.py", 0) > 20, asked)
             for args, rc, out, err in pool.map(run, asks):
                 check(" ".join(args), rc == 0 and out.strip() and "selftest: " not in out and not err, (rc, out, err))

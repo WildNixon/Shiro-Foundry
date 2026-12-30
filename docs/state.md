@@ -310,7 +310,7 @@ python scripts/foundry/board.py usage 14 --badge WFL-01 --when after
  "answered": "2026-11-24T15:15-06:00", "relayed_from": "local_1a2b", "brief": ""}
 ```
 
-`status` is `open`, `answered` or `withdrawn`. A withdrawn one carries `note` and `withdrawn`. `by` filed it and `asked_by` is whose question it is: they differ when the general manager files a manager's. `inbox` names the inbox question it came from, `exception` why it went round the inbox. `relayed_from` is the session the user typed the answer in, when `decide answer --said-in` gave one. Never type a decision or its answer into the file by hand.
+`status` is `open`, `answered` or `withdrawn`. A withdrawn one carries `note` and `withdrawn`. `by` filed it and `asked_by` is whose question it is: they differ when the general manager files a manager's. The map's register shows both when they differ, and `relayed_from` (the session the user's words came from) when it is there; `board.py brief` has both keys under `decisions_open`. `inbox` names the inbox question it came from, `exception` why it went round the inbox. `relayed_from` is the session the user typed the answer in, when `decide answer --said-in` gave one. Never type a decision or its answer into the file by hand.
 
 **Ids.** The register and the roadmap's decisions table share one set of ids, in the shape the profile's `roadmap.decision_id` gives (`D1` by default). `decide ask` gives the id after the highest in either, and an id is never reused. Where the pattern is not a prefix and a number, `ask` cannot pick one and takes `--id <id>`.
 
