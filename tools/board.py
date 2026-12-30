@@ -172,6 +172,7 @@ import contextlib
 import datetime as dt
 import json
 import os
+import re
 import sys
 import types
 from collections import Counter
@@ -555,7 +556,7 @@ def blamed_file(e):
         return str(e.filename)
     tb = e.__traceback__
     while tb:
-        if Path(tb.tb_frame.f_code.co_filename).name in ("office.py", "journal.py"):
+        if re.fullmatch(r"(office(_\w+)?|journal)\.py", Path(tb.tb_frame.f_code.co_filename).name):
             with contextlib.suppress(Exception):
                 return office.office_dir().as_posix()
         tb = tb.tb_next

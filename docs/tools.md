@@ -342,6 +342,8 @@ A sweep that stops early (3, 4, 6) exits with that code even when a lane before 
 
 The progress map: where the project is, kept by hand and checked against the gym. Its one hand-kept input is the state file; `write_state` is the state's one writer.
 
+The code is `board.py` and four parts beside it, all installed together: `board_state.py` (the profile's paths and names, the freeze, the state's schema, its reader and its writer), `board_facts.py` (the roadmap, the gym, the crew and the queue as read; what needs attention; what disagrees), `board_edits.py` (every edit, made or held) and `board_render.py` (the page). The parts have no commands: run by itself each answers `--version` and `--help` only. A tool that imports `board` finds every name there.
+
 **Reads.** The state (`paths.state`), the gym's series, prereg, contract and grade files (`paths.gym`), the office (the roster, the time clock, the queue, the freeze), the roadmap's tables (`paths.roadmap`), git.
 
 **Writes.** The state, the map (`paths.map`) and, once there is something to put on it, the page of older entries beside the map (`progress-map-older.html`), and `pending-state.jsonl` in the office for held edits. In a linked worktree every writing form is refused (exit 3): the state and the map are written in the main checkout only.
@@ -696,6 +698,8 @@ It runs, several at a time (`--jobs N`, by default one for each processor and at
 | `tests/gym_init_test.py` | `gym_init.py` and the gym it starts: the selftest, a dev run and counted runs through its `run.py` |
 | `tests/damaged_lines_test.py` | Damaged lines in the journal, the time clock as `flow.py` reads it and the graph's edit log; wrong-typed values in the graph, the state and the plan files; the one-line end of an error no tool expected |
 | `tests/rounds_test.py` | `board.py rounds`: when a loop goes on, is done or stops; the filed failure, a raised cap, the freeze; flow's width in the brief |
+| `tests/board_argv_test.py` | Every form of every `board.py` edit, its options after, before and between the words, made directly and held: the same change, and the held edit points at the argument the edit reads |
+| `tests/board_parts_test.py` | `board.py`'s parts as one module (a name replaced on `board` is replaced where it is read), an installed copy, the queue by `rq.py`'s own rules, who asked an open decision |
 | `tests/hire_test.py` | A hire's overlap warning (its glob test against the hand-in's own rule), start-here file and refusal for the gym's size; `handin --findings`; the round's line on a large time clock |
 | `tests/worktrees_test.py` | `office.py worktrees`: a worktree for each reason to hold one, and that nothing is removed |
 | `tests/width_test.py` | The longest chain and the ready count of `flow.py` |
