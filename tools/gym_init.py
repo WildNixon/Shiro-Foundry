@@ -6,10 +6,13 @@
                                     one example lane with its prereg template and contract template, an empty
                                     series file, and a .gitignore for Python's bytecode. A file that is already
                                     there is kept and named, never overwritten.
-    gym_init.py lane add G2 [--title "what the lane proves"]
+    gym_init.py lane add G2 [--title "what the lane proves"] [--template effort]
                                     one more lane in a gym that has a run.py: its lane file, prereg template,
                                     contract template, empty series file, its line in run.py's LANES and its entry
                                     in lane-inputs.toml
+                                    --template effort starts it from the effort-axis lane instead of the example:
+                                    one job at two efforts, each pair of runs labelled paid, wasted, saved, lost,
+                                    even or floor. Like the example it decides nothing until a grader fills it in
     gym_init.py check               reads the gym as the tools will and prints what is wrong; exit 1 on any problem
 
 `init` and `lane add` write tracked files, so in the main checkout they are refused (exit 3, one line naming the
@@ -54,6 +57,7 @@ GYM_REL = P.rel("gym").strip("/")
 LANE_PATTERN = P.get("measure.lane_pattern") or r"\bG\d+\b"
 T_LANE, T_MODULE, T_GRADER = "G1", "g1_example", "g1-v1"   # how the templates spell their one lane
 T_TITLE = "Example: the answers are the medians, and beat the mean"
+TEMPLATES = {"example": "", "effort": "the effort axis: one job at two efforts"}  # lane add --template: its title when none is given
 RUN_ID = re.compile(r"20\d{6}-\d{6}(?:-[0-9a-f]{4})?")     # a run id as the board reads it
 WORDS = ("PASS", "MARGINAL", "FAIL", "MEASURING", "STARVED", "VOID", "SATURATED")
 LANES_BLOCK = re.compile(r"^LANES\s*=\s*\{(.*?)\}", re.S | re.M)  # run.py's table, as lanes_for.py finds it
@@ -150,9 +154,15 @@ def shown(path):
         return str(path)
 
 
-def lane_parts(src, lane, module, title):
-    """(path under the gym, text) for the three files one lane adds, and its empty series file."""
+def lane_parts(src, lane, module, title, template="example"):
+    """(path under the gym, text) for the three files one lane adds, and its empty series file. Every template but the
+    example keeps its three files in a folder of its own beside the starter gym, where nothing looks for a lane."""
     read = lambda rel: (src / rel).read_text(encoding="utf-8")  # noqa: E731
+    if template != "example":
+        return [(f"lanes/{module}.py", fill(read(f"{template}/lane.py"), lane, module, title, "py")),
+                (f"prereg/{lane}.json", fill(read(f"{template}/prereg.json"), lane, module, title, "json")),
+                (f"contracts/{lane}-artifacts.md", fill(read(f"{template}/contract.md"), lane, module, title, "md")),
+                (f"series/{lane}.json", empty_series(lane))]
     return [
         (f"lanes/{module}.py", fill(read(f"lanes/{T_MODULE}.py"), lane, module, title, "py")),
         (f"prereg/{lane}.json", fill(read(f"prereg/{T_LANE}.json"), lane, module, title, "json")),
@@ -333,7 +343,7 @@ def add_to_table(lane, module):
     return None
 
 
-def lane_add(lane, title):
+def lane_add(lane, title, template="example"):
     why = valid_lane(lane)
     if why:
         raise Refused(why)
@@ -341,12 +351,15 @@ def lane_add(lane, title):
     if not run_py.is_file():
         raise Refused(f"there is no {shown(run_py)} yet: start the gym with `{P.tool('gym_init.py')} init --lane {lane}`")
     src = templates()
+    if template != "example" and not (src / template / "lane.py").is_file():
+        raise Refused(f"the {template} template is missing under {src}: install the Foundry again")
+    title = title or TEMPLATES[template]
     hold_for_freeze("gym_init lane add")
     names = lane_names(run_py.read_text(encoding="utf-8")) or []
     have = lane_files(lane)
     module = have[0].stem if have else f"{lane.lower()}_{slug(title)}"
     done, problems, changed = [], [], []
-    for rel, text in lane_parts(src, lane, module, title):
+    for rel, text in lane_parts(src, lane, module, title, template):
         if rel.startswith("lanes/") and have:
             done.append(("kept", have[0]))
             continue
@@ -555,6 +568,7 @@ def main(argv):
     b.add_argument("verb", choices=("add",))
     b.add_argument("name")
     b.add_argument("--title", default="", help="one line on what the lane proves")
+    b.add_argument("--template", choices=sorted(TEMPLATES), default="example", help="what the lane starts from (default example)")
     sub.add_parser("check", help="read the gym as the tools will; exit 1 on a problem")
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__)
@@ -565,7 +579,7 @@ def main(argv):
         if args.cmd == "init":
             return init(args.lane, title)
         if args.cmd == "lane":
-            return lane_add(args.name, title)
+            return lane_add(args.name, title, args.template)
         if args.cmd == "check":
             return check()
     except Frozen as e:
@@ -581,4 +595,4 @@ def main(argv):
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(fp.guarded("gym_init.py", main, sys.argv[1:]))

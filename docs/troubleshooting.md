@@ -664,7 +664,7 @@ The road graph's edit log is a signed chain, so a damaged line there is never pa
 lanes_for.py: stopped by an error it did not expect at lanes_for.py line 185, with ~/myproject/gym/lane-inputs.toml in hand: AttributeError: 'int' object has no attribute 'get'. FOUNDRY_DEBUG=1 prints the traceback.
 ```
 
-Exit 2. Look for a value of the wrong kind in the file it names. If the file is sound, run the command again with `FOUNDRY_DEBUG=1` and report the traceback.
+Exit 2 (`sweep.py run` too: the lanes it ran before the error are in its folder, and `sweep.py status` reads them). Look for a value of the wrong kind in the file it names. If the file is sound, run the command again with `FOUNDRY_DEBUG=1` and report the traceback.
 
 ## A file of the office is damaged
 
