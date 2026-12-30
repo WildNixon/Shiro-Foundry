@@ -19,7 +19,8 @@ profile's (.foundry/foundry.toml, the [paths] table), named here by its default:
   flow.py selftest   exit 1 when the roadmap no longer parses into a sound graph, or the road graph asset was
                      changed by hand or no longer names the roadmap's milestones, decisions and stages; inputs a new
                      project does not have yet (no state, office, gym series or seeded graph) are NOTE lines only.
-                     selftest --logic runs just the tool's own checks, with no project read
+                     selftest --logic runs just the tool's own cases, with no project read (they are in the Shiro
+                     Foundry repository, tests/flow_selftest.py; in a project it says so and exits 3)
   flow.py graph ...  the road graph asset (road.graph.json under paths.flow): show, trace and verify for anyone;
                      seed, link, unlink, confirm, node, undo and repair for the manager's badge, the founder's
                      or the current G.M.'s (flow_graph.py; graph -h)
