@@ -1972,6 +1972,20 @@ def gm_cfg_globs(root):
         return {}
 
 
+def gm_unread(root=None):
+    """Why no size limit can be read from the main checkout's .foundry/gm.toml when the file is there, else None: a
+    limit the user set must not go away without a word because the file is damaged."""
+    f = Path(root or main_checkout()) / ".foundry" / "gm.toml"
+    if not f.is_file():
+        return None
+    try:
+        import tomllib
+        tomllib.loads(f.read_text(encoding="utf-8"))
+    except (ImportError, OSError, ValueError) as e:  # a decode error of either kind is a ValueError
+        return f"{f.as_posix()} does not read ({e})"
+    return None if size_rows(root) is not None else f"gm.py cannot count the sizes in {f.as_posix()} (`{tool('gm.py')} size` says why)"
+
+
 def gym_room_warning(lane, root=None):
     """for a grader hired on a lane with no file yet under the gym's lanes folder, why the gym's size budget has no
     room for it: the room left under the gym's `most` is less than the median size of the lanes already there (none
@@ -1980,7 +1994,7 @@ def gym_room_warning(lane, root=None):
     gym = gym_rel()
     lanes_dir = root / gym / "lanes"
     if (not lane or not re.fullmatch(r"[A-Za-z0-9]+", lane)
-            or (lanes_dir.is_dir() and (any(lanes_dir.glob(f"{lane.lower()}_*.py")) or (lanes_dir / f"{lane.lower()}.py").is_file()))):
+            or (lanes_dir.is_dir() and any(f.stem.split("_")[0].lower() == lane.lower() for f in lanes_dir.glob("*.py")))):
         return None
     globs = gm_cfg_globs(root)
     area = next((k for k, gl in globs.items() if any(x.startswith(gym + "/") for x in gl)), "gym" if "gym" in globs else None)
@@ -2164,6 +2178,8 @@ def cmd_hire(a, d, now):
         print(f"  {x}")
     if gw:
         print(f"  ! gym room: {gw.split(': take the limit')[0]}; hired on the user's words: \"{size_ok}\"")
+    elif role == "GRADER" and a.lane and (unread := gm_unread()):
+        print(f"  ! gym room: not checked for lane {a.lane}: {unread}")
     elif size_ok:
         print("  --size-ok was not needed (it is for a grader's new lane that does not fit the gym's size); not kept")
     for w in overlap_warnings(rec, files, c):
@@ -3794,15 +3810,16 @@ def build_line(facts, **limits):
             "manager does); handin deletes nothing") if said else ""
 
 
-def keep_earlier_handin(out, mark, body):
+def keep_earlier_handin(out, mark, body, findings=False):
     """when handins/<id>.md is a READY hand-in with a report other than `body`, move it to the next free
     <id>.<n>.md and return that path. A NOT READY one, or a re-run with the same report (or none), is overwritten,
-    and None is returned (each fix-and-rerun must not leave another file)."""
-    if not body or not out.is_file():
+    and None is returned (each fix-and-rerun must not leave another file). `findings`: this run brings findings other
+    than those kept with it, which is a new round whatever the report says."""
+    if not (body or findings) or not out.is_file():
         return None
     old = out.read_text(encoding="utf-8", errors="replace")
     was = old.split(mark, 1)[1].strip() if mark in old else ""
-    if not was or was == body.strip() or not old.split("\n", 1)[0].rstrip().endswith(": READY"):
+    if not findings and (not was or was == body.strip()) or not old.split("\n", 1)[0].rstrip().endswith(": READY"):
         return None
     n = 1
     while out.with_name(f"{out.stem}.{n}.md").exists():
@@ -3878,10 +3895,11 @@ def cmd_handin(a, d, now):
     elif out.is_file():  # a re-run without --file keeps the report an earlier run filed
         old = out.read_text(encoding="utf-8", errors="replace")
         body = old.split(mark, 1)[1].strip() if mark in old else ""
-    kept = keep_earlier_handin(out, mark, body)  # a second round's report never overwrites the first
     # the findings are kept as they were given, a file that does not read too: a re-run without --findings reads the
     # kept file again, so a fault in it stays a PROBLEM until a good file is handed in. An earlier round's go with it
     beside = out.with_name(f"{rec['id']}.findings.json")
+    # a second round's report or findings never overwrite the first's
+    kept = keep_earlier_handin(out, mark, body, found is not None and beside.is_file() and beside.read_bytes() != found)
     if kept and beside.is_file():
         fp.replace_file(beside, kept.with_name(f"{kept.stem}.findings.json"))
     if found is not None:
@@ -5061,10 +5079,10 @@ def shell_path(p):
 def live_worktrees(d, c):
     """(what the badges on the clock are known to work in: [(badge id, how the office knows, a test of a worktree's
     path and branch)], by badge id those it knows nothing of). A badge is tied to a worktree by a hand-in from it (its own,
-    or an earlier badge's of its session), by a run folder it posted, and by its job's text."""
+    or an earlier badge's of its session), by a run folder it posted, by its job's text and by its notes."""
     live = [b for b in c["badges"] if b["status"] in LIVE and b["role"] not in SOLO]
     sess = {b["id"]: b.get("session") for b in c["badges"]}
-    events, ties = read_events(d), []
+    events, ties, main = read_events(d), [], same_path(main_checkout())
     for e in events:
         who = e.get("for", e["id"]) if e["ev"] == "handin" else e["id"]
         for b in live:
@@ -5079,12 +5097,24 @@ def live_worktrees(d, c):
                 ties.append((b["id"], "posted a run folder in it",
                              lambda path, branch, run=run: run.startswith(path.rstrip(os.sep) + os.sep)))
     for b in live:
-        text = " ".join(str(b.get(k) or "") for k in ("job", "done_when", "files")).replace("\\", "/")
+        job = " ".join(str(b.get(k) or "") for k in ("job", "done_when", "files"))
+        notes = " ".join(str(e.get("note") or "") for e in events if e["id"] == b["id"])
+        for how, text in (("its job names it", job), ("a note it posted names it", notes)):
+            text = os.path.normcase(text).replace("\\", "/")
 
-        def named(path, branch, text=text):
-            return any(re.search(r"(?<![\w./-])" + re.escape(x) + r"(?![\w/-])", text)
-                       for x in (branch, path.replace("\\", "/")) if x)
-        ties.append((b["id"], "its job names it", named))
+            def named(path, branch, text=text):
+                # the branch as a word, a remote's copy of it too; the folder whole or from the main checkout, and what is in it
+                spots = [path]
+                try:
+                    spots.append(os.path.relpath(path, main))
+                except ValueError:  # another drive
+                    pass
+                names = [(r"(?:refs/heads/|(?:refs/remotes/)?origin/)?", os.path.normcase(branch), r"(?![\w/-])")] if branch else []
+                names += [(r"(?:\./)?", x, r"(?![\w-])") for x in spots]
+                # `in` first: with hundreds of worktrees most names are in no text, and a pattern costs far more
+                return any(x in text and re.search(r"(?<![\w./-])" + pre + re.escape(x) + post, text)
+                           for pre, x, post in ((a, x.replace("\\", "/"), z) for a, x, z in names))
+            ties.append((b["id"], how, named))
     return live, ties
 
 

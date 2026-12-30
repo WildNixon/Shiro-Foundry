@@ -192,6 +192,15 @@ def main():
               and "go over by a lane" in out and list(kept.values())[-1].get("size_ok") == "ok, go over by a lane (14:02)", out)
         rc, out = grader("G2")
         check("a lane that has its file is hired without them", rc == 0 and "gym room" not in out, out)
+        put("gym/lanes/G5_x.py", "x = 1\n")
+        rc, out = grader("G5")
+        check("whatever the case of the file's name", rc == 0 and "gym room" not in out, out)
+        (root / "gym" / "lanes" / "G5_x.py").unlink()
+        for lane, bad in (("G11", "[size.gym\n"), ("G12", '[size.gym]\nglobs = ["gym/**/*.py"]\nmax = "seventy"\n')):
+            put(".foundry/gm.toml", bad)
+            rc, out = grader(lane)
+            check(f"a damaged gm.toml does not drop the limit without a word ({lane})", rc == 0
+                  and f"! gym room: not checked for lane {lane}" in out and "gm.toml" in out, out)
         rc, out = hire("b8", "builder", "gym/contracts/G9-artifacts.md", "--lane", "G9", "--force-files")
         check("a builder on a new lane is not held to it", rc == 0, out)
         put(".foundry/gm.toml", '[size.gym]\nglobs = ["gym/**/*.py"]\nexpect = 60\nmax = 700\n')
@@ -252,6 +261,18 @@ def main():
         (wt / "found.json").unlink()
         rc, out = handin("--text", "round three")
         check("a later round that gives none carries none", rc == 0 and "findings" not in event() and not beside.exists(), out)
+        put("found.json", json.dumps([one]), wt)
+        rc, out = handin("--findings", "found.json")
+        put("found.json", json.dumps([two]), wt)
+        rc2, out2 = handin("--findings", "found.json")
+        was = sorted(folder.glob(f"{rid}.*.findings.json"), key=lambda p: int(p.name.split(".")[1]))
+        check("new findings under the same report are a new round too: a READY hand-in's findings are never overwritten",
+              rc == 0 and rc2 == 0 and json.loads(was[-1].read_text(encoding="utf-8")) == [one]
+              and json.loads(beside.read_text(encoding="utf-8")) == [two] and "round three" in md.read_text(encoding="utf-8")
+              and was[-1].with_name(was[-1].name.replace(".findings.json", ".md")).is_file(), (out2, sorted(p.name for p in folder.iterdir())))
+        n = len(list(folder.iterdir()))
+        rc, out = handin("--findings", "found.json")
+        check("the same findings again are no new round", rc == 0 and len(list(folder.iterdir())) == n, out)
         put("found.json", "[" + "1," * 40 + "1]", wt)
         rc, out = handin("--findings", "found.json", "--text", "round three")
         check("a file full of faults prints ten and the count of the rest", rc == 1 and out.count("  PROBLEM  ") == 11

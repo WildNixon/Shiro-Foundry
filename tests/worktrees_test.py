@@ -152,6 +152,25 @@ def main():
               "and the list says to ask", "EMP-07" in held.get("fresh", "") and "done" in go
               and any("EMP-07" in x for x in f["notes"]), (held, f["notes"]))
 
+        # the other ways a badge's own words name a worktree, and a longer name that is another one
+        for n, words in enumerate((f"work in {(wts / 'done').as_posix()}/src only", "merge origin/claude/done first",
+                                   "work in ../wt/done", "work in ../wt/done.", "review refs/heads/claude/done"), 8):
+            badge(f"EMP-{n:02}", job=words)
+            off.write_roster(office, roster)
+            _, held, _ = look()
+            check(f"the job {words.split(' ')[-2]} {words[-14:]} holds it", f"EMP-{n:02} is on the clock: its job names it" in held.get("done", ""), held)
+            roster["badges"].pop(f"EMP-{n:02}")
+        badge("EMP-13", job="claude/done-2, ../wt/done-2 and claude/done/x")
+        off.write_roster(office, roster)
+        go, held, _ = look()
+        check("a longer name is another worktree", "done" in go, held)
+        off.append_event(office, {"at": now, "id": "EMP-13", "ev": "progress", "pct": 5, "note": "on claude/done now"})
+        go, held, _ = look()
+        check("a note of a badge on the clock holds it", "EMP-13 is on the clock: a note it posted names it" in held.get("done", ""), held)
+        off.append_event(office, {"at": now, "id": "EMP-13", "ev": "out", "result": "done"})
+        go, held, f = look()
+        check("and no longer once it clocked out", "done" in go, held)
+
         # the cost: one list, one question for the merged branches, git status only where nothing else holds
         calls, real = [], off.git
         off.git = lambda args, cwd=None, timeout=60: calls.append((args, Path(cwd).name if cwd else "")) or real(args, cwd, timeout)
