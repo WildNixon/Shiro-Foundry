@@ -362,9 +362,6 @@ def usage_of(cmd):
         "\n       board.py rounds status R1\n       board.py rounds list [--open]" if cmd == "rounds" else "")
 FAIL_STATUSES = ("open", "planned", "fixed", "dropped")
 DECISION_STATUSES = ("open", "answered", "withdrawn")
-# rq.py's rules, copied (the map reads its files, never imports it): a waiter silent this long has left the
-# queue, and one older than RQ_AGE ranks at prio 2
-RQ_STALE, RQ_AGE, RQ_MAX = 120, 90 * 60, 1800
 # The roadmap's tables (their shape comes from the profile's roadmap section): a requirement row is
 # "| ID | P0 | Status | ..." (or "P0→P1*" where it proposes a change), a release stage row is
 # "| **R0 Boots** | theme | exit IDs | ...", the IDs as "HW-01–06, FS-02, GFX-01 (basic)"
@@ -1807,8 +1804,7 @@ def roadmap_stale_runs(text, runs):
         quoted = RUN_ID.findall(line)
         if not quoted:
             continue
-        cells = [c.strip() for c in line.strip("|").split("|")]
-        row = re.sub(r"[*]", "", cells[0]) if cells else "?"
+        row = re.sub(r"[*]", "", line.strip("|").split("|")[0].strip())
         named = set(lane_names(line))
         for lane in sorted(named & set(runs)):
             pts = [p if isinstance(p, (tuple, list)) else (p, None) for p in runs[lane]]
@@ -1993,23 +1989,18 @@ def read_hold(lk, ts):
     if since is None:
         since = lk.stat().st_mtime
     mx = number(h.get("max"))
-    mx = int(mx) if mx and mx > 0 else RQ_MAX
+    mx = int(mx) if mx and mx > 0 else office.RQ_MAX_S  # the limit of a hold that names none
     return {"id": who, "job": str(h.get("job") or ""), "since": since, "max": mx, "all": bool(h.get("all")),
             "overdue": ts - since > mx}
 
 
 def live_waiters(q, ts):
-    """rq.py's live waiters: those still polling, in queue order (prio, then first come), a long wait ranking at
-    prio 2. Entries without numeric at, beat and prio are not waiters rq.py could have written; they are left out."""
-    out = []
-    for e in q:
-        if not isinstance(e, dict) or any(number(e.get(k)) is None for k in ("at", "beat", "prio")):
-            continue
-        if ts - e["beat"] > RQ_STALE:
-            continue
-        prio = 2 if ts - e["at"] > RQ_AGE and e["prio"] > 2 else e["prio"]
-        out.append(dict(e, prio=prio, id=str(e.get("id", "?")), job=str(e.get("job") or "")))
-    return sorted(out, key=lambda e: (e["prio"], e["at"]))
+    """rq.py's live waiters, by its own rule (rq.live): those still polling, in queue order (prio, then first come), a
+    long wait ranking at prio 2. Entries without numeric at, beat and prio are not waiters rq.py could have written;
+    they are left out."""
+    import rq  # here only: most commands read no queue
+    return rq.live([dict(e, id=str(e.get("id", "?")), job=str(e.get("job") or "")) for e in q
+                    if isinstance(e, dict) and not any(number(e.get(k)) is None for k in ("at", "beat", "prio"))], ts)
 
 
 def recent_runs(lanes, now, hours=24):
@@ -3852,6 +3843,12 @@ def milestone_lane(state, item):
     return next((name for name, text in lanes.items() if word.search(str(text))), "")
 
 
+def bars(text):
+    """An option's "a | b" as its texts, the empty ones left out. Every | parts two of them; in a roadmap's table a cell
+    may hold an escaped one, and row_cells reads those."""
+    return [x.strip() for x in str(text or "").split("|") if x.strip()]
+
+
 def next_numbered(items, prefix):
     """The id after the highest <prefix><number> in a list: F001 for an empty one."""
     nums = [int(m.group(1)) for x in items if isinstance(x, dict) for m in [re.fullmatch(prefix + r"(\d+)", str(x.get("id", "")))] if m]
@@ -4009,9 +4006,6 @@ def edit_more(cmd, opts, flags, pos, state, now):
     def text(k):
         return str(opts.get(k) or "").strip()
 
-    def split(s):
-        return [x.strip() for x in str(s or "").split("|") if x.strip()]
-
     def listed(key):
         """state[key] as a list (made when absent), or None when someone typed something else there."""
         v = state.setdefault(key, [])
@@ -4055,20 +4049,20 @@ def edit_more(cmd, opts, flags, pos, state, now):
         odd = [c for c in commits if not re.fullmatch(r"[0-9a-f]{7,40}", c)]
         if odd:
             return no(f"--commits takes commit hashes (7 to 40 hex digits), comma-separated; not {', '.join(odd)}")
-        verdicts = split(opts.get("verdicts"))
+        verdicts = bars(opts.get("verdicts"))
         odd = [v for v in verdicts if not re.search(r"\b(?:" + "|".join(VERDICT) + r")\b", v)]
         if odd:
             return no(f"--verdicts: each item names a verdict word ({', '.join(VERDICT)}), as in \"G1 PASS | G2 FAIL\"; "
                       f"not {odd[0]!r}")
         if "crew-file" in opts and "crew" in opts:
             return no("give the crew once: --crew-file (the list office.py end-shift --out wrote) or --crew \"a | b\"")
-        crew = split(opts.get("crew"))
+        crew = bars(opts.get("crew"))
         if "crew-file" in opts:
             crew, why = load_json_arg(opts["crew-file"], "--crew-file")
             if why or not isinstance(crew, list) or any(not isinstance(x, str) for x in crew):
                 return no(why or "--crew-file must hold a JSON list of lines, as office.py end-shift --out writes it")
         log.insert(0, {"date": f"{now:%Y-%m-%d}", "time": f"{now:%H:%M}", "slot": slot, "title": text("title"),
-                       "by": text("by"), "done": split(opts.get("done")), "not_done": split(opts.get("not-done")),
+                       "by": text("by"), "done": bars(opts.get("done")), "not_done": bars(opts.get("not-done")),
                        "verdicts": verdicts, "commits": commits, "next": text("next"), **({"crew": crew} if crew else {})})
         return 0, f"log entry added ({now:%Y-%m-%d %H:%M}, {slot} slot): {text('title')[:80]}"
 
@@ -4721,7 +4715,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
                                   f"({DEC_PAT}) is not a prefix and a number. Name it: --id <id>")
             decs.insert(0, {"id": did, "asked": now.isoformat(timespec="minutes"), "by": opts["by"].strip(),
                             "question": opts["question"].strip(),
-                            "options": [x.strip() for x in str(opts.get("options") or "").split("|") if x.strip()],
+                            "options": bars(opts.get("options")),
                             "recommend": str(opts.get("recommend") or "").strip(),
                             "needed_before": str(opts.get("needed-before") or "").strip(), "status": "open",
                             "answer": "", "answered": "", "brief": str(opts.get("brief") or "").strip(),
@@ -4811,7 +4805,6 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
     elif cmd in ("fail", "rr"):
         if pos and not (cmd == "fail" and pos[0] == "set"):
             return refuse(usage_line)
-        split = lambda s: [x.strip() for x in str(s or "").split("|") if x.strip()]
         if cmd == "fail" and pos[:1] == ["set"]:
             # one that is filed: its status, plan or owner, with a dated note of why. Before this there was no
             # command for it, and each manager closed failures with a script of its own.
@@ -4880,7 +4873,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
             rid = next_numbered(rs, "RR")
             rs.insert(0, {"id": rid, "date": opts.get("date") or f"{local_dt(s0):%Y-%m-%d}", "slot": opts.get("slot") or slot_id,
                           "kind": opts["kind"], "by": opts["by"], "topic": opts["topic"],
-                          "findings": split(opts.get("finding")), "actions": split(opts.get("action")),
+                          "findings": bars(opts.get("finding")), "actions": bars(opts.get("action")),
                           "report": opts.get("report", ""), "commit": opts.get("commit", "")})
             said = f"{rid} filed ({opts['kind']}, {rs[0]['slot']} {rs[0]['date']})"
     elif any(c == cmd for c, _ in EDIT_FORMS):
