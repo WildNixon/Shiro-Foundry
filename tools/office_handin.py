@@ -313,7 +313,7 @@ def bar_problems(top, touched, befores, bases):
             continue
         lane, pid, runs = m.group(1), now.get("prereg_id", ""), {}
         was = [x for x in (doc_at(r, path) for r in befores) if x and x.get("prereg_id", "") == pid]
-        if not any(x != now for x in was):
+        if was and all(x == now for x in was):
             continue
         for rev in (*bases, "HEAD"):
             doc = doc_at(rev, f"{gym}/series/{lane}.json") or {}
@@ -324,14 +324,15 @@ def bar_problems(top, touched, befores, bases):
                     runs.setdefault(str(p.get("run_id") or f"number {i + 1}"), (p, rev))
         if not runs:
             continue
-        if any(bar_moves(x, now) for x in was):
+        # no text under this prereg_id where the branch began: an id taken up again is held to its points all the same
+        if not was or any(bar_moves(x, now) for x in was):
             seen = {}
             for run, (p, rev) in runs.items():
                 key = (str(p.get("commit") or run), rev)
                 if key not in seen:
                     then = prereg_then(top, gym, lane, p)
                     if not then or then.get("prereg_id", "") != pid:
-                        then = doc_at(rev, path) if rev != "HEAD" else was[0]
+                        then = doc_at(rev, path) if rev != "HEAD" else (was or [None])[0]
                     seen[key] = bar_moves(then, now) if then and then.get("prereg_id", "") == pid else []
                 if seen[key]:
                     bad.append(f"your branch moves the bar in {path} ({'; '.join(seen[key][:4])}), and {gym}/series/{lane}.json holds "

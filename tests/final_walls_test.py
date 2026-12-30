@@ -194,6 +194,15 @@ def the_bar(p):
     rc, out = p.gym("counted", "G1")
     check("a series of two bars is refused under either, and only the move is offered", rc == 2 and "more than one bar" in out
           and "Put the bar back" not in out and "git mv" in out, out)
+    # another id first, and in a later branch the old one with the lower bar: main's prereg has another id by then
+    p.git("reset", "-q", "--hard", low + "^")
+    p.bar(50, prereg_id="G1-v2")
+    p.commit("a new prereg_id, the series not moved aside")
+    at = p.tree("back")
+    p.bar(50, at, prereg_id="G1-v1")
+    p.commit("the old id again", at)
+    rc, out = handin("back", at)
+    check("an id taken up again is held to the points under it", rc == 1 and "bars.b1.threshold 95 -> 50" in out, out)
     p.git("reset", "-q", "--hard", low)
     p.git("revert", "--no-edit", "HEAD")
     rc, out = p.gym("regrade", "G1", point["run_id"], "--run-dir", point["run_dir"])
@@ -226,7 +235,7 @@ def bar_keys():
     """What makes up the bar, in the starter's preregs and in a project's own, and the two copies of the code."""
     code = ("import json,sys,inspect;sys.path[:0]=[%r,%r];import run,gym_init as g;"
             "same=all(inspect.getsource(getattr(run,n))==inspect.getsource(getattr(g,n)) for n in ('bar_of','bar_moves'))"
-            " and all(getattr(run,n)==getattr(g,n) for n in ('BAR_KEYS','BAR_SIGNS','BAR_WORDS','BAR_ASIDE'));"
+            " and all(getattr(run,n)==getattr(g,n) for n in ('BAR_KEYS','BAR_SIGNS','BAR_WORDS','BAR_ASIDE','BAR_NOTE'));"
             "print(json.dumps([same,[g.bar_moves(a,b) for a,b in json.load(sys.stdin)]]))" % (str(REPO / "profile/gym"), str(TOOLS)))
     effort = json.loads((REPO / "profile/gym/effort/prereg.json").read_text(encoding="utf-8"))
     own = {"prereg_id": "a", "thresholds": {"acc": 0.9}, "minN": 30, "target": "95%", "controls": [{"name": "r", "expect": "score <= 15"}],
@@ -238,6 +247,10 @@ def bar_keys():
              ("its own minN", own, {**own, "minN": 10}), ("its target", own, {**own, "target": "90%"}),
              ("a bar taken away", own, {**own, "bars": own["bars"][:1]}), ("a minimum added late", {**own, "min_n": {"units": None}}, {**own, "min_n": {"units": 5}}),
              ("a control's limit", own, {**own, "controls": [{"name": "r", "expect": "score <= 40"}]}),
+             ("a bar that stands in its title", {**own, "bars": [{"id": "x", "title": "score >= 95"}]}, {**own, "bars": [{"id": "x", "title": "score >= 50"}]}),
+             ("a bar's pass_at", {**own, "bars": [{"id": "x", "pass_at": 95}]}, {**own, "bars": [{"id": "x", "pass_at": 50}]}),
+             ("a number with no nought before its point", {**own, "preconditions": ["J >= .95"]}, {**own, "preconditions": ["J >= .5"]}),
+             ("a sign of one character turned round", {**own, "preconditions": ["J \u2265 0.95"]}, {**own, "preconditions": ["J \u2264 0.95"]}),
              ("a control taken away", own, {**own, "controls": []}), ("a precondition's number", own, {**own, "preconditions": ["Jaccard >= 0.5"]})]
     free = [("the bars in another order, 1.0 for 1", own, {**own, "bars": [{"id": "y", "floor": 2.0}, {"id": "x", "floor": 1}]}),
             ("a comment, a title, an amendment, a pin, a counter", own, {**own, "title": "t", "comment": "9", "amendments": [{"bars": 1}],
@@ -327,6 +340,8 @@ def rotation(p):
     note.parent.mkdir(exist_ok=True)
     note.write_text("branch claude/fix-lexer is parked\n", encoding="utf-8")
     check("rotate: claude/fix-lexer in the hand-off does not name claude/fix", row("local_d").get("word") == "HOLD", row("local_d"))
+    note.write_text("parked: other/claude/fix and src/claude/fix\n", encoding="utf-8")
+    check("... nor does the same name under another folder", row("local_d").get("word") == "HOLD", row("local_d"))
     for text in ("branch `claude/fix` is parked", "parked: origin/claude/fix.", "claude/fix at 1234abcd"):
         note.write_text(text + "\n", encoding="utf-8")
         check(f"... and {text!r} does", row("local_d").get("word") == "SPENT", row("local_d"))

@@ -202,7 +202,7 @@ The grader is its own session, hired with `--title grader --lane <lane>`. It doe
 
 ### The bar
 
-What makes up a prereg's bar is `bars`, `min_n`, `decision_rule`, `reward` and `arms`, whole; the names, numbers and signs in `preconditions`, `controls`, `vetoes`, `statistic`, `estimator`, `unit_of_inference`, `pairing` and `constants_pinned_in_code`; and every field of the project's own whose name says bar, threshold, min, max, margin, floor, ceiling, limit, target, cutoff, tolerance, guard or gate. Comments and notes, the title, the question, the contract's pins and the amendments are not part of it.
+What makes up a prereg's bar is `bars`, `min_n`, `decision_rule`, `reward` and `arms`, whole; the names, numbers and signs in `preconditions`, `controls`, `vetoes`, `statistic`, `estimator`, `unit_of_inference`, `pairing` and `constants_pinned_in_code`; and every field of the project's own whose name says bar, threshold, min, max, margin, floor, ceiling, limit, target, cutoff, tolerance, guard or gate. Comments and notes, the prereg's title, the question, the contract's pins and the amendments are not part of it.
 
 Until the lane's series holds a point it may be corrected freely. From the first counted point on (a VOID counts too) it stays as it is, higher or lower, with an amendment or without:
 

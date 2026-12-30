@@ -485,6 +485,8 @@ BAR_WORDS = re.compile(r"(^|_)(bars?|thresholds?|min|max|minimum|maximum|margins
                        r"tolerances?|guards?|gates?)(_|$)")  # a key of the project's own that is a bar by its name
 BAR_ASIDE = re.compile(r"^(comments?|notes?|status|lane|prereg_id|title|question|supersedes|amendments|contract.*|pinned.*|"
                        r"written_.*|.*_(comment|notes?|at))$")  # says who, when and why, or is a pin: no part of the bar
+BAR_NOTE = re.compile(r"^(comments?|notes?|status|written_.*|.*_(comment|notes?))$")  # inside the bar only these are none:
+# a bar's title may be the bar in words, and its pass_at the number
 
 
 def bar_of(doc):
@@ -500,12 +502,12 @@ def bar_of(doc):
                     (["name " + str(x)] if k in ("name", "id") else words(x))]
         if isinstance(v, list):
             return [w for x in v for w in words(x)]
-        return [w if w[0] in "<>" else float(w) for w in re.findall(r"[<>]=?|(?<![\w.])-?\d+(?:\.\d+)?", "" if v is None else str(v))]
+        return [w if w[0] in "<>\u2264\u2265" else float(w) for w in re.findall(r"[<>\u2264\u2265]=?|(?<![\w.])-?(?:\d+(?:\.\d+)?|\.\d+)", "" if v is None else str(v))]
 
     def walk(v, place, whole):
         if isinstance(v, dict):
             for k, x in v.items():
-                if not BAR_ASIDE.search(plain(k)):
+                if not (BAR_NOTE if whole else BAR_ASIDE).search(plain(k)):
                     walk(x, place + [str(k)], whole or bool(BAR_WORDS.search(plain(k))))
         elif isinstance(v, list):
             names = [x.get("id") or x.get("name") if isinstance(x, dict) else None for x in v]

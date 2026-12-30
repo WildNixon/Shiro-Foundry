@@ -616,8 +616,8 @@ def rotate_facts(d, state, now, quick=False, c=None, only=None):
                             texts.append(f.read_text(encoding="utf-8", errors="replace"))
                         except OSError:
                             pass
-                # the name whole: `claude/fix-lexer` in the hand-off does not name claude/fix
-                whole = re.compile(r"(?<![\w.-])" + re.escape(br) + r"(?![\w/-]|\.\w)")
+                # the name whole: `claude/fix-lexer` in the hand-off does not name claude/fix, nor claude/fix a branch fix
+                whole = re.compile(r"(?:(?<![\w./-])|(?<=origin/)|(?<=heads/)|(?<=tree/))" + re.escape(br) + r"(?![\w/-]|\.\w)")
                 # a cherry-picked branch is merged as copies: asked last, it is the dearest question
                 if not any(whole.search(t) for t in texts) and not (quick and why):
                     not_there = copied_over(main, mb, tip) if tip else "git finds no such branch"
