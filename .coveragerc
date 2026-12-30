@@ -1,0 +1,35 @@
+# Read by the coverage job of .github/workflows/tests.yml: which lines of the tools, hooks and installer the whole suite
+# runs. No threshold stands on it. By hand, in a virtual environment with coverage.py in it:
+#     coverage run tests/run_all.py --keep-going && coverage combine && coverage report
+[run]
+# nearly every test starts the tools as processes of their own: each writes a data file, and combine adds them up
+parallel = true
+patch = subprocess
+# a test that reads what a tool prints must not find a warning of the measuring there
+disable_warnings = no-data-collected, module-not-measured
+include =
+    */tools/*.py
+    */scripts/foundry/*.py
+    */hooks/*.py
+    */install.py
+
+# a scratch project's installed copy of a file counts as the file here
+[paths]
+tools =
+    tools
+    */scripts/foundry
+hooks =
+    hooks
+    */.claude/hooks
+repository =
+    .
+    */foundry-install-*/foundry
+
+[report]
+ignore_errors = true
+include =
+    tools/*
+    hooks/*
+    install.py
+omit =
+    hooks/test_*
