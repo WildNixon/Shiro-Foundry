@@ -32,6 +32,7 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
 sys.path.insert(0, str(TOOLS))
 import sweep  # noqa: E402
+from sweep_selftest import Scratch, freeze_owner  # noqa: E402  (beside this file)
 
 
 def main() -> int:
@@ -68,7 +69,7 @@ def main() -> int:
         t = time.time()
         held = [(s.office / n).is_dir() for n in ("rq.lock", "rq.lock.b")]
         rc2, o2 = s.sweep("run", "--id", "MGR-9", "--out", f"out/sweeps/{name}-second", "--lanes", "G2")
-        on = sweep.freeze_owner(s.office)
+        on = freeze_owner(s.office)
         want = s.stop(p, sig)
         try:
             rc = p.wait(timeout=90)
@@ -101,7 +102,7 @@ def main() -> int:
 
     try:
         # a scratch shared resource with two seats
-        s = sweep.Scratch(tmp / "res", resource=True)
+        s = Scratch(tmp / "res", resource=True)
         rc, o = s.sweep("run", "--id", "MGR-9", "--out", "out/sweeps/r1", "--lanes", "G1 G3", "--max-per-lane", "20m",
                         "--touched", "the bench", FAKE_FAIL="G1")
         rows = s.rows("r1")
@@ -242,7 +243,7 @@ def main() -> int:
         (s.office / "sweep-STOP").unlink()
 
         # the lane list without a run.py: the prereg folder's *.json names, in number order
-        p = sweep.Scratch(tmp / "prereg")
+        p = Scratch(tmp / "prereg")
         (p.repo / "gym" / "run.py").unlink()
         (p.repo / "gym" / "prereg").mkdir()
         for lane in ("G10", "G2", "G7"):

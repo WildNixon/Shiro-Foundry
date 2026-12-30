@@ -63,7 +63,7 @@ def main(argv):
     if (ROOT / "tools" / "flow.py").is_file():
         runs.append(("tools/flow.py selftest --logic", [str(ROOT / "tools" / "flow.py"), "selftest", "--logic"]))
     for f in sorted((ROOT / "tests").glob("*.py")):
-        if f.name != "run_all.py":
+        if f.name != "run_all.py" and not f.name.endswith("_selftest.py"):  # a selftest is run through its tool
             runs.append((f"tests/{f.name}", [str(f)]))
     for f in sorted((ROOT / "hooks").glob("test_*.py")):
         runs.append((f"hooks/{f.name}", [str(f)]))
