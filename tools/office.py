@@ -157,6 +157,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -431,8 +432,8 @@ def clean_slots(slots):
     out = []
     for s in slots if isinstance(slots, list) else []:
         m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*", str(s.get("start"))) if isinstance(s, dict) else None
-        if m and int(m.group(1)) < 24 and int(m.group(2) or 0) < 60 and isinstance(s.get("id"), str) and s["id"]:
-            out.append({**s, "start": f"{int(m.group(1)):02d}:{m.group(2) or '00'}"})
+        if m and int(m.group(1)) < 24 and int(m.group(2) or 0) < 60 and as_text(s.get("id")):
+            out.append({**s, "id": as_text(s["id"]), "start": f"{int(m.group(1)):02d}:{m.group(2) or '00'}"})
         elif repr(s) not in _SLOT_SAID:
             _SLOT_SAID.add(repr(s))
             print(f"office.py: the rota's slot {str(s)[:120]} cannot be read (it needs an id and a start HH:MM) and is "
@@ -534,10 +535,16 @@ def badge_slot(slots, b, lead=APPOINT_LEAD_S):
     return None
 
 
+def as_text(v):
+    """An id as the text a badge record holds: a state written by hand may number its shifts and slots (7, not "7").
+    None for a value that is neither text nor a number."""
+    return v if isinstance(v, str) else str(v) if is_num(v) else None
+
+
 def shift_facts(state):
     sh = state.get("shift")
     sh = sh if isinstance(sh, dict) else {}
-    return sh.get("id", "none"), sh.get("crew_max")
+    return as_text(sh.get("id")) or "none", sh.get("crew_max")
 
 
 def crew_max_of(state):
@@ -628,6 +635,8 @@ def read_roster(d):
                 raise ValueError(f"the entry {bid[:40]!r} is no badge record")
             b.setdefault("kind", "SESSION")  # a record written by hand or by another tool may lack these two
             b.setdefault("issued", 0)
+            # an older office.py wrote a numbered shift or slot of the state as the number it was
+            b.update({k: as_text(b[k]) for k, t in ROSTER_MAY.items() if t is str and is_num(b.get(k))})
             wrong = [k for k, t in ROSTER_NEED.items() if not _is_a(b.get(k), t)]
             wrong += [k for k, t in ROSTER_MAY.items() if b.get(k) is not None and not _is_a(b[k], t)]
             if wrong:
@@ -5119,6 +5128,19 @@ def cmd_host(a, d, now):
     return 0
 
 
+def replace_bytes(f, data):
+    """fp.atomic_write for bytes, under the office's lock: a line that is not UTF-8 is written back as it was. Text
+    with the bad bytes replaced would be a line that reads, and so a punch the roster did not count before."""
+    tmp = f.with_name(f.name + ".tmp")
+    try:
+        tmp.write_bytes(data)
+        if f.exists():
+            shutil.copymode(f, tmp)
+        fp.replace_file(tmp, f)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def cmd_clock(a, d, now):
     """clock archive: move the progress posts nothing reads any more into timeclock-<DATE>.jsonl. A post stays when
     its badge is not on the roster, is on the clock or has not clocked in; when it names a run folder, who it waits
@@ -5155,18 +5177,18 @@ def cmd_clock(a, d, now):
               and "BENCH-READY" not in (e.get("note") or "")}
         stay, moved = [], []
         for raw in f.read_bytes().split(b"\n") if go else []:
-            line = raw.decode("utf-8", "replace")  # a damaged line stays, in its place
             try:
-                e = json.loads(line)
-            except (ValueError, RecursionError):
+                e = json.loads(raw.decode("utf-8"))
+            except (ValueError, RecursionError):  # a damaged line stays, in its place and byte for byte
                 e = None
             seq = e.get("seq") if isinstance(e, dict) else None
             one = isinstance(seq, int) and seq in go and e.get("ev") == "progress" and e.get("id") in off
-            (moved if one else stay).append(line)
+            (moved if one else stay).append(raw)
         if moved:
-            had = dest.read_text(encoding="utf-8").split("\n") if dest.is_file() else []
-            fp.atomic_write(dest, "\n".join([x for x in had if x] + [x for x in moved if x not in had]) + "\n")
-            fp.atomic_write(f, "\n".join(stay))
+            had = [x for x in dest.read_bytes().split(b"\n") if x] if dest.is_file() else []
+            known = set(had)
+            replace_bytes(dest, b"\n".join(had + [x for x in moved if x not in known]) + b"\n")
+            replace_bytes(f, b"\n".join(stay))
             append_event(d, {"at": now, "id": mgr["id"], "ev": "archive", "file": dest.as_posix(), "n": len(moved)})
     if not moved:
         print(f"nothing to move: no post from before {a.before} that nothing reads any more")

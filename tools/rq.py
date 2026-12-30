@@ -370,9 +370,10 @@ def mended(e):
     if not num(beat):
         return None
     prio = e.get("prio")
-    if isinstance(prio, str) and re.fullmatch(r"\s*\d{1,6}\s*", prio):
+    if isinstance(prio, str) and re.fullmatch(r"\s*-?\d{1,6}\s*", prio):
         prio = int(prio)
-    e = {**e, "beat": beat, "at": e.get("at") if num(e.get("at")) else beat, "prio": prio if num(prio) else 5}
+    ranks = num(prio) or (isinstance(prio, (int, float)) and num(-prio))  # --prio -1 goes before 0
+    e = {**e, "beat": beat, "at": e.get("at") if num(e.get("at")) else beat, "prio": prio if ranks else 5}
     if not isinstance(e.get("job"), str):
         e["job"] = "?" if e.get("job") is None else str(e["job"])
     if e.get("max") is not None and not num(e["max"]):

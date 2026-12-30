@@ -14,6 +14,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -220,6 +221,23 @@ def main():
         code, out = run("timers", "init", "--by", mgr)
         check("... for the timers too", code == 0 and "at 06:00" in out, (code, out))
         (d / "manager-timers.json").unlink(missing_ok=True)
+
+        # --- a state that numbers its shifts and slots: no damage, and no badge minted from it locks the office ---
+        kept = clock_f.read_bytes(), roster_f.read_bytes()
+        slots = [{"id": 1, "start": "06:00"}, {"id": 2, "start": "18:00"}]
+        write(state_f, json.dumps({**STATE, "shift": {**STATE["shift"], "id": 7}, "rota": {"slots": slots}}))
+        code, out = run(*hire[:-1])
+        check("a shift whose id is the number 7 takes a hire", code == 0 and " on 7" in out and "left out" not in out, (code, out))
+        code, out = run("roster")
+        check("... and the roster it wrote is read", code == 0 and "shift 7" in out and re.search(r"slot [12] ", out), (code, out))
+        r = json.loads(roster_f.read_text(encoding="utf-8"))
+        r["badges"]["EMP-01"].update(shift=7, slot=1)  # as an older office.py wrote it
+        write(roster_f, json.dumps(r))
+        code, out = run("roster")
+        check("a roster with a numbered shift from an older office.py is no damaged one", code == 0 and "EMP-01" in out, (code, out))
+        clock_f.write_bytes(kept[0])
+        roster_f.write_bytes(kept[1])
+        write(state_f, json.dumps(STATE))
         write(state_f, json.dumps(STATE))
         clock_f.write_bytes(good)
 
@@ -245,6 +263,11 @@ def main():
         code, out = run("roster")
         check("... and the roster still sees the counted run", code == 0 and "COUNTED SWEEP" in out, (code, out))
         check("... and it can be taken out", rq_run("leave", "--id", "MGR-1-counted")[0] == 0 and json.loads(queue_f.read_text(encoding="utf-8")) == [])
+        write(queue_f, json.dumps([{**entry, "id": "EMP-07", "prio": 0}, {**entry, "id": "EMP-08", "prio": -1, "at": now + 1},
+                                   {**entry, "id": "EMP-09", "prio": True}]))
+        check("a prio below 0 keeps its place before 0, and one that is no number is the default",
+              [(e["id"], e["prio"]) for e in rq.live(rq.read_queue(), now)] == [("EMP-08", -1), ("EMP-07", 0), ("EMP-09", 5)],
+              rq.read_queue())
         write(queue_f, "{}")
         code, out = rq_run("status")
         check("a queue file that is no list is an empty queue", code == 0 and "0 waiting" in out, (code, out))
@@ -405,11 +428,18 @@ def main():
         check("only the manager archives the clock", code == 3, (code, out))
         code, out = run("clock", "archive", "--before", "2099-01-01", "--by", mgr)
         check("a day that is not past is refused", code == 3 and not list(d.glob("timeclock-*")), (code, out))
+        # a line that is not UTF-8, so no reader counts it: rewritten with the byte replaced it would become a punch
+        latin = json.dumps({"seq": seq + 900, "at": week + 70, "id": old_id, "ev": "out", "result": "done", "note": "caf@"})
+        latin = latin.encode().replace(b"@", b"\xe9") + b"\n"
+        with open(clock_f, "ab") as fh:
+            fh.write(latin)
         code, out = run("clock", "archive", "--before", day, "--by", mgr)
         arch = d / f"timeclock-{day}.jsonl"
         moved = [json.loads(x) for x in arch.read_text(encoding="utf-8").splitlines()] if arch.is_file() else []
         check("the old posts of a badge off the clock move, and only those", code == 0 and len(moved) >= 40
               and {(e["id"], e["ev"]) for e in moved} == {(old_id, "progress")}, (code, out, len(moved)))
+        check("the damaged lines stay where they were, byte for byte", b'{"torn": \n' + latin in clock_f.read_bytes())
+        clock_f.write_bytes(clock_f.read_bytes().replace(latin, b""))  # the page's own reader is not under test here
         after = views()
         for k in before:
             a, b = json.dumps(before[k], sort_keys=True), json.dumps(after[k], sort_keys=True)
@@ -417,7 +447,6 @@ def main():
                 strip = lambda c: [x for x in c["badges"] if x["id"] != "MGR-1"] + c["reports"]
                 a, b = json.dumps(strip(before[k]), sort_keys=True), json.dumps(strip(after[k]), sort_keys=True)
             check(f"the archive changes nothing in: {k}", a == b, (a[:700], b[:700]))
-        check("the damaged line stays where it was", b'{"torn": ' in clock_f.read_bytes())
         both = office.read_events(d, archived=True) if moved else []
         key = lambda e: json.dumps(e, sort_keys=True)
         check("nothing is lost: the clock and its archive hold every event", {key(e) for e in whole} <= {key(e) for e in both}
