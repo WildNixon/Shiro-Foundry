@@ -6,7 +6,7 @@
 Each tool's `selftest` and each file under tests/ and hooks/test_*.py runs in its own process with the same
 interpreter. Every one works in temp folders only. The longest start first, so the whole run takes about as long as
 its longest entry, which the last line names. An entry that waits on real seconds (TIMED) takes two of the N places
-while it runs, so a full machine does not make it late. Lines print in a fixed order whatever the order the entries
+while it runs, and rq.py's selftest (ALONE) all but one, so a full machine does not make them fail. Lines print in a fixed order whatever the order the entries
 end in. Exit 1 when any failed.
 """
 
@@ -32,6 +32,15 @@ OTHER = 10
 # These start jobs, stop them and wait for what they leave, against limits in real seconds.
 TIMED = {"tools/rq.py selftest", "tools/sweep.py selftest", "tests/sweep_test.py", "tests/lock_test.py"}
 
+# This one also sends a signal the moment its job is up, and a loaded machine moves that moment. It starts second, so
+# it runs beside the longest entry alone, which costs the whole run little.
+ALONE = {"tools/rq.py selftest"}
+
+
+def places_of(name, jobs):
+    """How many of the `jobs` places an entry takes while it runs."""
+    return max(1, jobs - 1) if name in ALONE else min(2, jobs) if name in TIMED else 1
+
 
 def default_jobs(cpus=None):
     """One place a processor, at most 8: past that the longest entry decides the time, not the places."""
@@ -39,10 +48,10 @@ def default_jobs(cpus=None):
 
 
 def next_entry(waiting, free, jobs):
-    """The place in `waiting` (longest first) of the entry to start now with `free` places, or None. A TIMED entry
-    takes two places (one when there is only one); a shorter entry may pass it while just one is free."""
+    """The place in `waiting` (longest first) of the entry to start now with `free` places, or None. An entry
+    whose places are not free (places_of) is passed by a shorter one that needs fewer."""
     for i, name in enumerate(waiting):
-        if (min(2, jobs) if name in TIMED else 1) <= free:
+        if places_of(name, jobs) <= free:
             return i
     return None
 
@@ -105,7 +114,7 @@ def main(argv):
                     change.wait()
                     continue
                 name = waiting.pop(i)
-                places = min(2, jobs) if name in TIMED else 1
+                places = places_of(name, jobs)
                 free -= places
                 threads.append(threading.Thread(target=work, args=(name, places), daemon=True))
                 threads[-1].start()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The suite's own runner, on a scratch folder of small test files: `python tests/run_all_test.py`.
 
-  - the longest entry starts first, and one that waits on real seconds (TIMED) takes two places;
+  - the longest entry starts first, and one that waits on real seconds takes more than one place;
   - lines print in a fixed order, a failure is counted, and the last line names the longest entry;
   - without --keep-going the run ends at the first failure, and nothing is left running.
 """
@@ -27,7 +27,9 @@ def check(name, cond, got=None):
 
 
 def main():
-    timed, plain = "tools/rq.py selftest", "tests/a_test.py"
+    timed, plain = "tests/sweep_test.py", "tests/a_test.py"
+    check("the queue's selftest leaves one place, and can always start",
+          [run_all.places_of("tools/rq.py selftest", n) for n in (1, 2, 4, 8)] == [1, 1, 3, 7])
     check("a processor is a place, at most 8, at least 1",
           [run_all.default_jobs(n) for n in (1, 2, 4, 8, 64)] == [1, 2, 4, 8, 8])
     check("with two places free the longest starts, timed or not", run_all.next_entry([timed, plain], 2, 4) == 0)
@@ -36,7 +38,7 @@ def main():
     check("--jobs 1 still runs a timed entry", run_all.next_entry([timed], 1, 1) == 0)
     known = {f"tools/{t} selftest" for t in run_all.SELFTESTS} | {"tools/flow.py selftest --logic"}
     root = run_all.ROOT
-    gone = [n for n in set(run_all.SECONDS) | run_all.TIMED
+    gone = [n for n in set(run_all.SECONDS) | run_all.TIMED | run_all.ALONE
             if n not in known and not (root / n.split(" ")[0]).is_file()]
     check("every name in SECONDS and TIMED is an entry of the suite", not gone, gone)
 
