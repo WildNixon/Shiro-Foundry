@@ -20,6 +20,7 @@ When your brief names a findings file, write each finding there as one JSON obje
 - `severity`: high, med or low. `by`: your badge id. No field but these six.
 - `mark`: R only when you made it happen, with the command in `repro`. S when you read it and did not run it. X when you looked into a finding and it is not one: say why in `what`.
 - Run `findings.py check <file>` before you hand in. It prints one PROBLEM line for each wrong field, and one is enough to stop the manager's merge. Nothing found is an empty list, `[]`.
+- Hand it in with `office.py handin --findings <file>`, beside your `--file` or `--text`. The office keeps a copy with your hand-in, so the file need not be committed.
 
 ## Reviewer
 

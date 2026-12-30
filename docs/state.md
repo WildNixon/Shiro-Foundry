@@ -350,10 +350,11 @@ Everything here is in `paths.office` of the main checkout. Every worktree reache
 | [`timeclock-<date>.jsonl`](#the-clocks-archive) | Old progress posts moved out of the time clock | `office.py clock archive` |
 | `badges/<id>.svg` | The QR plates. They need the optional `segno`; without it no plate is drawn and the badge is its line alone | `office.py` |
 | `handins/<id>.md` | The hand-in check's result with the employee's report. An earlier READY hand-in with another report is kept as `<id>.<n>.md` | `office.py handin` |
+| `handins/<id>.findings.json` | The findings handed in with it (`handin --findings`), as they were given; an earlier round's as `<id>.<n>.findings.json` | `office.py handin` |
 | [`freeze.json`](#freezejson) | The freeze marker. Absent means no freeze | `office.py freeze`, `sweep.py` |
 | [`handins-seen.json`](#handins-seenjson) | Which hand-ins the manager's round has shown | `office.py round --by` |
 | [`manager-timers.json`](#manager-timersjson) | The list of timers the manager keeps in its session | `office.py timers init`; dated one-shot timers by hand |
-| `briefs/` | Hand-off briefs (`handoff-<slot>-<YYYYMMDD>.md`) and long briefs the manager sends by path | `office.py handoff`; the manager |
+| `briefs/` | Hand-off briefs (`handoff-<slot>-<YYYYMMDD>.md`), each session's brief as it was at the hire (`<id>-start-here.md`; its first line names the project folder) and long briefs the manager sends by path | `office.py handoff`; `office.py hire`; the manager |
 | `gm/inbox.jsonl` | The managers' questions to the general manager: one line for each ask, ruling, escalation and close | `gm.py inbox` |
 | `gm/actions.jsonl`, `gm/pulse.jsonl` | The corrective actions; one line for each pulse, which the map draws | `gm.py act`, `gm.py pulse` |
 | `shift-watch.jsonl` | One line for each run of the shift watch | the `foundry-shift` skill |
@@ -398,7 +399,7 @@ Everything here is in `paths.office` of the main checkout. Every worktree reache
 }
 ```
 
-`vmdir` is how the badge reaches the shared resource: `"rq"` for a badge hired with `--rq`, a seat's name for `--seat`, empty for neither. A badge hired with `--model` carries `model`; one hired with `--adr` carries `adr`. A workflow's badge (`kind` `WORKFLOW`, id `WFL-n`) carries `agents` (at once), `total` (in the run) and `budget` (tokens); it and a temp carry `host_badge` and `host_session`, the session they work in, and no `session` of their own. A replaced manager's or founder's badge carries `revoked` (a time) and `revoked_why`.
+`vmdir` is how the badge reaches the shared resource: `"rq"` for a badge hired with `--rq`, a seat's name for `--seat`, empty for neither. A badge hired with `--model` carries `model`; one hired with `--adr` carries `adr`; a grader hired past the gym's size with `--size-ok` carries the user's words as `size_ok`. A workflow's badge (`kind` `WORKFLOW`, id `WFL-n`) carries `agents` (at once), `total` (in the run) and `budget` (tokens); it and a temp carry `host_badge` and `host_session`, the session they work in, and no `session` of their own. A replaced manager's or founder's badge carries `revoked` (a time) and `revoked_why`.
 
 ### `timeclock.jsonl`
 
@@ -421,7 +422,7 @@ One JSON object a line, numbered by `seq`. A new event's number is past every nu
 | `in` | `clock-in` | |
 | `progress` | `progress`, and `round --by` (the manager's heartbeat) | `pct`, `eta`, `note` |
 | `fail` | `fail` | `what`, `lane`, `run_id`, `verdict`, `plan`. Its `seq` is the report number: `R7` is the event with `seq` 7 |
-| `handin` | `handin` | `ok`, `tip`, `branch`, `problems`, `warnings`; `for` when the manager ran it |
+| `handin` | `handin` | `ok`, `tip`, `branch`, `problems`, `warnings`; `for` when the manager ran it; `findings` when a findings file is kept with it: `n`, then the count by severity (`high`, `med`, `low`) and by mark (`R`, `X`, `S`), and `problems` when it does not read |
 | `out` | `clock-out`, and a relieved manager or founder | `result`, `note`, `commits` |
 | `amend` | `amend` | what changed |
 | `freeze` | `freeze on`, `freeze off` | `on`; then `why`, `lane`, `max_s`, or `was_by`, `held_s`, `note` |

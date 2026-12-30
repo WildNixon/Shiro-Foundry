@@ -308,7 +308,7 @@ What the general manager's desk measures. Every key is optional, and a project w
 | `[goal] command` | none | A free command that prints one line for each line of the goal. Without it the pulse says nothing about the goal |
 | `[goal] line`, `met`, `id`, `ignore_shifts`, `timeout_s` | `[MET ] APP-1 text`, `"MET"`, `\b[A-Z]{2,5}-\d+\b`, `[]`, `120` | How that output is read, and how a block names a line of the goal. `timeout_s` is the command's limit in seconds: at it, the command and all it started are stopped and the pulse says so |
 | `[flow] quiet_hours`, `usage_margin`, `failures_planned_max` | `3`, `10`, `0` | When the pulse speaks up: no commit for this long, usage this close to the stop, more planned failures than this |
-| `[size.<area>] globs`, `skip`, `expect`, `max`, `why` | none | An area's line count against what was expected, over the files git does not ignore. `expect` is a forecast, not a limit: past it the general manager looks for the cause. Past `max` the general manager stops new work there and asks. `hire` prints the room left, and `hire --limit` holds a badge to its share |
+| `[size.<area>] globs`, `skip`, `expect`, `max`, `why` | none | An area's line count against what was expected, over the files git does not ignore. `expect` is a forecast, not a limit: past it the general manager looks for the cause. Past `max` the general manager stops new work there and asks. `hire` prints the room left, `hire --limit` holds a badge to its share, and a grader for a new lane is refused when the gym's area has no room for one (`--size-ok` takes the user's words) |
 
 ## Worked examples
 
