@@ -6,6 +6,13 @@ Part of the `foundry-manager` skill. Read SKILL.md first; this file holds proced
 
 Each employee is one badge, one title, one job, one owner of a set of files.
 
+**Plan to what is ready, not to `crew_max`.** Before you hire for a block:
+
+1. Read how much can start. `flow.py build` prints two lines beside "Ready to start": the longest chain of unfinished milestones, which more hands do not shorten, and the width, "more than N at once has nothing to start on". Count the block's own jobs that wait on nothing the same way.
+2. Plan no more builders than that. A badge with nothing ready still reads the skills, holds a place in `crew_max` and is chased as silent.
+3. Count the grader's session in, for each lane the block takes to a counted run: it is never a temp, it needs a session the user opens, and it starts before the builder's code does (the prereg comes before any data). Then the reviewer's.
+4. What is over `crew_max` waits for the next block. Ask the user for a higher number only when the ready count is above it, and give them both numbers.
+
 - **A session** (`--kind session`) for real work: a builder on a block, an independent grader, a reviewer. It shows in the user's sidebar and can be opened and steered.
 - **A temp** (`--kind temp`) for a quick read, search or check inside your turn: a subagent. A grader is never a temp: a subagent of yours is not independent of the build.
 
@@ -17,11 +24,11 @@ office.py hire --by "<your line>" --name g1-grader --title grader --kind session
 ```
 
 - `--title` is the card the badge is hired on: builder, fixer, grader, reviewer, scout, triager, cleaner, or one the profile adds (`[titles.<name>]`). It sets the role, and the brief prints the card; `references/brief-template.md` has what each allows. `--role` alone hires on the role's own card.
-- `hire` refuses (exit 3): an unknown title, a kind the card does not allow (a grader as a temp), a grader with no `--lane`, a second grader for a lane on the shift, `--rq` together with `--seat`, a `--seat` another badge holds, and any hire while the shift has no `crew_max` or is at it.
+- `hire` refuses (exit 3): an unknown title, a kind the card does not allow (a grader as a temp), a grader with no `--lane`, a second grader for a lane on the shift, `--rq` together with `--seat`, a `--seat` another badge holds, and any hire while the shift has no `crew_max` or is at it. It also refuses a grader for a new lane that the gym's size budget has no room for (`.foundry/gm.toml`): take the limit to the user, or pass their own words with `--size-ok`.
 - `--eta` is how long the job takes: `90m`, `2h`, `1h30m`; a bare number is minutes. (`rq.py --max` takes no bare number: a unit is required.)
 - `--rq` says the badge reaches the shared resource through `rq.py run --id <its badge>` (any seat); many badges share the queue. `--seat NAME` is only for a seat of its own outside the queue's seats. A project with no shared resource uses neither: `hire` and `amend` refuse both there (exit 3).
 - `hire` and `amend` refuse a `--files` pattern whose folder does not exist (exit 2): check the path. `--force-files` keeps a folder the job will create.
-- **Two hires at once:** compare their files, and what each reaches, before the second `hire` (with the project's map of its parts, when `.foundry/rules.md` names one). A part both touch means one job waits or the files are split. A part one touches and the other relies on goes in both briefs, with which job lands first.
+- **Two hires at once:** compare their files, and what each reaches, before the second `hire` (with the project's map of its parts, when `.foundry/rules.md` names one). `hire` and `amend` print `! overlap:` for each badge on the clock whose file patterns can cover a file of the new one's, with the pattern; it is a warning, because a reviewer reads what a builder owns. A part both touch means one job waits or the files are split. A part one touches and the other relies on goes in both briefs, with which job lands first.
 - Models: `hire` prints `Model: <id>` into the brief from the profile's `[models]` (the title, then the role) or `[flagged.<title>]`, and a flagged title's trailer rule. `--model ID` names another; against a flagged title's own it needs `--force-model`, on the user's word. The tool sets no session's model: start or switch the session on the one printed (`references/app.md`, "Models").
 
 `hire` prints the badge line and a ready brief. Finish the brief from `references/brief-template.md` (context, what done looks like, what not to touch). Then start the session, the temp or the bench as `references/app.md` says, and record a session with `office.py assign EMP-07 --session <its id>` before you send it the badge line (`--dry-run` says first whether that session may take it). Never leave a session badge with no session: it counts toward `crew_max`, and `brief.attention` names it after 15 minutes.

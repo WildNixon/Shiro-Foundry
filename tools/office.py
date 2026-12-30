@@ -18,7 +18,7 @@
                                                     mint the one MANAGER badge (refused while another is fresh)
     office.py hire --by MGR_LINE --name N (--role R | --title T) --kind session|temp --job TEXT --eta 90m
                    [--lane G1] [--rq | --seat NAME] [--files TEXT] [--done-when TEXT] [--force-files] [--adr]
-                   [--model ID [--force-model]] [--base-check SHA,SHA...]
+                   [--model ID [--force-model]] [--base-check SHA,SHA...] [--size-ok "the user's words"]
                                                     --base-check: the brief says which of these commits the main
                                                     branch lacks and which branches hold them, to merge first;
                                                     --role: builder, grader, reviewer or scout;
@@ -35,8 +35,12 @@
                                                     flagged title a model other than its own needs --force-model).
                                                     It prints the size room under each `most` (gm.py size's count,
                                                     for a hire that can add code or tests), "assign first" for a
-                                                    session, and a warning when a grader's new lane may not fit the gym
-                                                    or when no checkpoint of its lane names a current builder
+                                                    session, and a warning when no checkpoint of a grader's lane
+                                                    names a current builder, or when another badge on the clock owns
+                                                    some of the same files. A grader's new lane that does not fit under
+                                                    the gym's `most` is refused; --size-ok: hired all the same, on the
+                                                    user's own words. A session's brief is also written to
+                                                    <office>/briefs/<id>-start-here.md
     office.py assign ID --session local_... [--by MGR_LINE] [--dry-run]
                                                     record the session that start_session returned (a manager's or a
                                                     founder's too); --by, when given, is the manager's line
@@ -55,12 +59,15 @@
                                                     the queue and an estimate of its start; writes nothing
     office.py status [--badge LINE]                 `me` with a badge, the roster without one
     office.py runs [--id EMP-07]                    the run folders the crew posted (newest first)
-    office.py handin --badge LINE [--base main] [--commits a,b] [--file REPORT.md | --text "..."] [--repo DIR --by MGR_LINE]
+    office.py handin --badge LINE [--base main] [--commits a,b] [--file REPORT.md | --text "..."] [--findings FILE]
+                   [--repo DIR --by MGR_LINE]
                                                     run in your own worktree before clock-out: checks the
                                                     branch against your badge (owned files, a clean tree,
                                                     main's place, git config, the gym's pins, the project's
                                                     own hand-in check) and writes <office>/handins/<ID>.md
                                                     with the report file's text (--text: the report as text);
+                                                    --findings: the findings as records (findings.py), checked,
+                                                    counted and kept beside it as <ID>.findings.json;
                                                     --repo and --by: the manager runs it for an employee
     office.py fail --badge LINE --what TEXT [--lane L] [--run-id R] [--verdict V] [--plan TEXT]
     office.py clock-out --badge LINE --result done|partial|failed|handed-off [--note TEXT] [--commits a,b]
@@ -92,6 +99,9 @@
     office.py retire ID --by MGR_LINE --archived --words "the user's word"
                                                     record that the manager archived ID's SPENT session (refused for
                                                     any other); assign then refuses that session for a new badge
+    office.py worktrees [--json]                    the finished worktrees: branch merged into the main branch, clean, and
+                                                    named by no badge on the clock, each with its `git worktree remove`
+                                                    line; then the others and why each is held. It removes nothing
     office.py handoff --by MGR_LINE [--out FILE]    write the next manager's hand-off brief as Markdown (default
                                                     <office>/briefs/handoff-<slot>-<YYYYMMDD>.md) and print its
                                                     path; three sections are left for the manager to fill by hand.
@@ -158,10 +168,12 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 if len(sys.argv) > 1 and sys.argv[1] in ("selftest", "_stress"):
@@ -1961,9 +1973,9 @@ def gm_cfg_globs(root):
 
 
 def gym_room_warning(lane, root=None):
-    """for a grader hired on a lane with no file yet under the gym's lanes folder, a warning when the room
-    left under the gym's `most` is less than the median size of the lanes already there; None otherwise. It warns,
-    never refuses: the manager may know the lane is small."""
+    """for a grader hired on a lane with no file yet under the gym's lanes folder, why the gym's size budget has no
+    room for it: the room left under the gym's `most` is less than the median size of the lanes already there (none
+    there: no room at all); None otherwise. `hire` refuses on it, unless --size-ok gives the user's words."""
     root = Path(root or main_checkout())
     gym = gym_rel()
     lanes_dir = root / gym / "lanes"
@@ -1983,7 +1995,9 @@ def gym_room_warning(lane, root=None):
         except OSError:
             continue
     if not sizes:
-        return None
+        return None if row["max"] > row["lines"] else (
+            f"lane {lane} is new (no file under {gym}/lanes/), and the gym has {row['lines']:,} lines of its most of "
+            f"{row['max']:,}: take the limit to the user before this hire")
     v = sorted(sizes.values())
     median = v[len(v) // 2] if len(v) % 2 else (v[len(v) // 2 - 1] + v[len(v) // 2]) // 2
     room = row["max"] - row["lines"]
@@ -2073,6 +2087,12 @@ def cmd_hire(a, d, now):
         have, _ = owned_patterns(files)
         lane_filled = [x for x in grader_lane_files(a.lane) if owned_patterns(x)[0][0] not in have]
         files = ", ".join(x for x in [files.strip().rstrip(",")] + lane_filled if x)
+    size_ok = (a.size_ok or "").strip()
+    if a.size_ok is not None and not size_ok:
+        raise Refused("--size-ok is empty: give the user's own words that allow this hire, with when")
+    gw = gym_room_warning(a.lane) if role == "GRADER" and a.lane else None
+    if gw and not size_ok:
+        raise Refused(gw + ". When the user has said to go on all the same, pass their own words with --size-ok \"...\"")
     with locked(d):
         roster = read_roster(d)
         c = crew(d, now)
@@ -2105,7 +2125,7 @@ def cmd_hire(a, d, now):
                    state=state, now=now, slot=hslot, job=a.job, done_when=a.done_when or "", lane=a.lane or "", vmdir=seat,
                    files=files, eta_s=eta_s, by=mgr["id"], title=title,
                    **({"model": model} if model else {}), **({"base_check": shas} if shas else {}), **adr, **host,
-                   **({"limit": limit} if limit else {}))
+                   **({"limit": limit} if limit else {}), **({"size_ok": size_ok} if gw else {}))
         write_roster(d, roster)
     plate(d, rec)
     print(f"hired {rec['id']} {rec['name']} ({title_text(rec)}, {kind.lower()}); crew {len(hc) + 1} of {crew_max} on {shift_id}")
@@ -2142,20 +2162,44 @@ def cmd_hire(a, d, now):
         print(f"  ! harness config: {w}")
     for x in size_lines(files):
         print(f"  {x}")
-    gw = gym_room_warning(a.lane) if role == "GRADER" and a.lane else None
     if gw:
-        print(f"  ! gym room: {gw}")
+        print(f"  ! gym room: {gw.split(': take the limit')[0]}; hired on the user's words: \"{size_ok}\"")
+    elif size_ok:
+        print("  --size-ok was not needed (it is for a grader's new lane that does not fit the gym's size); not kept")
+    for w in overlap_warnings(rec, files, c):
+        print(f"  ! overlap: {w}")
     bw = lane_builder_warning(state, roster, a.lane) if role == "GRADER" and a.lane else None
     if bw:
         print(f"  ! no builder: {bw}")
-    if kind == "SESSION":  # the line just above the badge line
+    text = brief(rec, mgr, state)
+    if kind == "SESSION":
+        print(f"  {write_start_here(d, rec, text)}")
+        # the line just above the badge line
         print(f"  assign first: record the session (`{tool()} assign {rec['id']} --session local_...`) before you send "
               "this badge, and paste the badge line whole; a session that still holds a badge gets its next job only "
               "after it clocks out (`assign --dry-run` says first whether it may take one)")
     print(f"badge: {rec['line']}")
     print("\n--- brief (paste into start_session's prompt or the Agent prompt) ---")
-    print(brief(rec, mgr, state))
+    print(text)
     return 0
+
+
+def start_here(d, rec):
+    """The file a session's brief is written to, so the user who opens the session pastes one line."""
+    return Path(d) / "briefs" / f"{rec['id']}-start-here.md"
+
+
+def write_start_here(d, rec, text):
+    """Write the start-here file and return the line `hire` prints of it. Its first line names the project folder: a
+    session opened in the parent folder loads none of the project's skills or settings. The badge is minted by now,
+    so a file that cannot be written is said, and the hire stands."""
+    f, root = start_here(d, rec), main_checkout().as_posix()
+    try:
+        fp.atomic_write(f, f"Project folder: {root} (open the session in this folder, not in the one above it)\n\n{text}\n")
+    except OSError as e:
+        return f"! start here: {f.as_posix()} could not be written ({e}); paste the brief below instead"
+    return (f"start here: {f.as_posix()} (the brief below as a file; add your context to it, and a session the user opens in "
+            f"{root} needs one line: \"Read {f.as_posix()} and do it.\")")
 
 
 def manager_now_line():
@@ -2751,6 +2795,11 @@ def cmd_amend(a, d, now):
     if a.add_files or a.set_files:  # the amended files on a temp badge
         for w in harness_warnings(rec.get("files", ""), rec.get("kind", "")):
             print(f"  ! harness config: {w}")
+        for w in overlap_warnings(rec, a.add_files or a.set_files, c):
+            print(f"  ! overlap: {w}")
+    if start_here(d, rec).is_file():
+        print(f"  {start_here(d, rec).as_posix()} still holds the brief as it was at the hire: change it by hand if no session "
+              "has read it yet")
     print(f"tell {a.id} ({rec.get('session') or 'no session recorded'}) by message: the badge line is unchanged")
     print_brief(rec, mgr)
     return 0
@@ -2925,6 +2974,119 @@ def owns(pats, path):
             if p.endswith("/**") and path.startswith(p[:-3].rstrip("/") + "/"):
                 return True
     return False
+
+
+def pattern_tokens(p):
+    """A pattern of owns() as the steps of a small automaton: ("lit", c), ("set", "[ab]"), ("any",) for `?`,
+    ("star",) for * and **, which both cross folders, and ("skip", 3), which may jump over the two steps that follow:
+    `**/` is anything up to a slash, or nothing."""
+    out, i = [], 0
+    while i < len(p):
+        if p.startswith("**/", i):
+            out += [("skip", 3), ("star",), ("lit", "/")]
+            i += 3
+        elif p[i] == "*":
+            out.append(("star",))
+            i += 1
+        elif p[i] == "?":
+            out.append(("any",))
+            i += 1
+        else:
+            j = i + 1 + p.startswith("!", i + 1)
+            end = p.find("]", j + 1) if p[i] == "[" else -1  # a "]" that comes first is one of the set, as in fnmatch
+            out.append(("set", p[i:end + 1]) if end > 0 else ("lit", p[i]))
+            i = end + 1 if end > 0 else i + 1
+    return out
+
+
+def tokens_meet(a, b):
+    """Is there one path that both token lists match? A walk over the pairs of places in the two, no file system: a
+    pair is reached when some text leads to both places. A path has no empty part, so no slash follows a slash, starts
+    the text or ends it."""
+    import fnmatch
+
+    def takes(t, c):
+        return t[0] in ("star", "any") or (t[1] == c if t[0] == "lit" else fnmatch.fnmatchcase(c, t[1]))
+
+    def other(x, y):  # one character that is no slash and that both take
+        near = {chr(ord(c) + k) for t in (x, y) if len(t) > 1 for c in t[1] for k in (-1, 0, 1) if 0 < ord(c) + k < 0x110000}
+        return any(takes(x, c) and takes(y, c) for c in near | {"a", "~"} if c != "/")
+
+    todo, seen, met = [(0, 0, True)], set(), {}
+    while todo:
+        at = i, j, slash = todo.pop()
+        if at in seen:
+            continue
+        seen.add(at)
+        if i == len(a) and j == len(b) and not slash:
+            return True
+        x, y = a[i] if i < len(a) else None, b[j] if j < len(b) else None
+        if x and x[0] in ("skip", "star"):
+            todo += [(i + 1, j, slash)] + ([(i + x[1], j, slash)] if x[0] == "skip" else [])
+        if y and y[0] in ("skip", "star"):
+            todo += [(i, j + 1, slash)] + ([(i, j + y[1], slash)] if y[0] == "skip" else [])
+        if not x or not y or "skip" in (x[0], y[0]):
+            continue
+        to = (i + (x[0] != "star"), j + (y[0] != "star"))
+        if not slash and takes(x, "/") and takes(y, "/"):
+            todo.append((*to, True))
+        if (x, y) not in met:
+            met[x, y] = other(x, y)
+        if met[x, y]:
+            todo.append((*to, False))
+    return False
+
+
+def patterns_overlap(a, b):
+    """Can one file be under both patterns, by the rules of owns()? A pattern with no wildcard is a path and everything
+    under it; one with a wildcard is what the wildcard matches."""
+    plain = [p.removesuffix("/**") for p in (a, b)]
+    for x, y in (plain, plain[::-1]):  # by their text first: a folder may be named "[id]", which owns() takes as it is
+        if not re.search(r"[*?]", x) and (y + "/").startswith(x + "/"):
+            return True
+    fixed = [re.split(r"[*?\[]", p, maxsplit=1)[0] for p in (a, b)]
+    if not (fixed[0].startswith(fixed[1]) or fixed[1].startswith(fixed[0])):
+        return False  # most pairs: they differ before the first wildcard
+
+    def forms(p):
+        bare = p.replace("**/", "")  # `**/docs` owns docs and, as a plain path, everything under it
+        lit = [("lit", c) for c in bare]
+        return ([] if re.search(r"[*?\[]", bare) else [lit, lit + [("lit", "/"), ("star",)]]) + ([pattern_tokens(p)] if p != bare
+                or re.search(r"[*?\[]", p) else [])
+
+    return any(tokens_meet(x, y) for x in forms(a) for y in forms(b))
+
+
+def overlap_warnings(rec, files, c):
+    """One line for each badge on the clock (hired and not in yet counts) whose checkable patterns can cover a file
+    that `files`, this badge's new ones, cover too. A warning: a reviewer reads what a builder owns. Left out: two readers'
+    patterns in the reviews and research folders, unless both name the one same file, and the two gym files that every
+    grader holds for its lane's own lines (handin reads those line by line)."""
+    base = main_checkout()
+    fold, p = path_fold(base), prof()
+    readers = ("REVIEWER", "SCOUT")
+    reports = [fold(p.rel(k).strip("/")) for k in ("reviews", "research")]
+    shared = [fold(x) for x in (gym_rel() + "/run.py", lane_table_rel())]
+    mine = list(dict.fromkeys(owned_patterns(files, base)[0]))
+    out = []
+
+    def by_design(b, x, y):
+        if rec["role"] == "GRADER" == b["role"]:
+            return x == y and x in shared
+        return (rec["role"] in readers and b["role"] in readers and any((x + "/").startswith(r + "/") and (y + "/").startswith(r + "/")
+                for r in reports) and not (x == y and re.search(r"\.\w+$", x)))
+
+    for b in headcount(c):
+        if b["id"] == rec["id"]:
+            continue
+        hits = [(x, y) for y in dict.fromkeys(owned_patterns(b.get("files", ""), base)[0]) for x in mine
+                if patterns_overlap(fold(x), fold(y)) and not by_design(b, fold(x), fold(y))]
+        if hits:
+            out.append(f"{b['id']} {b['name']} ({title_text(b)}) is on the clock with "
+                       + ", ".join(y if x == y else f"{y} (here: {x})" for x, y in hits[:4])
+                       + (f" and {len(hits) - 4} more" if len(hits) > 4 else "") + ": both can pass their own hand-in. Split "
+                       "the files, or say in both briefs which lands first")
+    return out
 
 
 # `git … config … user.name <value>` or `--unset user.name`: a write. A read (--get, --list, -l, --show-*, no value,
@@ -3221,16 +3383,16 @@ def handin_checks(rec, repo, base, commits, c, report=None):
         warn.append(f"no commit of yours on {branch.strip()} past {base}: a report-only job names its report file in the "
                     "clock-out note; a job done in the main checkout passes --commits a,b")
     pats, loose = owned_patterns(rec.get("files", ""), top)
-    # the tree: every untracked file by its own path; the report passed with --file is not a leftover while it is
+    # the tree: every untracked file by its own path; the report passed with --file (or --findings) is not a leftover while it is
     # untracked (an edited tracked report is); and in the main checkout, which every employee there shares, only paths
     # this badge owns are this badge's to commit.
     # every list of names is read with -z and split on NUL: git prints a name that holds a quote, a backslash or a
     # control character quoted otherwise, and a quoted name matches no wall
     st = need(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"], "whether the tree is clean")
     rows = [(l[:2], l[3:]) for l in st.split("\0") if len(l) > 3]
-    if report:
+    for one in [report] if isinstance(report, str) else report or []:
         try:
-            rel = Path(report).resolve().relative_to(top.resolve()).as_posix()
+            rel = Path(one).resolve().relative_to(top.resolve()).as_posix()
             rows = [(code, p) for code, p in rows if not (p == rel and code == "??")]
         except ValueError:
             pass
@@ -3656,6 +3818,25 @@ def keep_earlier_handin(out, mark, body):
     return dest
 
 
+def read_findings(f, name):
+    """(problems, facts) of a findings file (findings.py): each fault as one PROBLEM text under `name`, and the count
+    by severity and by mark, as the clock event keeps it."""
+    import findings
+    rows, wrong = findings.load_findings(f)
+    bad = [f"the findings file {name} does not read: {x.removeprefix(Path(f).as_posix() + ': ')}" for x in wrong[:10]]
+    if len(wrong) > 10:
+        bad.append(f"the findings file {name}: {len(wrong) - 10} more like these (`{tool('findings.py')} check {name}`)")
+    return bad, {"n": len(rows), **{k: sum(r["severity"] == k for r in rows) for k in findings.SEVERITY},
+                 **{k: sum(r["mark"] == k for r in rows) for k in findings.MARK}, **({"problems": len(wrong)} if wrong else {})}
+
+
+def findings_text(f):
+    """"3 (high 1, med 2, low 0; R 2, X 0, S 1)": a hand-in's findings as its file and its print name them."""
+    part = lambda keys: ", ".join(f"{k} {f[k]}" for k in keys)
+    return (f"{f['n']} ({part(('high', 'med', 'low'))}; {part(('R', 'X', 'S'))})"
+            + (f", and {f['problems']} problem(s) in the file" if f.get("problems") else ""))
+
+
 def cmd_handin(a, d, now):
     key = load_key(d)
     roster = read_roster(d)
@@ -3677,8 +3858,16 @@ def cmd_handin(a, d, now):
         raise Refused("give the report as --file or as --text, not both")
     if a.file and not Path(a.file).is_file():
         raise Refused(f"--file {a.file!r}: no such file" + (" (a hire that cannot write one passes its report with --text)"))
+    found = None
+    if a.findings is not None:
+        try:
+            found = Path(a.findings).read_bytes()
+        except OSError as e:
+            raise Refused(f"--findings {a.findings!r} cannot be read ({type(e).__name__}): name the file with your findings "
+                          "(`[]` in it when there are none)") from None
     base = a.base or main_branch()
-    bad, warn, facts = handin_checks(rec, Path(a.repo) if a.repo else Path.cwd(), base, commits, c, report=a.file)
+    bad, warn, facts = handin_checks(rec, Path(a.repo) if a.repo else Path.cwd(), base, commits, c,
+                                    report=[x for x in (a.file, a.findings) if x])
     out = d / "handins" / f"{rec['id']}.md"
     mark = "## The employee's report"
     body = ""
@@ -3689,6 +3878,19 @@ def cmd_handin(a, d, now):
     elif out.is_file():  # a re-run without --file keeps the report an earlier run filed
         old = out.read_text(encoding="utf-8", errors="replace")
         body = old.split(mark, 1)[1].strip() if mark in old else ""
+    kept = keep_earlier_handin(out, mark, body)  # a second round's report never overwrites the first
+    # the findings are kept as they were given, a file that does not read too: a re-run without --findings reads the
+    # kept file again, so a fault in it stays a PROBLEM until a good file is handed in. An earlier round's go with it
+    beside = out.with_name(f"{rec['id']}.findings.json")
+    if kept and beside.is_file():
+        fp.replace_file(beside, kept.with_name(f"{kept.stem}.findings.json"))
+    if found is not None:
+        beside.parent.mkdir(parents=True, exist_ok=True)
+        replace_bytes(beside, found)
+    ff = None
+    if beside.is_file():
+        wrong, ff = read_findings(beside, a.findings if found is not None else beside.as_posix())
+        bad += wrong
     verdict = "READY" if not bad else "NOT READY"
     lines = [f"# Hand-in {rec['id']} {rec['name']} ({title_text(rec)}): {verdict}",
              "",
@@ -3704,17 +3906,18 @@ def cmd_handin(a, d, now):
         lines.append(f"- the project's hand-in check (`{prof().get('measure.handin_check')}`): {facts['handin_check']}")
     if facts.get("limit"):
         lines.append("- net lines against the brief's limit: " + ", ".join(f"{k} {v}" for k, v in facts["limit"].items()))
+    if ff:
+        lines.append(f"- findings: {findings_text(ff)}, kept as {beside.name}")
     built = build_line(facts)
     lines += [f"- PROBLEM: {x}" for x in bad] + [f"- warning: {x}" for x in warn] + ([f"- {built}"] if built else [])
     if body:
         lines += ["", mark, "", body.rstrip()]
     out.parent.mkdir(parents=True, exist_ok=True)
-    kept = keep_earlier_handin(out, mark, body)  # a second round's report never overwrites the first
     out.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     with locked(d):
         append_event(d, {"at": now, "id": by or rec["id"], "ev": "handin", "ok": not bad, "tip": facts["tip"],
                          "branch": facts["branch"], "worktree": facts["worktree"], "report": bool(body),
-                         "problems": len(bad), "warnings": len(warn),
+                         "problems": len(bad), "warnings": len(warn), **({"findings": ff} if ff else {}),
                          **({"for": rec["id"]} if by else {})})
     print(f"hand-in check for {rec['id']}: {verdict} ({len(bad)} problem(s), {len(warn)} warning(s))")
     print(f"  {facts['branch']} at {facts['tip']} in {facts['worktree']}; {len(facts['commits'])} commit(s), {len(facts['files'])} file(s)")
@@ -3724,6 +3927,9 @@ def cmd_handin(a, d, now):
         print(f"  warning  {x}")
     if built:
         print(f"  {built}")
+    if ff:
+        print(f"  findings: {findings_text(ff)}; kept as {beside.as_posix()}"
+              + ("" if found is not None else "  (given in an earlier run)"))
     print(f"  written: {out.as_posix()}" + ("" if a.file or text is not None else
                                              "  (the report an earlier run filed is kept)" if body else
                                              "  (no --file or --text: the check only; pass your report with one)"))
@@ -4518,6 +4724,12 @@ def round_facts(d, state, missing, now):
         need("journal", f"the shift journal's plan waits for the user's approval ({len(jf['pending'])} entries"
                         f"{', ' + str(jf['file']) if jf.get('file') else ''}): ask the user, then record the words with "
                         f"`{tool('journal.py')} approve`")
+    # (h) a large time clock, said only near a slot's start or end, when the archive has enough to move
+    if size := large_clock(d, state, now):
+        day = f"{local(now):%Y-%m-%d}"
+        if (n := len(archivable(d, c, day_start(day))[0])) >= CLOCK_MOVE_MIN:
+            need("clock", f"the time clock is {size / 1e6:.1f} MB, and every command of the office reads it whole: move the {n} old "
+                          f"progress post(s) out at this slot boundary, `{cmd} clock archive --before {day} --by \"<your line>\"`")
     rows = []
     for b in headcount(c):
         eta = f"finish ~{hhmm(b['eta'], now)}" if b.get("eta") else "no estimate"
@@ -4811,6 +5023,189 @@ def cmd_rotate(a, d, now):
     if missing:
         print(f"note: {missing}")
     print(ROTATE_CANNOT)
+    return 0
+
+
+def worktree_list(main):
+    """Every worktree git has registered, the main one first: [{"path", "head", "branch", "bare", "detached", "locked",
+    "prunable"}]; `locked` and `prunable` hold git's reason, or None. One git command."""
+    rc, out = git(["worktree", "list", "--porcelain", "-z"], main)
+    end = "\0"
+    if rc not in (0, None):  # git before 2.36 has no -z
+        rc, out = git(["worktree", "list", "--porcelain"], main)
+        end = "\n"
+    if rc != 0:
+        raise Refused(f"git cannot list the worktrees of {main.as_posix()}: is it a git checkout?")
+    rows = []
+    for part in out.split(end + end):
+        keys = dict((l.split(" ", 1) + [""])[:2] for l in part.split(end) if l)
+        if "worktree" in keys:
+            rows.append({"path": keys["worktree"], "head": keys.get("HEAD", ""),
+                         "branch": keys.get("branch", "").removeprefix("refs/heads/"), "bare": "bare" in keys,
+                         "detached": "detached" in keys, "locked": keys.get("locked"), "prunable": keys.get("prunable")})
+    return rows
+
+
+def same_path(p):
+    """A path in the one spelling two of them are compared in."""
+    return os.path.normcase(os.path.realpath(str(p)))
+
+
+def shell_path(p):
+    """A path as one word of a command line that is to be pasted."""
+    if re.fullmatch(r"[\w./:+@%=-]+", p):
+        return p
+    return f'"{p}"' if os.name == "nt" or not re.search(r"[\"$`!\\]", p) else shlex.quote(p)
+
+
+def live_worktrees(d, c):
+    """(what the badges on the clock are known to work in: [(badge id, how the office knows, a test of a worktree's
+    path and branch)], by badge id those it knows nothing of). A badge is tied to a worktree by a hand-in from it (its own,
+    or an earlier badge's of its session), by a run folder it posted, and by its job's text."""
+    live = [b for b in c["badges"] if b["status"] in LIVE and b["role"] not in SOLO]
+    sess = {b["id"]: b.get("session") for b in c["badges"]}
+    events, ties = read_events(d), []
+    for e in events:
+        who = e.get("for", e["id"]) if e["ev"] == "handin" else e["id"]
+        for b in live:
+            if who != b["id"] and not (e["ev"] == "handin" and b.get("session") and sess.get(who) == b["session"]):
+                continue
+            if e["ev"] == "handin" and e.get("worktree"):
+                at = same_path(e["worktree"])
+                ties.append((b["id"], "handed in from it" if who == b["id"] else f"its session handed in from it as {who}",
+                             lambda path, branch, at=at: path == at))
+            elif e["ev"] == "progress" and e.get("run"):
+                run = same_path(e["run"])
+                ties.append((b["id"], "posted a run folder in it",
+                             lambda path, branch, run=run: run.startswith(path.rstrip(os.sep) + os.sep)))
+    for b in live:
+        text = " ".join(str(b.get(k) or "") for k in ("job", "done_when", "files")).replace("\\", "/")
+
+        def named(path, branch, text=text):
+            return any(re.search(r"(?<![\w./-])" + re.escape(x) + r"(?![\w/-])", text)
+                       for x in (branch, path.replace("\\", "/")) if x)
+        ties.append((b["id"], "its job names it", named))
+    return live, ties
+
+
+def never_moved(common, branch, head, main_head):
+    """True when no commit was ever made on the branch: its log has the one line of its birth. With no log to read, when it
+    stands where the main branch does."""
+    try:
+        with open(common / "logs" / "refs" / "heads" / branch, "rb") as fh:
+            return sum(1 for _ in fh) <= 1
+    except (OSError, ValueError):
+        return head == main_head
+
+
+def worktree_facts(d, now):
+    """{"main", "main_branch", "removable": [...], "held": [...], "notes"}: every worktree but the main checkout. One git
+    command lists them, one names the merged branches, and git's status runs only in those nothing else holds."""
+    main, mb, c = main_checkout(), main_branch(), crew(d, now)
+    rows = worktree_list(main)
+    rc, out = git(["for-each-ref", f"--merged=refs/heads/{mb}", "--format=%(objectname) %(refname)", "refs/heads"], main)
+    if rc != 0:
+        raise Refused(f"git cannot say which branches are merged into {mb}: is there such a branch in {main.as_posix()}? (the "
+                      "profile's main_branch)")
+    merged = {name.removeprefix("refs/heads/"): sha for sha, name in (l.split(" ", 1) for l in out.splitlines() if " " in l)}
+    rc, common = git(["rev-parse", "--git-common-dir"], main)
+    common = main / common.strip()  # an absolute answer stands as it is
+    live, ties = live_worktrees(d, c)
+    here = [same_path(x) for x in (Path.cwd(), ROOT)]
+    rel = prof().rel("office")  # an office named by its whole path is in no worktree: there the usual place is looked at
+    private = (fp.DEFAULTS["paths"]["office"] if os.path.isabs(rel) else rel).strip("/") + "/private"
+    runs = {}
+    for e in read_events(d):
+        if e["ev"] == "progress" and e.get("run"):
+            runs.setdefault(same_path(e["run"]), e["id"])
+    out_rows, tied = [], set()
+    for n, w in enumerate(rows):
+        path = same_path(w["path"])
+        if n == 0 or path == same_path(main):
+            continue
+        br, why, notes = w["branch"], [], []
+        under = path.rstrip(os.sep) + os.sep
+        names = {}
+        for bid, how, test in ties:
+            if test(path, br):
+                names.setdefault(bid, how)
+        tied |= set(names)
+        if w["locked"] is not None:
+            why.append("locked" + (f" ({w['locked']})" if w["locked"] else ""))
+        if w["prunable"] is not None or not Path(w["path"]).is_dir():
+            why.append("its folder is gone: `git worktree prune` drops the entry")
+        if not br:
+            why.append(f"a detached HEAD at {w['head'][:8]}: it has no branch to check, and none keeps its commits")
+        elif br == mb:
+            why.append(f"it has the main branch {mb} checked out")
+        elif br not in merged:
+            why.append(f"branch {br} is not merged into {mb} (when it was squash-merged or copied over, git cannot tell: look "
+                       "yourself)")
+        why += [f"{bid} is on the clock: {how}" for bid, how in names.items()]
+        if any((x + os.sep).startswith(under) for x in here):
+            why.append("this command runs in it")
+        try:
+            if any((Path(w["path"]) / private).iterdir()):
+                why.append(f"{private}/ holds files git ignores: copy them to the main checkout first")
+        except OSError:
+            pass
+        n_runs = sorted({bid for r, bid in runs.items() if r.startswith(under) and Path(r).is_dir()})
+        if n_runs:
+            notes.append(f"a run folder {', '.join(n_runs)} posted goes with it")
+        out_rows.append({"path": w["path"], "branch": br or None, "head": w["head"][:8], "why": why, "notes": notes,
+                         "fresh": bool(br in merged and br != mb and not why
+                                       and never_moved(common, br, merged[br], merged.get(mb)))})
+    lost = [b["id"] for b in live if b["role"] != "MANAGER" and b["id"] not in tied]
+    for r in out_rows:
+        if r.pop("fresh"):
+            if lost:
+                r["why"].append(f"no commit was ever made on it, and the office knows no worktree of {', '.join(lost)}, on the "
+                                "clock: it may be a new one")
+            else:
+                r["notes"].append("no commit was ever made on it")
+    asked = [r for r in out_rows if not r["why"]]
+
+    def status(r):  # no lock taken: the worktree's own session may be at work in it
+        return git(["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=normal"], r["path"])
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for r, (rc, st) in zip(asked, pool.map(status, asked)):
+            n = len([x for x in st.split("\0") if x])
+            if rc != 0:
+                r["why"].append("git cannot read its state" + (" in time" if rc is None else ""))
+            elif n:
+                r["why"].append(f"not clean ({n} changed or untracked: first {st.split(chr(0))[0][3:]})")
+    go = [{**r, "remove": f"git worktree remove {shell_path(r['path'])}"} for r in out_rows if not r["why"]]
+    notes = []
+    if lost and go:
+        notes.append(f"the office knows no worktree of {', '.join(lost)}, on the clock: ask before you remove one they may "
+                     "be in")
+    if go and c["freeze"]["on"]:
+        notes.append(f"a freeze is on (set by {c['freeze']['by']}): remove nothing until it is lifted")
+    return {"main": main.as_posix(), "main_branch": mb, "removable": [{k: v for k, v in r.items() if k != "why"} for r in go],
+            "held": [r for r in out_rows if r["why"]], "notes": notes}
+
+
+def cmd_worktrees(a, d, now):
+    """The finished worktrees, each with the line that removes it, and the others with what holds them. Reads only."""
+    f = worktree_facts(d, now)
+    if a.json:
+        print(json.dumps(f, indent=1, ensure_ascii=False))
+        return 0
+    print(f"Worktrees of {f['main']}: {len(f['removable'])} finished (merged into {f['main_branch']}, clean, named by no badge on "
+          f"the clock), {len(f['held'])} held")
+    for r in f["removable"]:
+        print(f"  {r['remove']}")
+        print(f"      branch {r['branch']} at {r['head']}" + "".join(f"; {x}" for x in r["notes"]))
+    if f["held"]:
+        print("held:")
+    for r in f["held"]:
+        print(f"  {r['path']} ({r['branch'] or 'no branch'}): {'; '.join(r['why'])}")
+    for x in f["notes"]:
+        print(f"note: {x}")
+    if f["removable"]:
+        print("Nothing was removed. Run the lines in the main checkout, on the user's word: the branch stays; files git ignores "
+              "(run folders, builds) go with the folder")
     return 0
 
 
@@ -5165,6 +5560,51 @@ def replace_bytes(f, data):
         tmp.unlink(missing_ok=True)
 
 
+CLOCK_LARGE_B = 1_000_000  # the round names a time clock past this size at a slot boundary
+CLOCK_MOVE_MIN = 200       # and only when the archive has this many posts to move
+
+
+def large_clock(d, state, now):
+    """The time clock's size in bytes when it is past CLOCK_LARGE_B and `now` is within an hour of a slot's start or
+    end, else 0. The size is asked first: most rounds stop there."""
+    try:
+        size = (Path(d) / CLOCK_FILE).stat().st_size
+    except OSError:
+        return 0
+    if size < CLOCK_LARGE_B:
+        return 0
+    _, s0, s1 = slot_at(rota_slots(state), now)
+    return size if min(now - s0, s1 - now) <= 3600 else 0
+
+
+def day_start(day):
+    """The time a day, YYYY-MM-DD, starts here."""
+    return dt.datetime.strptime(day, "%Y-%m-%d").astimezone().timestamp()
+
+
+def archivable(d, c, before):
+    """(the numbers of the progress posts from before `before` that nothing reads any more, the badges off the clock):
+    what `clock archive` moves, by the rules it states."""
+    off = {b["id"] for b in c["badges"] if b["status"] in ("OUT", "REVOKED")}
+    events = clock(d)[0]
+    keep = {max((e["seq"] for e in events if "seq" in e), default=0)}  # append_event numbers past the highest
+    by_id = {}
+    for e in events:
+        if "seq" in e and e["id"] in off:
+            by_id.setdefault(e["id"], []).append(e)
+    for mine in by_id.values():
+        posts = [e for e in mine if e["ev"] == "progress"]
+        for some in (posts, [e for e in mine if e.get("note")], [e for e in posts if CONTEXT_NOTE.search(e.get("note") or "")]):
+            keep.update(e["seq"] for e in some[-1:])
+        keep.add(max(mine, key=lambda e: e["at"])["seq"])
+    seen = set()  # the numbers met so far
+    # one number on two events (an older tool numbered by the count of lines): neither is moved by it
+    keep.update(e["seq"] for e in events if "seq" in e and (e["seq"] in seen or seen.add(e["seq"])))
+    return {e["seq"] for e in events if "seq" in e and e["ev"] == "progress" and e["id"] in off and e["at"] < before
+            and e["seq"] not in keep and not e.get("run") and not e.get("waiting_on")
+            and "BENCH-READY" not in (e.get("note") or "")}, off
+
+
 def cmd_clock(a, d, now):
     """clock archive: move the progress posts nothing reads any more into timeclock-<DATE>.jsonl. A post stays when
     its badge is not on the roster, is on the clock or has not clocked in; when it names a run folder, who it waits
@@ -5173,7 +5613,7 @@ def cmd_clock(a, d, now):
     before and after. The archive is written first: cut off in between, the posts are in both and count once."""
     try:
         day = dt.datetime.strptime(a.before, "%Y-%m-%d")
-        before = day.astimezone().timestamp()
+        before = day_start(a.before)
     except (ValueError, OverflowError, OSError):
         raise Refused(f"--before {a.before!r}: write a date, YYYY-MM-DD") from None
     if before > now:
@@ -5184,21 +5624,7 @@ def cmd_clock(a, d, now):
     with locked(d):
         c = crew(d, now)
         mgr = manager_of(d, key, read_roster(d), a.by, c)
-        off = {b["id"] for b in c["badges"] if b["status"] in ("OUT", "REVOKED")}
-        events = clock(d)[0]
-        keep = {max((e["seq"] for e in events if "seq" in e), default=0)}  # append_event numbers past the highest
-        for bid in off:
-            mine = [e for e in events if e["id"] == bid and "seq" in e]
-            posts = [e for e in mine if e["ev"] == "progress"]
-            for some in (posts, [e for e in mine if e.get("note")], [e for e in posts if CONTEXT_NOTE.search(e.get("note") or "")]):
-                keep.update(e["seq"] for e in some[-1:])
-            keep.update([max(mine, key=lambda e: e["at"])["seq"]] if mine else [])
-        seen = set()  # the numbers met so far
-        # one number on two events (an older tool numbered by the count of lines): neither is moved by it
-        keep.update(e["seq"] for e in events if "seq" in e and (e["seq"] in seen or seen.add(e["seq"])))
-        go = {e["seq"] for e in events if "seq" in e and e["ev"] == "progress" and e["id"] in off and e["at"] < before
-              and e["seq"] not in keep and not e.get("run") and not e.get("waiting_on")
-              and "BENCH-READY" not in (e.get("note") or "")}
+        go, off = archivable(d, c, before)
         stay, moved = [], []
         for raw in f.read_bytes().split(b"\n") if go else []:
             try:
@@ -7495,7 +7921,7 @@ def _selftest(tmp):
     n_ev = len(read_events(dT))
     rc, out = run_t("handoff", "--by", fT, at=120)
     expect("handoff refuses a founder's line and writes nothing",
-           rc == 3 and "founder" in out and not (dT / "briefs").exists() and len(read_events(dT)) == n_ev, out)
+           rc == 3 and "founder" in out and not list((dT / "briefs").glob("handoff-*")) and len(read_events(dT)) == n_ev, out)
     run_t("freeze", "on", "--by", mT, "--why", "counted run of G3", at=121)
     rc, out = run_t("handoff", "--by", mT, at=122)
     ho = Path(out.splitlines()[0].strip()) if rc == 0 and out.strip() else tmp / "none"
@@ -7876,9 +8302,13 @@ def _selftest(tmp):
     # lanes of 10, 20 and 30 lines (median 20); the gym has 10 lines of room
     rc, out = run_r("hire", "--by", mr, "--name", "g-new", "--role", "grader", "--kind", "session", "--job", "x",
                     "--eta", "30m", "--lane", "GX9", at=7)
-    expect("a grader on a new lane is warned, with both numbers, when the gym's room is under the lanes' median, "
-           "and is still hired", rc == 0 and "! gym room: lane GX9 is new" in out and "room is 10 lines under its most of 70"
-           in out and "median size of 20 lines" in out and "take the limit to the user before this hire" in out
+    expect("a grader on a new lane is refused, with both numbers, when the gym's room is under the lanes' median",
+           rc == 3 and "lane GX9 is new" in out and "take the limit to the user before this hire" in out
+           and "--size-ok" in out and "badge: " not in out, out)
+    rc, out = run_r("hire", "--by", mr, "--name", "g-new", "--role", "grader", "--kind", "session", "--job", "x",
+                    "--eta", "30m", "--lane", "GX9", "--size-ok", "yes, go over", at=7)
+    expect("and is hired on the user's words", rc == 0 and "! gym room: lane GX9 is new" in out and "room is 10 lines under its most of 70"
+           in out and "median size of 20 lines" in out and "yes, go over" in out
            and "badge: " in out, out)
     rc, out = run_r("hire", "--by", mr, "--name", "g-old", "--role", "grader", "--kind", "session", "--job", "x",
                     "--eta", "30m", "--lane", "G1", at=8)
@@ -8358,6 +8788,8 @@ def main(argv):
                                                            "branch lacks and which branches hold them, to merge first")
     s.add_argument("--limit", metavar="AREA=N,...", help="net lines the job may add per gm.py size area "
                                                          "(engine=120,tests=200); handin checks it")
+    s.add_argument("--size-ok", metavar="WORDS", help="the user's own words that allow a grader's new lane the gym's size "
+                                                      "budget has no room for")
     s = sub.add_parser("assign")
     s.add_argument("id")
     s.add_argument("--session", required=True)
@@ -8398,6 +8830,8 @@ def main(argv):
     s.add_argument("--file", action="append", help="your report, a file (give it once)")
     s.add_argument("--text", help="your report as text, for a hire that cannot write a report file (a temp in an "
                                   "isolated worktree); held to every check a --file hand-in is")
+    s.add_argument("--findings", metavar="FILE", help="your findings as records (findings.py), beside or without a report; "
+                                                      "one that does not read is a PROBLEM")
     s.add_argument("--repo", help="the checkout to check (default: the current directory)")
     s.add_argument("--by", help="the manager's line, when the manager runs the check for an employee")
     s = sub.add_parser("fail")
@@ -8435,6 +8869,9 @@ def main(argv):
                                       "next block needs; reads only")
     s.add_argument("--by", required=True, help="the manager's line")
     s.add_argument("--json", action="store_true")
+    s = sub.add_parser("worktrees", help="the worktrees that are merged, clean and in nobody's use, with the line that removes "
+                                         "each, and why the others are held; removes nothing")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("retire", help="record that the manager archived a SPENT session")
     s.add_argument("id")
     s.add_argument("--by", required=True, help="the manager's line")
@@ -8469,7 +8906,7 @@ def main(argv):
           "fail": cmd_fail, "clock-out": cmd_clock_out, "roster": cmd_roster, "end-shift": cmd_end_shift,
           "verify": cmd_verify, "badge": cmd_badge, "me": cmd_me, "runs": cmd_runs, "handin": cmd_handin,
           "freeze": cmd_freeze, "round": cmd_round, "handoff": cmd_handoff, "timers": cmd_timers,
-          "rotate": cmd_rotate, "retire": cmd_retire, "host": cmd_host, "clock": cmd_clock,
+          "rotate": cmd_rotate, "worktrees": cmd_worktrees, "retire": cmd_retire, "host": cmd_host, "clock": cmd_clock,
           "status": cmd_me if getattr(a, "badge", None) else cmd_roster}[a.cmd]
     try:
         return fn(a, office_dir(), now_ts())

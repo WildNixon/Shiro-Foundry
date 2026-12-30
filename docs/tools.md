@@ -60,7 +60,7 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 
 **Reads.** The profile; the state file (`shift.id`, `shift.crew_max`, `rota.slots`, `tooling_known`, and for the round: usage, decisions, failures); the office; the queue's files; git (for `handin`, `me`, `clock-out --commits`).
 
-**Writes.** Only in the office: `badge_key.json`, `roster.json`, `timeclock.jsonl`, `timeclock-<date>.jsonl`, `badges/<id>.svg`, `handins/<id>.md`, `freeze.json`, `handins-seen.json`, `manager-timers.json`, `briefs/handoff-*.md`, `adr-next.json`. It never writes the tree.
+**Writes.** Only in the office: `badge_key.json`, `roster.json`, `timeclock.jsonl`, `timeclock-<date>.jsonl`, `badges/<id>.svg`, `handins/<id>.md`, `handins/<id>.findings.json`, `freeze.json`, `handins-seen.json`, `manager-timers.json`, `briefs/handoff-*.md`, `briefs/<id>-start-here.md`, `adr-next.json`. It never writes the tree.
 
 ### Badges and hiring
 
@@ -69,9 +69,9 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 | `office.py found --name NAME [--relieve] [--session local_...]` | Founder | Mints the one FOUNDER badge (`FDR-n`). Refused while another founder badge is on the clock, unless `--relieve`. The founder is outside the headcount and never hires |
 | `office.py gm --name NAME --words "..." [--relieve] [--session local_...]` | The session where the user typed the words, or the manager | Mints the one general manager badge (`GM-n`), only on the user's own words. Outside the headcount; it hires no one |
 | `office.py appoint --name NAME [--relieve] [--session local_...] [--this-slot \| --slot day\|swing\|night]` | Manager | Mints the one MANAGER badge (`MGR-n`). Refused while another manager is on the clock and UP, unless `--relieve`. A manager appointed within 20 minutes of the next slot's start is that slot's manager; `--this-slot` keeps the current slot. `--slot` names the slot now, or the next one in the last hour before it starts |
-| `office.py hire --by MGR_LINE --name N (--role R \| --title T) --kind session\|temp --job TEXT --eta 90m [--lane G1] [--rq \| --seat NAME] [--files TEXT] [--done-when TEXT] [--force-files] [--adr] [--model ID [--force-model]] [--base-check SHA,SHA...] [--limit AREA=N,...]` | Manager | Mints an employee badge (`EMP-n` for a session, `TMP-n` for a temp) and prints its line and a ready brief |
+| `office.py hire --by MGR_LINE --name N (--role R \| --title T) --kind session\|temp --job TEXT --eta 90m [--lane G1] [--rq \| --seat NAME] [--files TEXT] [--done-when TEXT] [--force-files] [--adr] [--model ID [--force-model]] [--base-check SHA,SHA...] [--limit AREA=N,...] [--size-ok "..."]` | Manager | Mints an employee badge (`EMP-n` for a session, `TMP-n` for a temp) and prints its line and a ready brief. A session's brief is also written to `<office>/briefs/<id>-start-here.md`, whose first line names the project folder: a session the user opens needs one line, "Read that file and do it" |
 | `office.py assign ID --session local_... [--by MGR_LINE] [--dry-run]` | Manager | Records the session the app returned for a badge (a manager's or a founder's too). `--dry-run` lists the badges and lanes the session has held, says whether `assign` would be refused, and writes nothing |
-| `office.py amend ID --by MGR_LINE [--job TEXT] [--add-files TEXT \| --set-files TEXT] [--done-when TEXT] [--eta 2h] [--rq \| --seat NAME] [--force-files] [--limit AREA=N,...]` | Manager | Widens, narrows or rewords a badge's job. Logged in the time clock |
+| `office.py amend ID --by MGR_LINE [--job TEXT] [--add-files TEXT \| --set-files TEXT] [--done-when TEXT] [--eta 2h] [--rq \| --seat NAME] [--force-files] [--limit AREA=N,...]` | Manager | Widens, narrows or rewords a badge's job. Logged in the time clock. It prints the same `! overlap:` lines as `hire` for the files given. The start-here file is not rewritten; `amend` says so |
 | `office.py brief ID --by MGR_LINE` | Manager | Reprints a badge's line and its brief as the roster has it now |
 | `office.py verify LINE` | Anyone | Checks a line: `genuine: ...` or a refusal |
 | `office.py badge ID` | Anyone | Redraws a badge's plate and prints its line. The plate needs the optional `segno`; without it `badge` says so, and everything else works |
@@ -82,6 +82,8 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 - `--eta` is how long the job takes: `90m`, `2h`, `1h30m`. A bare number is minutes. More than 14 days is refused.
 - `--rq`: the badge reaches the shared resource through `rq.py run --id <its id>`, any seat; many badges share the queue. `--seat NAME`: one seat of its own. Both are refused when the profile names no shared resource.
 - `--files`: the files the badge owns, comma-separated prefixes or globs. A pattern whose folder does not exist is refused (exit 2) unless `--force-files`.
+- `! overlap: ...` names each badge on the clock (hired and not in yet counts) whose file patterns can cover a file the new one's cover, with the pattern. Two patterns are compared as text, by the rules the hand-in check uses (`*` and `**` both cross folders, a folder is everything under it); no folder is read. A warning, not a refusal. Left out: two readers (reviewer, scout) in the reviews and research folders, unless both name the same file, and the two gym files every grader holds for its own lane's lines.
+- `--size-ok "..."`: the user's own words that let a grader be hired for a new lane the gym's size budget has no room for. Kept on the roster as `size_ok`, only when they were needed.
 - `--adr`: reserves the next decision-record number (`NNNN`) for the badge and prints it in the brief.
 - `--model`: the model the brief names, kept on the roster. Without it the brief prints `Model: <id>` when the profile's `[models]` names the title or the role (the title first). For a title with a `[flagged.<title>]` table, a `--model` other than the table's needs `--force-model`.
 - `--lane` on a grader adds the lane's own files (contract, prereg, lane file, its rows in the runner and `lane-inputs.toml`, collectors) to `--files`. `hire` prints `! no builder: ...` when no checkpoint of that lane names a current builder (a builder's badge on the roster, not revoked): the grader then cannot be shown independent of anyone ([gym.md](gym.md#who-graded-and-who-built)). A warning, not a refusal.
@@ -89,7 +91,7 @@ The crew office: badges, the time clock and the roster for the founder, the one 
 - `--limit AREA=N`: the net lines this badge may add in an area of `.foundry/gm.toml`; `handin` makes more than 20 past it a PROBLEM.
 - The brief's push rule follows `git.push`: `false` (the default) prints "no push"; `true` prints "push only your own branch, never the main branch".
 
-`hire` refuses (exit 3): an unknown title or role; a title whose profile card is broken; a kind the card does not allow; a grader as a temp; a grader with no `--lane`; a second grader for a lane on the shift; `--rq` or `--seat` with no shared resource; a `--seat` another badge holds; any hire while the shift has no `crew_max`, has one that is no number, or is at it.
+`hire` refuses (exit 3): an unknown title or role; a title whose profile card is broken; a kind the card does not allow; a grader as a temp; a grader with no `--lane`; a second grader for a lane on the shift; `--rq` or `--seat` with no shared resource; a `--seat` another badge holds; any hire while the shift has no `crew_max`, has one that is no number, or is at it; a grader for a new lane (no file under the gym's `lanes/`) when `.foundry/gm.toml` gives the gym a `max` and the room left under it is less than the median size of the lanes there, unless `--size-ok`. With no `gm.toml`, or no `max` for the gym, nothing is refused for size.
 
 ### The clock
 
@@ -112,10 +114,12 @@ A line of the time clock that cannot be read is skipped, and a value that cannot
 
 | Command | Who | What it does |
 |---|---|---|
-| `office.py handin --badge LINE [--base main] [--commits a,b] [--file REPORT.md \| --text "..."]` | Employee | Run in your own worktree before clock-out. Checks the branch against the badge and writes `<office>/handins/<ID>.md` with the report file's text |
+| `office.py handin --badge LINE [--base main] [--commits a,b] [--file REPORT.md \| --text "..."] [--findings FILE]` | Employee | Run in your own worktree before clock-out. Checks the branch against the badge and writes `<office>/handins/<ID>.md` with the report file's text |
 | `office.py handin --badge LINE --repo DIR --by MGR_LINE` | Manager | The same check, run for an employee. Logged under the manager, so it does not count as the employee being heard |
 
 `handin` takes the report once: `--file` for a file, or `--text` for a hire that cannot write one (a temp in an isolated worktree). A text report is held to every check a file is. `--file` given twice is refused. A warning says when `FOUNDRY_PROFILE`, `FOUNDRY_MAIN_BRANCH`, or a `FOUNDRY_MEASURE_*` or `FOUNDRY_PATHS_FLOW*` variable was set for the check: each stands in for the profile and can move the walls, so the manager runs it again without them.
+
+`--findings` takes the findings as records ([`findings.py`](#findingspy)), with a report or without one. A file that does not read is a PROBLEM for each fault. The count by severity and by mark is in the hand-in file and in the time clock's event, and the file is kept as it was given, `<office>/handins/<ID>.findings.json`. A re-run without `--findings` reads the kept file again, so a fault in it stays until a good file is handed in (`[]` for none). When a new report moves an earlier READY hand-in to `<ID>.<n>.md`, its findings move to `<ID>.<n>.findings.json`.
 
 `--base` is the branch you were cut from (default: the profile's `main_branch`). Without `--commits`, the commits checked are those on the branch past the base. A re-run without `--file` keeps the report an earlier run filed. An earlier READY hand-in with a different report is kept as `<ID>.<n>.md`. The hand-in file's heading names the badge, its title and READY or NOT READY.
 
@@ -134,6 +138,7 @@ The walls always stand against the profile's main branch as well as `--base`. `-
 | The branch changes a path under `measure.records` (any badge that is neither a grader nor the manager) | PROBLEM: `your branch changes a run's records ...` |
 | Changed files outside the files the badge owns | PROBLEM (it names any entry of the badge's list that cannot be checked) |
 | The repository's own git config sets `user.name` or `user.email` | PROBLEM |
+| The `--findings` file does not read | PROBLEM, one for each fault (ten at most, then the count) |
 | A flagged title's commit lacks the profile's trailer line | PROBLEM |
 | The profile's `measure.handin_check` command exits non-zero | PROBLEM |
 | No commit past the base | warning |
@@ -153,13 +158,16 @@ The walls always stand against the profile's main branch as well as `--base`. `-
 
 | Command | Who | What it does |
 |---|---|---|
-| `office.py round [--by MGR_LINE] [--json]` | Manager | The manager's wake-up: what needs the manager, most pressing first (usage, what waits on the user, a counted run or freeze, reports not filed, new hand-ins, STALE or OVERDUE crew, the journal's plan), then the crew, the seats and a `first: ...` line. Only a live `<ID>.md` counts as a hand-in; an earlier one kept as `<ID>.<n>.md` is not listed. With `--by` it also posts the manager's heartbeat and marks the listed hand-ins seen. Without it, it writes nothing |
+| `office.py round [--by MGR_LINE] [--json]` | Manager | The manager's wake-up: what needs the manager, most pressing first (usage, what waits on the user, a counted run or freeze, reports not filed, new hand-ins, STALE or OVERDUE crew, the journal's plan; within an hour of a slot's start or end, a time clock over 1 MB when at least 200 old posts can be archived), then the crew, the seats and a `first: ...` line. Only a live `<ID>.md` counts as a hand-in; an earlier one kept as `<ID>.<n>.md` is not listed. With `--by` it also posts the manager's heartbeat and marks the listed hand-ins seen. Without it, it writes nothing |
 | `office.py end-shift --by MGR_LINE [--lose-temps] [--out crew.json]` | Manager | The slot's crew summary. A temp that never came in or went silent is clocked out as lost; one still working stays on the clock (`--lose-temps` clocks every temp out as lost). `--out` writes the log entry's crew list as JSON, for `board.py log add --crew-file`. It also runs the chart tools' selftests and the profile's `commands.end_shift`, and prints a NOTE for each with a problem |
 | `office.py rotate --by MGR_LINE [--json]` | Manager | One line for each session the roster knows: SPENT (its work is handed in, clean and merged or named), HOLD and why, or NEVER; then the idle benches and the seats the next block needs. Writes nothing |
+| `office.py worktrees [--json]` | Anyone | The finished worktrees: branch merged into the main branch, clean, and tied to no badge on the clock. Each has its `git worktree remove` line. Then the others, each with what holds it. Removes nothing |
 | `office.py retire ID --by MGR_LINE --archived --words "..."` | Manager | Records that a SPENT session was archived, on the user's word; `assign` then refuses that session |
 | `office.py handoff --by MGR_LINE [--out FILE]` | Manager | Writes the next manager's hand-off brief as Markdown (default `<office>/briefs/handoff-<slot>-<YYYYMMDD>.md`) and prints its path. Three sections are left for the manager to fill by hand. Never overwrites: a second call writes `<name>-2` |
 | `office.py timers init --by MGR_LINE` | Manager | Writes `<office>/manager-timers.json` when it is missing: the round (every `slots.round_every`), and each slot's hand-off (40 minutes before its end) and start |
 | `office.py timers show` | Manager | Prints the list and checks its shape. Exit 1: a bad entry, or no file |
+
+`worktrees` in detail. A badge on the clock holds the worktree it handed in from, or an earlier badge of its session did, one it posted a run folder in, and one whose branch or path its job, done-when or files name. Also held: a branch not merged (a squash merge or a copied commit cannot be told from an unmerged one, and the line says so), a detached HEAD, a locked one, one whose folder is gone (`git worktree prune`), the main branch's own, the one the command runs in, one with files in `<paths.office>/private/`, one that is not clean. A branch no commit was ever made on is held while the office knows no worktree of some badge on the clock: it may be that badge's new one. The list and the merged branches are one git command each; `git status` runs only where nothing else holds the worktree. Exit 3 when the main branch is not in the repository.
 
 The tool creates no timer. The manager creates them in its session; the file is the list.
 
@@ -659,5 +667,7 @@ It runs, several at a time (`--jobs N`, by default one for each processor and at
 | `tests/findings_test.py` | `findings.py`: the merge in any order and any grouping, chains of overlaps, disputed findings, wrong fields, the table |
 | `tests/gym_init_test.py` | `gym_init.py` and the gym it starts: the selftest, a dev run and counted runs through its `run.py` |
 | `tests/damaged_lines_test.py` | Damaged lines in the journal, the time clock as `flow.py` reads it and the graph's edit log; wrong-typed values in the graph, the state and the plan files; the one-line end of an error no tool expected |
+| `tests/hire_test.py` | A hire's overlap warning (its glob test against the hand-in's own rule), start-here file and refusal for the gym's size; `handin --findings`; the round's line on a large time clock |
+| `tests/worktrees_test.py` | `office.py worktrees`: a worktree for each reason to hold one, and that nothing is removed |
 | `tests/width_test.py` | The longest chain and the ready count of `flow.py` |
 | `tests/test_flow_graph.py`, `tests/test_plan_flow.py` | The road graph asset and the plan charts, and the structure of the built pages |

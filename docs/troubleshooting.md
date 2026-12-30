@@ -120,6 +120,18 @@ python scripts/foundry/board.py shift set --crew-max 4 --by MGR-2 --words "Four 
 
 A different message, `the shift <id> has no crew_max in state.json`, means the shift was promoted from a queue entry that had none. The profile's `limits.crew_max` only fills the starter shift. Ask the user for the number and set it the same way.
 
+### `hire` refused: the gym has no room for a new lane
+
+```
+refused: lane G8 is new (no file under gym/lanes/), and the gym's room is 10 lines under its most of 70 while the 3 lanes there have a median size of 20 lines: take the limit to the user before this hire. When the user has said to go on all the same, pass their own words with --size-ok "..."
+```
+
+`.foundry/gm.toml` gives the gym's area a `max`, and a lane of the usual size would cross it. Ask the user: they raise `max` in that file, or let this one lane through. For the second, pass what they said, `--size-ok "yes, go over by this lane"`; it stays on the badge's roster entry. A lane that has its file already is not checked.
+
+### `! overlap:` at a hire
+
+Another badge on the clock owns a pattern that can cover the same file. The hire went through. When both write, split the files (`office.py amend ID --set-files`) or say in both briefs which lands first: each hand-in is checked against its own badge, so both can pass. When one only reads, nothing is wrong.
+
 ### `--rq` with no resource
 
 ```

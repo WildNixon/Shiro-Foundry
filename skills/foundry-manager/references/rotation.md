@@ -52,7 +52,12 @@ Archiving a session needs the user's own word: their agreement for that session,
 
 ## Finished worktrees
 
-No tool removes or lists them, and they slow every command that walks the checkout. A worktree is finished when its branch is merged into the main branch, it is clean, and no badge on the clock names it. List them (`git worktree list`), check each by that rule, and remove them on the user's word (`git worktree remove <path>`), a batch at a slot boundary. The branch stays.
+They slow every command that walks the checkout, and no tool removes them. A worktree is finished when its branch is merged into the main branch, it is clean, and no badge on the clock names it. `office.py worktrees` lists the finished ones by that rule, each with its `git worktree remove` line, then the others with what holds each. It removes nothing: ask the user once for the batch, at a slot boundary, and run the lines on their word, in the main checkout. The branch stays.
+
+- A squash-merged or copied-over branch reads as not merged: git cannot tell. Look at it yourself, and name it to the user apart.
+- What git ignores goes with the folder (run folders, builds). The list names a worktree in which a badge posted a run folder: copy what a record or a report points to first.
+- When the list says the office knows no worktree of a badge on the clock, ask that badge where it works before you remove anything it could be in.
+- Remove none while a freeze is on or a counted run is queued.
 
 ## What to tell the G.M.
 
