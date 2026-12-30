@@ -705,6 +705,19 @@ def _only_asks(args):
                                      and not any(a.startswith("-") for a in args[:-1]))
 
 
+def run_selftest(tool, *args):
+    """`<tool>.py selftest`: the cases are in tests/<tool>_selftest.py of the Shiro Foundry repository, beside its
+    tools/, and run as a process of their own. A project's copy of the tools comes without them: that is said, exit 3."""
+    stem = Path(tool).stem
+    f = Path(__file__).resolve().parent.parent / "tests" / f"{stem}_selftest.py"
+    if not f.is_file():
+        print(f"{stem}.py selftest: not installed here. The tools' own tests are in the Shiro Foundry repository: run "
+              f"`python tools/{stem}.py selftest` there")
+        return 3
+    sys.stdout.flush()
+    return subprocess.run([sys.executable, str(f), *args]).returncode
+
+
 def handle_version(tool, args, doc=None):
     """The words every tool answers before anything else, so that asking never runs a command. True when `args` (the
     command line without the program) was one of them and the answer is printed: `--version` as the first word, and
