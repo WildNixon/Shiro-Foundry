@@ -298,7 +298,7 @@ EDIT_OPTS = {"note": ("by",), "usage": ("stop", "reset", "badge", "when"), "bloc
              "decide": ("by", "question", "options", "recommend", "needed-before", "brief", "words", "note", "id",
                         "from-inbox", "exception", "asked-by", "said-in")}
 EDIT_FLAGS = {"milestone": ("force", "prune"), "decide": ("refresh",), "shift": ("workflow-ok", "off")}  # options that take no value
-FILE_OPTS = ("--file", "--crew-file")  # options whose value is a JSON file (or the JSON itself, as a held edit keeps it)
+FILE_OPTS = ("file", "crew-file")  # options whose value is a JSON file (or the JSON itself, as a held edit keeps it)
 MILESTONE_STATUSES = ("done", "partial", "in-progress", "planned")
 # each form of the newer edit commands: (command, verb or None) -> the options it takes, and its usage line
 EDIT_FORMS = {
@@ -719,26 +719,39 @@ REF_WORDS = {"blocker": "blocker", "checklist": "checklist line", "block": "bloc
              "queue": "queued shift", "queue-at": "queued shift"}
 
 
-def split_argv(argv):
-    """An edit's command line as edit_state reads it: the indexes of its positional arguments, and of each
-    option's value ({"block": 7})."""
-    cmd, pos, opts, i = argv[0], [], {}, 1
+Argv = namedtuple("Argv", "opts pos flags opt_at pos_at wrong")
+
+
+def read_argv(argv, usage=""):
+    """An edit's command line, read once for everyone: the edit takes its values, a held edit the place of each. `opts`
+    is {option: value}, `pos` the texts that belong to no option, `flags` the options that take no value; `opt_at` and
+    `pos_at` are where the same values and texts stand in argv ({"block": 7}, [1, 2]). `wrong` is the first thing in it
+    that cannot be taken (an option the command does not have, one with no value), or ""; the rest is read all the
+    same. A bare `--` ends the options, and the last of an option given twice counts."""
+    cmd, opt_at, pos_at, flags, wrong, i = argv[0], {}, [], set(), "", 1
     while i < len(argv):
-        a = str(argv[i])
+        a = argv[i]
         if a == "--":
-            pos += range(i + 1, len(argv))
+            pos_at += range(i + 1, len(argv))  # everything after a bare -- is text
             break
-        if a.startswith("--"):
-            if a[2:] in EDIT_FLAGS.get(cmd, ()):
-                i += 1
-                continue
-            if i + 1 < len(argv):
-                opts[a[2:]] = i + 1
-            i += 2
+        if not a.startswith("--"):
+            pos_at.append(i)
+            i += 1
             continue
-        pos.append(i)
-        i += 1
-    return pos, opts
+        if a[2:] in EDIT_FLAGS.get(cmd, ()):
+            flags.add(a[2:])
+            i += 1
+            continue
+        value = argv[i + 1] if i + 1 < len(argv) else None
+        if not wrong and a[2:] not in EDIT_OPTS[cmd]:
+            wrong = f"{cmd} takes no option {a}; {usage}"
+        elif not wrong and (value is None or (cmd not in ("note", "usage", "block") and value.startswith("--"))):
+            # `fail --what --plan x` would file "--plan" as the failure
+            wrong = f"{a} needs a value" + (" (a value may not start with --)" if value is not None else "")
+        if value is not None:
+            opt_at[a[2:]] = i + 1
+        i += 2
+    return Argv({k: argv[n] for k, n in opt_at.items()}, [argv[n] for n in pos_at], flags, opt_at, pos_at, wrong)
 
 
 def ref_slot(argv):
@@ -747,7 +760,8 @@ def ref_slot(argv):
     None for an edit that has none."""
     if not argv:
         return None
-    pos, opts = split_argv(argv)
+    got = read_argv(argv)
+    pos, opts = got.pos_at, got.opt_at
     cmd, verb = argv[0], (str(argv[pos[0]]) if pos else "")
     if cmd == "blocker" and verb == "rm" and len(pos) == 2:
         return "blocker", pos[1]
@@ -3778,15 +3792,13 @@ def held_argv(argv):
     """An edit's command line as it is held: a --file or --crew-file path becomes the JSON read now, and `now --tree
     auto` the commit it means now, so the edit applied later is the one that was made."""
     out = list(argv)
-    for i, a in enumerate(out[:-1]):
-        if a == "--":
-            break
-        if a in FILE_OPTS and a[2:] in EDIT_OPTS.get(out[0], ()):
-            data, why = load_json_arg(out[i + 1], a)
+    for name, i in read_argv(argv).opt_at.items():
+        if name in FILE_OPTS and name in EDIT_OPTS[out[0]]:
+            data, why = load_json_arg(out[i], "--" + name)
             if why is None:
-                out[i + 1] = json.dumps(data, ensure_ascii=False)
-        elif a == "--tree" and out[0] == "now" and out[i + 1] == "auto":
-            out[i + 1] = code_tip()[0] or "auto"
+                out[i] = json.dumps(data, ensure_ascii=False)
+        elif name == "tree" and out[0] == "now" and out[i] == "auto":
+            out[i] = code_tip()[0] or "auto"
     return out
 
 
@@ -4594,7 +4606,7 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
     written into the state's `_applied` in the same write, so a replay cut short never applies it twice. `gate=False`
     (held_state's simulation of an edit already held) skips the checks made when it was held, as the replay does.
     """
-    cmd, args = argv[0], list(argv[1:])
+    cmd, args = argv[0], argv[1:]
     usage_line = {"decide": 'usage: board.py decide ask --by <badge id> --question "text" [--options "a | b"] '
                             '[--recommend "text"] [--needed-before M12] [--brief <path>] [--id <id>] [--from-inbox Q<n>] '
                             '[--exception hook|key|usage] [--asked-by <badge id>] | decide answer D<n> --words '
@@ -4615,24 +4627,10 @@ def edit_state(argv, at=None, write=True, state=None, applied=None, gate=True):
     if "--help" in asked or "-h" in asked:  # the command's own usage, and nothing done
         print(usage_line)
         return 0
-    opts, pos, flags = {}, [], set()
-    while args:
-        a = args.pop(0)
-        if a == "--":
-            pos += args  # everything after a bare -- is text
-            break
-        if a.startswith("--"):
-            if a[2:] in EDIT_FLAGS.get(cmd, ()):
-                flags.add(a[2:])
-                continue
-            if a[2:] not in EDIT_OPTS[cmd]:
-                return refuse(f"{cmd} takes no option {a}; " + usage_line)
-            if not args or (cmd not in ("note", "usage", "block") and args[0].startswith("--")):
-                # `fail --what --plan x` would file "--plan" as the failure
-                return refuse(f"{a} needs a value" + (" (a value may not start with --)" if args else ""))
-            opts[a[2:]] = args.pop(0)
-        else:
-            pos.append(a)
+    got = read_argv(argv, usage_line)
+    if got.wrong:
+        return refuse(got.wrong)
+    opts, pos, flags = got.opts, got.pos, got.flags
     if state is None:
         state, _ = read_state(required=True, fill=False)
     known_bad = damage_marks(state)  # what is wrong with the file already: kept as it is, and never the edit's fault
