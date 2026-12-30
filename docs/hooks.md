@@ -15,11 +15,11 @@ A hook is a second pair of eyes, not the rule. The rule is in the skills; a refu
 
 Changing the harness's configuration is your own step. An agent does not edit `.claude/settings.json`, its permissions or its hooks unless you tell it to, in plain words, in its own session.
 
-1. **Copy the files.** `install.py --hooks` copies the four files (`pre_tool.py`, `_shell.py` and the two hooks) to `<project>/.claude/hooks/`:
+1. **Copy the files.** `install.py --hooks` copies the four files (`pre_tool.py`, `_shell.py` and the two hooks) to `<project>/.claude/hooks/`, with a `.gitignore` for the `__pycache__` folder python keeps there:
    ```
    python shiro-foundry/install.py --project ~/myproject --hooks
    ```
-   Or copy them there by hand. Each hook needs `_shell.py` beside it; without it the hook says it is inactive and the call runs.
+   Hooks from an earlier version need `--force` as well: without it a file that differs is kept, and an old hook beside the new entry is inactive (it says so). Or copy the files there by hand, and git-ignore `__pycache__/`: an untracked file stops a counted run. Each hook needs `_shell.py` beside it; without it the hook says it is inactive and the call runs.
 2. **Add the settings block.** Paste the `hooks` block below into `<project>/.claude/settings.json`. For only one of the hooks, put its name after the last `"$F"` in the command: `\"$P\" \"$F\" graph_readonly`. Put the Python interpreter in place of `<python>`: a full path, or a name the hook shell finds on its PATH. Python 3.11 or newer.
 3. **Start a new session.** Hooks are read at session start.
 
@@ -44,7 +44,7 @@ The block, from `hooks/settings.example.json`:
 }
 ```
 
-A settings block from an earlier version has one entry for each hook and names `no_python_stdin.py` and `graph_readonly.py` itself. It still works as it is, once `_shell.py` lies beside them (`install.py --hooks` copies it); the one entry is faster. Do not keep both forms: every call would be checked twice.
+A settings block from an earlier version has one entry for each hook and names `no_python_stdin.py` and `graph_readonly.py` itself. It still works as it is, once `_shell.py` lies beside them (`install.py --hooks --force` replaces the hooks and copies it); the one entry is faster. Do not keep both forms: every call would be checked twice.
 
 The command is guarded two ways. If the hook file is missing (a worktree made before the hook was added), every call runs. If the interpreter is missing, the hook says it is inactive and the call runs. A bare `<python> <file>` command would exit 2 on a missing file and refuse every call.
 
@@ -54,7 +54,7 @@ The command is guarded two ways. If the hook file is missing (a worktree made be
 note    hook graph_readonly.py is in .claude/hooks but .claude/settings.json does not run it
 ```
 
-It reads `.claude/settings.json` and `.claude/settings.local.json`, and runs each hook's command once on a sample call that the hook must refuse (the call itself is never made). `ok      hook graph_readonly.py installed (it refused a sample call)` means the hook works. A PROBLEM line says why it does not: the `<python>` placeholder is still there, the interpreter or a file is missing, the matcher leaves the tool out, or the settings file is not valid JSON.
+It reads `.claude/settings.json` and `.claude/settings.local.json`, and runs each hook's command once on a sample call that the hook must refuse (the call itself is never made). `ok      hook graph_readonly.py installed (it refused a sample call)` means the hook works. A PROBLEM line says why it does not: the `<python>` placeholder is still there, the interpreter or a file is missing, the matcher leaves the tool out, the settings file is not valid JSON, or it has `disableAllHooks`.
 
 ## `graph_readonly.py`
 
@@ -70,7 +70,7 @@ Reading (`Read`, `Grep`, `cat`, `git show`, `git log`, `git diff`) and committin
 
 **How a path is matched** (`Edit`, `Write`, `NotebookEdit`, and a path in a shell command). The path is read as the file system would read it, from its text alone and without regard to case: `\` is `/`, `.` and `..` are resolved, and in each part trailing dots and spaces and an NTFS stream suffix are dropped. So `docs/progress/../flow/road.graph.json`, `docs/flow/./road.graph.json`, `road.graph.json.` and `road.graph.json::$DATA` are all the graph. The hook never touches the disk, so a name only the disk can resolve is not seen (see the list below).
 
-**What counts as a write of a named file.** The line is cut into commands (`;`, `&`, `&&`, `||`, a new line; not the `&` of `2>&1`, `&>` or `|&`) and each command into the stages of its pipe; a writer counts only in the stage that names the file, and only as the command that runs there. `grep -c move <file>`, `echo rm <file>` and `cat <file> # rm it later` run. The command is the first word, past `VAR=value`, a redirect that comes first, and `sudo`, `env`, `time`, `nice`, `nohup`, `timeout`, `xargs`, `if`, `then`, `do` and the like with their options. Where the hook cannot tell which word runs, a writer anywhere in the stage counts: a block or a loop (`for`, `case`, `{ ... }` after a PowerShell `if`), a shell, a program that runs its arguments (`ssh`, `docker`, `busybox`, `find -exec`), a variable as the command, a wrapper's option it does not know.
+**What counts as a write of a named file.** The line is cut into commands (`;`, `&`, `&&`, `||`, a new line that no backslash joins to the next; not the `&` of `2>&1`, `&>` or `|&`) and each command into the stages of its pipe; a writer counts only in the stage that names the file, and only as the command that runs there. `grep -c move <file>`, `echo rm <file>` and `cat <file> # rm it later` run. The command is the first word, past `VAR=value`, a redirect that comes first, and `sudo`, `env`, `time`, `nice`, `nohup`, `timeout`, `xargs`, `if`, `then`, `do` and the like with their options. Where the hook cannot tell which word runs, a writer anywhere in the stage counts: a block or a loop (`for`, `case`, `{ ... }` after a PowerShell `if`), a shell, a program that runs its arguments (`ssh`, `docker`, `busybox`, `find -exec`), a variable as the command, a wrapper's option it does not know.
 
 - A redirect onto the file, anywhere on the line.
 - One of these commands in the same stage as the file: `tee`, `rm`, `mv`, `del`, `erase`, `ren`, `rename`, `move`, `truncate`, `shred`, `unlink`, `dd`, `install`, `patch`, `touch`, `Set-Content`, `Add-Content`, `Clear-Content`, `Out-File`, `Remove-Item`, `Move-Item`, `Rename-Item`, `New-Item` and their aliases; `sed` or `perl` in place (`-i`, `-i.bak`, `-pi.bak`, `--in-place`). So `cat a | tee <file>` is refused and `cat <file> | tee /tmp/copy.json`, `git diff <file> | tee x` and `Get-Content <file> | Set-Content C:/tmp/copy.json` run. A stage that takes its arguments from the pipe is a write when an earlier stage named the file: `ls <file> | xargs rm`, `Get-Item <file> | Remove-Item`.
@@ -110,7 +110,7 @@ You can add other files to `hooks.protect`. How a shell command is matched to a 
 - `git checkout docs/flow` (one word, no `--`) when no branch has that name: git then restores the folder from the index, which discards changes that are not staged. Only the disk can say whether it is a branch.
 - A name the shell builds: a variable (`f=road.graph.json; rm docs/flow/$f`), a command substitution that prints the name, a backslash escape inside the name (`road\.graph.json`), an encoded command (`powershell -EncodedCommand`, `base64 -d | sh`).
 - A wildcard or a name broken up by quotes (`rm -rf docs/fl*`, `road.gra"ph".json`) in a command that writes out neither the file's name, nor a part of its folder's path (`docs`, `flow`), nor `git`: `rm -rf d*/f*`, or `cd docs/flow` in an earlier call and then `rm road.gra"ph".json`. With one of those words on the line both are seen.
-- A command inside a quoted text that is not handed to a shell by name: a substitution in a message or an echo (`git commit -m "$(rm docs/flow/road.graph.json)"`, `echo "$(rm -rf docs/flow) done"`), a text piped to a shell (`echo 'rm -rf docs/flow' | bash`), a shell named through a variable (`$SHELL -c "..."`), a command run on another host or in another program (`ssh host "..."`, `python -c "..."`, `node -e "..."`).
+- A command inside a quoted text that is not handed to a shell by name: a substitution in a message or an echo (`git commit -m "$(rm docs/flow/road.graph.json)"`, `echo "$(rm -rf docs/flow) done"`), a text piped to a shell (`echo 'rm -rf docs/flow' | bash`), a text given to `trap`, `su -c` or `env -S`, a shell named through a variable (`$SHELL -c "..."`), a command run on another host or in another program (`ssh host "..."`, `python -c "..."`, `node -e "..."`).
 - A folder above the protected one in a command other than git: `rm -rf docs`, `mv docs elsewhere`, `Remove-Item -Recurse .`, `rm -rf *` at the top of the checkout.
 - A folder reached step by step or in an earlier tool call: `cd docs && rm -rf flow`, or `cd docs/flow` in one call and `rm *` in the next (the shell keeps its working directory; the hook keeps nothing). For a generic file name this also holds for the file: `cd docs/progress && rm state.json`.
 - A git command that names no path and moves the whole tree: `git stash`, `git stash pop`, `git reset --hard`, `git checkout <branch>`, `git switch`, `git merge`, `git pull`, `git rebase`, `git cherry-pick`, `git revert`, `git clean -fd`, `git apply <patch>`, `git am`, `git worktree remove`. Refusing those would stop ordinary work in every worktree. Apart from `apply` and `am`, they move committed or stashed content, which is the manager's own or shows at hand-in.
@@ -136,7 +136,7 @@ Heredoc data is not a command: a `python -` line inside the body of `cat > f <<E
 
 **What it cannot see.** It reads the command line of a `Bash` or `PowerShell` call. A python started some other way (from inside a script, through `xargs`, `uv run` or `poetry run`, in the data of `bash <<EOF`, by another tool) is not checked. Behind `ssh`, `docker` and the like only a plain `python -` after a separator in their quoted text is seen (`ssh h "cd x; python -"`). A variable counts as an interpreter when its name says python (`$PY`, `$PYTHON`, `$py_exe`) or the same command sets it to one; any other name is not known. `python -c` code that reads stdin itself is not looked into.
 
-One side effect to know: a note or a failure report that holds a blocked command outside quotes, or in quotes the hook cannot pair (a quote left open, a `\"` that ends a word), is refused too. Describe a blocked command in words ("the interpreter reading a script from standard input").
+One side effect to know: a note or a failure report that holds a blocked command outside quotes, or in quotes the hook cannot pair (a quote left open, a `\"` that ends a word), is refused too. So are two harmless forms with the bare word in the command's place: a `python)` label on a line of its own or after a `|` in a shell `case`, and a shell function called `python`. Describe a blocked command in words ("the interpreter reading a script from standard input").
 
 ## Tests
 

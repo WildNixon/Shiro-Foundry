@@ -44,6 +44,8 @@ VARIABLE = re.compile(r"\$(?:env:)?\{?(\w+)\}?", re.I)
 ASSIGN = re.compile(r"\$?(\w+)=(.*)", re.S)
 STDIN_FILES = ("-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0")
 SHELL_CODE = re.compile(r"-[a-z]*c|-com[a-z]*|/c|/k", re.I)  # bash -c, bash -lc, powershell -Command, cmd /c
+WINDOWS_SHELLS = ("cmd", "powershell", "pwsh")  # they take the rest of the line as the command; bash -c takes one word
+PLAIN_WORD = re.compile(r"[^\s;|&()<>#`\"']+")
 # a `\\"` that ends a word: in PowerShell and cmd the backslash is a character of the path and the quote closes there
 ODD_QUOTE = re.compile(r"\\\"\s*(?:[;|&)\n]|$)")
 
@@ -75,7 +77,12 @@ def reads_stdin(words: list, known: set, depth: int = 0) -> bool:
             return depth < 3 and blocked(" ".join(args), depth + 1)
         if name in SHELLS:
             k = next((k for k, a in enumerate(args) if SHELL_CODE.fullmatch(a)), None)
-            return k is not None and depth < 3 and any(blocked(a, depth + 1) for a in args[k + 1:k + 2])
+            if k is None or depth >= 3:
+                return False
+            code = args[k + 1:]
+            if name in WINDOWS_SHELLS and len(code) > 1:  # cmd /c python x.py: the rest of the line is the command
+                return blocked(" ".join(a if PLAIN_WORD.fullmatch(a) else '"' + a.replace('"', '\\"') + '"' for a in code), depth + 1)
+            return any(blocked(a, depth + 1) for a in code[:1])
         return any(PAT.search(a) for a in args)
     if how == "unsure":  # only the plain form: the interpreter, its options, `-`
         k = next((k for k, w in enumerate(words) if k and is_interpreter(w)), len(words))
@@ -88,8 +95,8 @@ def reads_stdin(words: list, known: set, depth: int = 0) -> bool:
         a = args.pop(0)
         if a in STDIN_FILES:
             return True
-        if not a.startswith("-") or a.startswith("--") or re.fullmatch(r"-[A-Za-z]*[cmVh?].*", a) and a[1] not in "WX":
-            return False  # a script, --version, -c, -m, -V, -h
+        if not a.startswith("-") or a.startswith("--") or re.fullmatch(r"-0p?|-[A-Za-z]*[cmVh?].*", a) and a[1] not in "WX":
+            return False  # a script, --version, -c, -m, -V, -h, the py launcher's -0p
         if a in ("-W", "-X") and args:
             args.pop(0)
     return True

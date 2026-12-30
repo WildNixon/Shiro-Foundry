@@ -186,6 +186,10 @@ def cases() -> int:
                  # substitutions, before the command and in it
                  f"N=$(rm {g})", f"N=$(date) rm {g}", f"N=`date` rm {g}", f"N=$(a $(b) rm {g})", f"cat a > >(tee {g})", f"diff <(rm {g}) x",
                  "git clean -fd -e -n docs/flow", "git clean -n --no-dry-run docs/flow", "git clean -f docs/flow -- -n"]
+    # a command that goes on after a backslash at the end of its line; a PowerShell block with no space in it
+    bad_cmds += [f"rm -f \\\n  {g}", f"rm -rf \\\r\n  docs/flow", f"sudo \\\nrm \\\n{g}", f"git checkout main -- \\\n  {g}",
+                 f"if ($x) {{Remove-Item {g}}}", f"gtimeout 5 rm {g}", f"dir C:\\tmp\\\nrm {g}"]
+    good_cmds += [f"rm -f a \\\n && cat {g}", f"cat {g} \\\n  | tee /tmp/copy.json", f"cat > x <<'EOF'\nrm \\\n{g}\nEOF"]
     good_cmds += [f"grep -c move {l}", f"grep -w rm {g}", f"rg move {l}", f"grep -w install README.md {g}", f"echo rm {g}",
                   f"if grep -q move {l}; then echo y; fi", f"! grep -q move {l}", f"time grep -c move {l}", f"sudo grep -w rm {g}",
                   f"timeout 5 grep -c move {l}", f"X=1 grep move {l}", f"(grep -c move {l})", f"{{ grep -c move {l}; }}",

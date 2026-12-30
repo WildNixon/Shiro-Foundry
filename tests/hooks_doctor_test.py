@@ -52,6 +52,23 @@ def main():
         check("install.py --hooks copies the entry, both hooks and their shared reader, and no test file",
               sorted(f.name for f in hooks.glob("*.py")) == ["_shell.py", "graph_readonly.py", "no_python_stdin.py", "pre_tool.py"], out)
 
+        # python's compiled copies must not be untracked files: a counted run needs a clean tree. Run without the
+        # variable every other test sets, which would hide it
+        plain = {k: v for k, v in env.items() if k != "PYTHONDONTWRITEBYTECODE"}
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.excludesFile="]
+        for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+            subprocess.run([*git, *args], cwd=str(root), env=plain, capture_output=True, timeout=60)
+        subprocess.run([sys.executable, str(hooks / "pre_tool.py"), "no_python_stdin"], cwd=str(root), capture_output=True, timeout=60,
+                       env={**plain, "CLAUDE_PROJECT_DIR": str(root)}, input=b'{"tool_name": "Bash", "tool_input": {"command": "python x.py"}}')
+        st = subprocess.run([*git, "status", "--porcelain", "--untracked-files=all"], cwd=str(root), env=plain, capture_output=True,
+                            text=True, timeout=60)
+        check("a hook that ran leaves the project's tree clean", (hooks / "__pycache__").is_dir() and st.returncode == 0 and not st.stdout,
+              f"{st.stdout}{st.stderr}")
+        (hooks / ".gitignore").write_text("mine\n", encoding="utf-8")
+        out = run(REPO / "install.py", "--project", root, "--skills", "none", "--hooks", "--force")
+        check("a .gitignore of the project's own there is left alone, with --force too",
+              (hooks / ".gitignore").read_text(encoding="utf-8") == "mine\n", out)
+
         def doctor(settings, profile=None, name="settings.json"):
             """The doctor's lines about the hooks, with these settings (a dict, a text, or None for no file)."""
             for f in ("settings.json", "settings.local.json"):
@@ -107,6 +124,13 @@ def main():
         check("a matcher without Edit: a PROBLEM for the graph's hook, the other is ok",
               any(x.startswith("PROBLEM") and "graph_readonly.py" in x and "Edit does not reach" in x for x in lines)
               and any(x.startswith("ok") and "no_python_stdin.py" in x for x in lines), lines)
+        for matcher in ("Edit, Bash", "^(Ed|Ba)", ".*", "*", ""):
+            lines = doctor(entry(f'"{PY}" "$CLAUDE_PROJECT_DIR/.claude/hooks/pre_tool.py"', matcher))
+            check(f"a matcher that takes in both tools is no trouble: {matcher!r}", both("ok", lines, "refused a sample call"), lines)
+        lines = doctor("\ufeff" + good)
+        check("settings that start with a BOM are read", both("ok", lines, "refused a sample call"), lines)
+        lines = doctor({**json.loads(good), "disableAllHooks": True})
+        check("disableAllHooks is a PROBLEM", any(x.startswith("PROBLEM") and "disableAllHooks" in x for x in lines), lines)
         lines = doctor(entry(f'"{PY}" "$CLAUDE_PROJECT_DIR/.claude/hooks/old/graph_readonly.py"'))
         check("a bare command on a file that is not there: a PROBLEM that says every call is refused",
               any(x.startswith("PROBLEM") and "refuses every call" in x for x in lines), lines)

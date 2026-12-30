@@ -85,7 +85,7 @@ PATHLIKE = re.compile(r"[^\s\\/]*[\\/]")
 # a word that writes its argument, anywhere in one stage of a pipe that cannot be read further (git, and sed or perl with a
 # suffix after -i, are read word by word: git_writes, in_place)
 WRITERS = re.compile(
-    r"(?:^|[\s;&|(`/\\])(?:tee|rm|mv|del|erase|ren|rename|move|truncate|shred|unlink|dd|install|patch|touch"
+    r"(?:^|[\s;&|(`/\\{])(?:tee|rm|mv|del|erase|ren|rename|move|truncate|shred|unlink|dd|install|patch|touch"
     r"|sed\s+(?:-[a-z]*\s+)*-[a-z]*i|perl\s+(?:-[a-z]*\s+)*-[a-z]*i"
     r"|set-content|add-content|clear-content|out-file|remove-item|move-item|rename-item|new-item|ri|sc|ac|mi|rni|ni"
     r")(?=\s|$|\.exe)", re.I)
@@ -99,6 +99,7 @@ SUBST = "$()"  # what stands in the outer command where one started
 # a command ends at ; a new line, && || and a lone & (not the & of 2>&1, &>, |&, nor \&)
 SEPARATOR = re.compile(r"[;\n]|&&|\|\||(?<![<>|\\])&(?!>)")
 SEPARATOR_ALL = re.compile(r"[;\n]|&&|\|\||(?<![<>|])&(?!>)")  # and \&, where the backslash is a path's (cmd, PowerShell)
+JOINED = re.compile(r"(?<!\\)(?:\\\\)*\\\r?\n[ \t]*")  # a backslash at the end of a line
 HIDE, SHOW = str.maketrans("&;", "\ue000\ue001"), str.maketrans("\ue000\ue001", "&;")  # an & or ; inside a quoted word
 GLOB = re.compile(r"[*?\[{]")
 MAGIC = re.compile(r":(?:\(([^)]*)\)|([!^/]+))?")  # git pathspec magic: :/ :! :^ :(top) :(exclude)
@@ -735,10 +736,15 @@ def segment_writes(seg: str, inside: bool):
 
 
 def shell_writes(cmd: str) -> bool:
-    cmd = cmd or ""
-    if HINT is None or not HINT.search(cmd):  # the cheap check first; most commands stop here
+    if HINT is None or not HINT.search(cmd or ""):  # the cheap check first; most commands stop here
         return False
-    hidden = strip_messages(strip_heredoc_bodies(cmd))
+    text = strip_heredoc_bodies(cmd)
+    joined = JOINED.sub(" ", text)  # bash reads `rm \` and the next line as one command, PowerShell (and bash in a comment) as two
+    return text_writes(text) or (joined != text and text_writes(joined))
+
+
+def text_writes(text: str) -> bool:
+    hidden = strip_messages(text)
     cmd = hidden.translate(SHOW)
     if not HINT.search(cmd):
         return False

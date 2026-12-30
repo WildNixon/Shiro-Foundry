@@ -581,7 +581,7 @@ Blocked: `python -` reads the script from stdin, which can hang the call in this
 
 `no_python_stdin.py` stopped a python fed on stdin. Write the script to a file and run the file. If a note or a report was refused, it held a blocked command outside quotes, or in quotes the hook could not pair: describe the command in words.
 
-A message `... hook inactive: interpreter ... is missing` means the settings block names an interpreter the hook shell cannot find. The call ran; the hook did not. Put the right interpreter in `.claude/settings.json`. `... hook inactive: ... _shell ...` means `_shell.py` is not beside the hook: `install.py --hooks` copies it. `founder.py doctor` tries each hook that the settings run and names the trouble as a PROBLEM. Details: [hooks.md](hooks.md).
+A message `... hook inactive: interpreter ... is missing` means the settings block names an interpreter the hook shell cannot find. The call ran; the hook did not. Put the right interpreter in `.claude/settings.json`. `... hook inactive: ... _shell ...` means `_shell.py` is not beside the hook: `install.py --hooks` copies it. `... is from an earlier version` means the entry script is new and the hook beside it old: `install.py --hooks --force` replaces it. `founder.py doctor` tries each hook that the settings run and names the trouble as a PROBLEM. Details: [hooks.md](hooks.md).
 
 ## The charts
 

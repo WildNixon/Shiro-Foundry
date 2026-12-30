@@ -61,7 +61,10 @@ def main(argv) -> int:
             try:
                 if HERE not in sys.path:
                     sys.path.insert(0, HERE)
-                code = max(code, __import__(name).run(raw))
+                hook = __import__(name)
+                if not hasattr(hook, "run"):
+                    raise RuntimeError(f"{name}.py is from an earlier version; copy it again (install.py --hooks --force)")
+                code = max(code, hook.run(raw))
             except Exception as e:
                 print(f"{name} hook inactive: {type(e).__name__}: {e}", file=sys.stderr)
                 code = code or 1

@@ -225,17 +225,22 @@ def hook_shell():
 
 
 def hook_commands(root):
-    """([(settings file name, matcher, command)] of every PreToolUse hook in the project's settings, the names of the
-    settings files that cannot be read)."""
+    """([(settings file name, matcher, command)] of every PreToolUse hook in the project's settings, what is wrong with
+    a settings file as a whole)."""
     found, broken = [], []
     for name in ("settings.json", "settings.local.json"):
         f = root / ".claude" / name
         if not f.is_file():
             continue
-        d = read_json(f)
+        try:
+            d = json.loads(f.read_text(encoding="utf-8-sig"))  # an editor on Windows may have put a BOM there
+        except (OSError, ValueError, RecursionError):
+            d = None
         if not isinstance(d, dict):
-            broken.append(name)
+            broken.append(f".claude/{name} is not valid JSON: no hook in it runs")
             continue
+        if d.get("disableAllHooks") is True:
+            broken.append(f".claude/{name} has disableAllHooks: no hook runs, whatever the lines below say")
         entries = d["hooks"].get("PreToolUse") if isinstance(d.get("hooks"), dict) else None
         for e in entries if isinstance(entries, list) else []:
             inner = e.get("hooks") if isinstance(e, dict) else None
@@ -255,7 +260,7 @@ def protected_sample(P):
             table = fp.tomllib.load(f).get("hooks")
         own = table.get("protect") if isinstance(table, dict) else None
     if isinstance(own, list) and all(isinstance(x, str) for x in own):
-        return own[0] if own else None
+        return next((x for x in own if x.strip("./\\ ")), None)
     return str(P.get("paths.flow") or "docs/flow").replace("\\", "/").rstrip("/") + "/road.graph.json"
 
 
@@ -266,7 +271,9 @@ def hook_trouble(root, command, matcher, tool, inp):
         return "still has the <python> placeholder: put the interpreter's path there. Until then the hook refuses nothing"
     if isinstance(matcher, str) and matcher not in ("", "*"):
         try:
-            if not re.fullmatch(matcher, tool):
+            # names in a list are matched whole; anything else is a pattern, found anywhere in the name
+            plain = re.fullmatch(r"[\w\-, |]+", matcher)
+            if not (tool in re.split(r"\s*[|,]\s*", matcher.strip()) if plain else re.search(matcher, tool)):
                 return f"is only for {matcher}, so a call of {tool} does not reach the hook"
         except re.error:
             return f"has a matcher that is no pattern: {matcher}"
@@ -290,8 +297,7 @@ def hook_lines(P, root):
     """Doctor's lines on the two hooks: is each there, do the settings run it, and does it refuse a sample call."""
     lines = []
     commands, broken = hook_commands(root)
-    for name in broken:
-        lines.append(("PROBLEM", f".claude/{name} is not valid JSON: no hook in it runs"))
+    lines += [("PROBLEM", text) for text in broken]
     for h in HOOKS:
         stem, there = h[:-3], (root / ".claude" / "hooks" / h).is_file()
         runs = []

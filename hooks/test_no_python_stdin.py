@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -126,11 +127,21 @@ def cases() -> int:
     good += ["git commit -m \"fix\npython - hung\"", "echo \"a; python - b\"", "grep 'x|python -' f", "python -?", "echo a >| python",
              "sudo apt install python", "sudo --user=bob apt install python", "PY=(python3 -u)", "cat l | xargs python",
              "bash x.sh python", "bash -c 'python x.py'", "env", "ssh h 'ls'", "env -i python x.py", "timeout 5 python x.py < f"]
+    # cmd and PowerShell take the rest of the line as the command, not one word of it; what only looks like a bare python
+    bad += ["cmd /c python -", "cmd.exe /c cd x && python -", "pwsh -Command py -3 -", "python < <(cat a.py)", "cat <(python -)",
+            "gtimeout 5 python -"]
+    good += ["cmd /c python x.py", "cmd.exe /c py -3 -m pytest", "powershell -Command python x.py", "cmd /c python -c \"import a; b\"",
+             "python <(cat <<'EOF'\nprint(1)\nEOF\n)", "py -0p", "py -0", "gtimeout 5 python x.py"]
     fails = [c for c in bad if not blocked(c)] + [c for c in good if blocked(c)]
     for c in fails:
         print("FAIL", repr(c))
-    print(f"no_python_stdin selftest: {len(bad) + len(good) - len(fails)} ok, {len(fails)} failed")
-    return 1 if fails else 0
+    # one long word (a file's data on the command line) is read in one step; character by character it took over 20 s
+    t0 = time.perf_counter()
+    long_ok = blocked("python x.py '" + "a " * 1000000 + "'; python -") and time.perf_counter() - t0 < 10
+    if not long_ok:
+        print("FAIL a 2 MB quoted word")
+    print(f"no_python_stdin selftest: {len(bad) + len(good) - len(fails) + long_ok} ok, {len(fails) + (not long_ok)} failed")
+    return 1 if fails or not long_ok else 0
 
 
 def main() -> int:

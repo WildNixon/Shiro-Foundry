@@ -14,7 +14,7 @@ WRAPPERS = {
     **dict.fromkeys(("if", "then", "else", "elif", "do", "while", "until", "!", "{", "builtin", "nohup", "winpty"), ("", "")),
     "command": ("p", ""), "exec": ("cl", "a"), "time": ("pvaq", "fo"), "env": ("i0v", "uC"), "nice": ("", "n"),
     "sudo": ("AbEHikKnPSs", "ugCDhprtTR"), "doas": ("Lns", "aCu"), "setsid": ("cfw", ""), "stdbuf": ("", "ioe"),
-    "ionice": ("t", "cn"), "timeout": ("v", "ks"), "xargs": ("0rtpxo", "nPILdsEa")}
+    "ionice": ("t", "cn"), "timeout": ("v", "ks"), "gtimeout": ("v", "ks"), "xargs": ("0rtpxo", "nPILdsEa")}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "ash", "fish", "pwsh", "powershell", "cmd"}
 EVALS = {"eval", "iex", "invoke-expression"}
 # words after which any later word may be a command: shells, blocks, and programs that run their arguments
@@ -71,7 +71,7 @@ def lead(words):
                 return i, "unsure"
             if k == len(opt) - 1:
                 i += 1  # its value is the next word
-        if name == "timeout" and i < n and words[i][:1] in tuple("0123456789.$"):
+        if name in ("timeout", "gtimeout") and i < n and words[i][:1] in tuple("0123456789.$"):
             i += 1  # how long
     return n, "command"
 
@@ -79,6 +79,9 @@ def lead(words):
 # a heredoc start (<<EOF, <<-EOF, <<'EOF', << "EOF"); not a here-string (<<<). The word must end where the shell
 # word ends, so `<<E"OF"`, `<<EOF-1`, `<<E$x` or `<<EOF.x` give no match and fail closed
 HEREDOC = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2(?=[\s;&|<>()]|$)")
+# a run of characters that mean nothing to read_commands, by the quote they stand in: taken in one step, so a long
+# word (a file's data on the command line) costs no more than its length
+PLAIN = {"sq": re.compile(r"[^']+"), "dq": re.compile(r"[^\\\"`$]+"), None: re.compile(r"[^\s\\\"'`$#;|&()<>]+")}
 # characters after which a `#` starts a comment (a word start)
 WORD_BREAK = " \t;&|()<>"
 
@@ -219,11 +222,13 @@ def read_commands(text: str):
 
     while i < n:
         c, top = text[i], stack[-1] if stack else None
+        run = PLAIN[top if top in ("sq", "dq") else None].match(text, i)
+        if run:
+            word = (word or "") + run.group()
+            i = run.end()
+            continue
         if top == "sq":
-            if c == "'":
-                stack.pop()
-            else:
-                word += c
+            stack.pop()
         elif c == "\\" and i + 1 < n:
             i += 1
             if text[i] == "\r" and text[i + 1:i + 2] == "\n":
@@ -263,6 +268,9 @@ def read_commands(text: str):
             word += "()"
         elif c in "\n;|&()":
             end_command()
+        elif c in "<>" and text[i + 1:i + 2] == "(":  # <(...) is a file name to the command: `python <(...)` has a script
+            enter(0)
+            i += 1
         elif c in "<>":
             if word is not None and word.isdigit():
                 word = None  # `2>`: a file descriptor, not an argument

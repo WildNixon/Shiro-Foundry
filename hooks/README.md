@@ -60,8 +60,8 @@ How a shell command is matched to a protected file:
 
 `Edit`, `Write` and `NotebookEdit` are always matched by the whole path.
 
-What counts as a write of a named file. The line is cut into commands (`;`, `&`, `&&`, `||`, a new line; not the
-`&` of `2>&1`, `&>` or `|&`) and each command into the stages of its pipe; a writer counts only in the stage that
+What counts as a write of a named file. The line is cut into commands (`;`, `&`, `&&`, `||`, a new line
+that no backslash joins to the next; not the `&` of `2>&1`, `&>` or `|&`) and each command into the stages of its pipe; a writer counts only in the stage that
 names the file, and only as the command that runs there: `grep -c move <file>`, `echo rm <file>` and
 `cat <file> # rm it later` run. The command is the first word, past `VAR=value`, a redirect that comes first, and
 `sudo`, `env`, `time`, `nice`, `nohup`, `timeout`, `xargs`, `if`, `then`, `do` and the like with their options.
@@ -137,8 +137,8 @@ The hook reads the text of one tool call and nothing else. It does not see:
   both are seen.
 - A command inside a quoted text that is not handed to a shell by name: a substitution in a message or an
   echo (`git commit -m "$(rm docs/flow/road.graph.json)"`, `echo "$(rm -rf docs/flow) done"`), a text piped
-  to a shell (`echo 'rm -rf docs/flow' | bash`), a shell named through a variable (`$SHELL -c "..."`), a
-  command run on another host or in another program (`ssh host "..."`, `python -c "..."`, `node -e "..."`).
+  to a shell (`echo 'rm -rf docs/flow' | bash`), a text given to `trap`, `su -c` or `env -S`, a shell
+  named through a variable (`$SHELL -c "..."`), a command run on another host or in another program (`ssh host "..."`, `python -c "..."`, `node -e "..."`).
 - A folder above the protected one in a command other than git: `rm -rf docs`, `mv docs elsewhere`,
   `Remove-Item -Recurse .`, `rm -rf *` at the top of the checkout.
 - A folder reached step by step or in an earlier tool call: `cd docs && rm -rf flow`, or `cd docs/flow` in
@@ -169,7 +169,8 @@ Changing the harness's configuration is the user's own step: an agent does not e
 its permissions or its hooks. The user does this, or tells an agent in plain words to do it:
 
 1. Copy `pre_tool.py`, `_shell.py` and the hooks wanted (either or both) to `<project>/.claude/hooks/`;
-   `install.py --hooks` copies all four.
+   `install.py --hooks` copies all four and a `.gitignore` for the `__pycache__` python keeps there (`--force` too when
+   hooks from an earlier version lie there).
 2. Paste the `hooks` block of `settings.example.json` into `<project>/.claude/settings.json`, and put the Python
    interpreter in place of `<python>`: a full path, or a name the hook shell finds on its PATH. Python 3.11 or
    newer. A hook that lies there and is not wanted: name the other one after the last `"$F"` in the command.

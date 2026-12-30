@@ -47,6 +47,10 @@ def plan(args):
         for f in sorted((HERE / "hooks").glob("*.py")):
             if not f.name.startswith("test_"):
                 steps.append((f, project / ".claude" / "hooks" / f.name))
+        # python keeps its compiled copies beside the hooks: untracked, they would stop a counted run
+        src, dst = HERE / "hooks" / ".gitignore", project / ".claude" / "hooks" / ".gitignore"
+        if src.is_file() and (not dst.exists() or filecmp.cmp(src, dst, shallow=False)):  # your own is left alone
+            steps.append((src, dst))
     return project, steps
 
 

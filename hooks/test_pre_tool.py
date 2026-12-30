@@ -118,6 +118,11 @@ def main() -> int:
         expect("a hook that cannot be loaded is reported as inactive (exit 1: the call runs), with no traceback",
                rc == 1 and "graph_readonly hook inactive" in err and "_shell" in err and "Traceback" not in err, f"{rc} {err}")
 
+        old = install("old", "pre_tool.py", "_shell.py")
+        (old.parent / "graph_readonly.py").write_text("def main():\n    return 0\n", encoding="utf-8")
+        rc, err = run(old, bash(f"rm {g}"))
+        expect("a hook file from an earlier version is named, with what to do (exit 1)", rc == 1 and "--force" in err and "Traceback" not in err, f"{rc} {err}")
+
         # an unrelated command: neither hook, nor the profile's reader, is loaded, and it costs little over a bare start
         rc, err = run(both, bash("ls -la"), options=("-X", "importtime"))
         loaded = {line.rsplit("|", 1)[-1].strip() for line in err.splitlines() if "|" in line}
