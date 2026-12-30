@@ -125,6 +125,20 @@ Name the reviews a job must read by milestone or lane ("the reviews of G1"), not
   - Edits that are not committed (the founder's, or yours) reach a reviewer in a worktree as a patch file: you take `git diff -- <paths>` in the main checkout into a file in the scratchpad or the office's briefs folder, name its path in the brief, and the reviewer reads it with the file tools. Never tell an isolated hire to aim git at the main checkout: the harness refuses it and the job cannot start.
 - **Researcher:** two to four numbered questions the coming blocks or the next queued shift must answer, why each matters, and where it will be used. Ask for primary sources (upstream docs, specs, release notes, source files at a pinned version) with links and versions, a direct answer per question, the confidence, and what is still unknown. Report: `<paths.research>/<date>-<slot>-<topic>.md`. A temp reads upstream pages with the web-fetch tool, not a shell fetch: the harness's guard for isolated worktrees can refuse a shell line that names a code host, and no project change lifts that guard. Research that needs a shell fetch goes to a bench session.
 
+### The findings file
+
+When more than one hire reads the same change, or a reader's findings will be planned, ask for them as records as well as in the report. The shape, for a reviewer, a scout or a triager:
+
+```json
+{"where": "src/a.py:40-52", "what": "the last row is dropped", "severity": "high", "mark": "R",
+ "by": "EMP-07", "repro": "python tests/a.py --rows 3"}
+```
+
+- `where` is `path:line` or `path:line-line` from the checkout's top; `severity` is high, med or low; `mark` is R (reproduced), S (read only) or X (looked into and refuted); `by` is the badge id; `repro` is the command that shows it, and an R must have one. No other field.
+- A file holds a JSON list of them, or one a line. Name its path in the brief, beside the report. A temp that writes no file returns the list as the last block of its final message, and you save it as it is.
+- Join them with `findings.py merge <files> --out <file>`, never by hand: the result does not depend on the order the reports came in. `findings.py table <file>` prints the table for a plan. A line marked disputed is one that a reader refuted and another reported: settle it before you plan it.
+- Findings on overlapping lines become one record even when they are two defects. The table shows each text; plan them apart when they are.
+
 ## A temp brief
 
 Shorter: the skeleton plus the question and the shape of the answer you want back ("a list of `file:line` with one sentence each"). A temp clocks in first and out last; it reports failures like anyone else.
