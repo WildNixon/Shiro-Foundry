@@ -87,7 +87,8 @@ class Series:
         try:
             os.replace(path, name)
         except BaseException:
-            os.remove(name)  # the empty file made above: nothing was moved
+            if os.path.getsize(name) == 0:  # the empty file made above: nothing was moved. After an interrupt it may be the series
+                os.remove(name)
             raise
         return name
 

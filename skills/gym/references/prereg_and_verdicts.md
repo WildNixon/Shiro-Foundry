@@ -88,6 +88,8 @@ A v2 `prereg_id` or a new `GRADER_VERSION` starts a new series file. Before the 
 its hand-in, and the manager moves the old file aside, outside a freeze, and commits:
 `git mv gym/series/<lane>.json gym/series/<lane>.json.archived-<date>`. Without the move the run is refused (exit 2)
 before it collects anything, and `gym_init.py check` names the same problem; both print the `git mv` to run.
+Where the project's hand-in check runs `gym_init.py check`, it holds the hand-in for this: ask the manager for the move
+first, then merge the main branch.
 
 ## The `verdict()` contract
 

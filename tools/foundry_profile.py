@@ -598,7 +598,14 @@ def wrong_checkout(P, script, what, undone):
     except OSError:  # the folder the shell stood in is gone
         return None
     own = tree(P.root) if here else None
-    if not here or not own or own[1] != here[1] or own[0] == here[0]:
+
+    def same(a, b):  # by the file system where it can tell: on macOS one folder has several spellings
+        try:
+            return a == b or os.path.samefile(a, b)
+        except OSError:
+            return False
+
+    if not here or not own or not same(own[1], here[1]) or same(own[0], here[0]):
         return None
     script, root = Path(os.path.realpath(script)), Path(os.path.realpath(P.root))
     copy = here[0] / script.relative_to(own[0]) if script.is_relative_to(own[0]) else None

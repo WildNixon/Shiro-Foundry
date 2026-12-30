@@ -50,6 +50,7 @@ import subprocess
 import sys
 import time
 import tomllib
+import warnings
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -451,11 +452,15 @@ def constant(path, name):
     """The text a Python file gives the name at its top level (parsed, never run): "" when nothing there names it, None
     when it cannot be told without running the file."""
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        with warnings.catch_warnings():  # Python's remarks on the lane's text ("\d") are not this check's
+            warnings.simplefilter("ignore")
+            tree = ast.parse(path.read_text(encoding="utf-8"))
     except (OSError, SyntaxError, ValueError, RecursionError):
         return None
     found = ""
     for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue  # a name of its own in there is not the file's
         named = {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             named |= {a.asname or a.name for a in node.names}
@@ -465,7 +470,12 @@ def constant(path, name):
     return found
 
 
-def series_problem(lane, prereg_doc, files):
+# What the starter runner measures a series under, as its run.py has it (every version so far). A runner that grew another
+# rule has none of this line, and check does not judge its series by the starter's.
+SERIES_META = '{"lane": lane, "grader": getattr(mod, "GRADER_VERSION", ""), "prereg": prereg.get("prereg_id", "")}'
+
+
+def series_problem(lane, prereg_doc, files, run_text):
     """Why the starter runner refuses the lane's counted run for its series, as (problems, notes): the series holds
     points measured under another prereg_id or GRADER_VERSION (run.py's series_refusal, read without running a lane)."""
     path = GYM / "series" / f"{lane}.json"
@@ -477,8 +487,11 @@ def series_problem(lane, prereg_doc, files):
     if not isinstance(points, list) or not points:
         return [], []
     meta = meta if isinstance(meta, dict) else {}
+    m = LANES_BLOCK.search(run_text)  # G1 may have a helper beside its lane file: LANES names the one that is run
+    named = re.findall(rf"""["']{re.escape(lane)}["']\s*:\s*["']([^"']+)["']""", m.group(1)) if m else []
+    files = [f for f in files if f.stem == named[-1]] if named else files
     now = {"lane": lane, "prereg": prereg_doc.get("prereg_id", ""), "grader": constant(files[0], "GRADER_VERSION") if len(files) == 1 else None}
-    notes = [] if now["grader"] is not None else [f"{lane}: its GRADER_VERSION cannot be told without running the lane file, so it "
+    notes = [] if now["grader"] is not None else [f"{lane}: its GRADER_VERSION cannot be told without running the lane, so it "
                                                   "was not compared with the series"]
     off = [f"{k} {meta.get(k)!r}, now {v!r}" for k, v in now.items() if v is not None and meta.get(k) != v]
     if not off:
@@ -550,8 +563,8 @@ def check():
                 notes += n2
                 if starter and not p2:
                     notes += runner_notes(lane, prereg, doc)
-                if starter and prereg.name == f"{lane}.json" and not str(doc.get("status") or "").strip().upper().startswith("TEMPLATE"):
-                    p3, n3 = series_problem(lane, doc, files)
+                if starter and SERIES_META in run_text and prereg.name == f"{lane}.json" and not str(doc.get("status") or "").strip().upper().startswith("TEMPLATE"):
+                    p3, n3 = series_problem(lane, doc, files, run_text)
                     problems += p3
                     notes += n3
         contract = GYM / "contracts" / f"{lane}-artifacts.md"

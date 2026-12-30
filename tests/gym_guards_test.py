@@ -176,6 +176,23 @@ def series_cases(root, env):
     check("the refusal gives the git mv", bool(move) and len(move[0]) == 2 and move[0][0] == "gym/series/G1.json", err)
     code, out, err = checked()
     check("gym_init check says it beforehand, with the same git mv", code == 1 and bool(move) and "git mv " + " ".join(move[0]) in out and "1 problem(s)" in out, (code, out, err))
+    # what check reads of the lane: the file LANES names, its own top level, with no word of its own on stderr
+    helper = gym / "lanes" / "g1_helpers.py"
+    helper.write_text('GRADER_VERSION = "not this one"\nif __name__ == "__main__":\n    print("ok")\n', encoding="utf-8")
+    good = lane.read_text(encoding="utf-8")
+    lane.write_text(good.replace('GRADER_VERSION = "g1-v1"', 'GRADER_VERSION = "g1-v2"\nDIGITS = "\\d"\n\n\nclass Stub:\n    GRADER_VERSION = "stub"\n'),
+                    encoding="utf-8", newline="\n")
+    code, out, err = checked()
+    check("check reads the version in the file LANES names, at its top level, and prints none of Python's warnings of it",
+          code == 1 and "now 'g1-v2'" in out and "cannot be told" not in out and "stub" not in out and not err.strip(), (code, out, err))
+    lane.write_text(good, encoding="utf-8", newline="\n")
+    helper.unlink()
+    runner = gym / "run.py"
+    text = runner.read_text(encoding="utf-8")
+    runner.write_text(text.replace('"prereg": prereg.get("prereg_id", "")}', '"bank": prereg.get("bank", "")}'), encoding="utf-8", newline="\n")
+    code, out, err = checked()
+    check("a runner whose points are measured under something else is not judged by the starter's rule", code == 0 and "another instrument" not in out, (code, out, err))
+    runner.write_text(text, encoding="utf-8", newline="\n")
     if move:
         git(env, root, "mv", *move[0])
         commit()
@@ -256,6 +273,24 @@ def archive_cases(base):
         finally:
             kit.os.replace = real_replace
         check("a move that fails leaves the series where it was, and no empty archive", failed and before == sorted(p.name for p in d.iterdir()))
+        kit.Series(path).append({"n": 10})
+
+        def interrupted(*a):  # Ctrl+C just after the move: it is done, and the archive is all there is
+            real_replace(*a)
+            raise KeyboardInterrupt
+
+        kit.os.replace = real_replace
+        kept = {p.name for p in d.iterdir()}
+        kit.os.replace = interrupted
+        try:
+            kit.Series(path, fresh=True)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            kit.os.replace = real_replace
+        new = [p for p in d.iterdir() if p.name not in kept]
+        check("an interrupt after the move does not take the archive with it",
+              len(new) == 1 and [p["n"] for p in json.loads(new[0].read_text(encoding="utf-8"))["points"]] == [9, 10], new)
     finally:
         kit.time = real
 
