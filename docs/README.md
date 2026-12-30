@@ -10,7 +10,7 @@ Commands are written relative to a project that has the Foundry installed: `pyth
 |---|---|
 | [LESSONS.md](LESSONS.md) | What the Novel Foundry, a third project run with these tools, taught them: each lesson and whether it is done, written down or still open |
 | [WORKFLOWS.md](WORKFLOWS.md) | Research on multi-agent workflows read against these tools: what the Foundry already does, the four gaps, and what does not apply (plans 13 to 17) |
-| [CALCULATOR.md](CALCULATOR.md) | Research on a calculator for the crew: which numbers go wrong, why not a TI-83, and a check the hand-in can run (plans 18 to 22; 18 to 20 are built) |
+| [CALCULATOR.md](CALCULATOR.md) | Research on a calculator for the crew: which numbers go wrong, why not a TI-83, and a check the hand-in can run (plans 18 to 22; 18 to 20 are built, 21 ended at its trial) |
 | [WHY.md](WHY.md) | Why this exists: the problem, where the rules came from, what the first outside review showed |
 | [getting-started.md](getting-started.md) | Requirements, install, `founder.py init`, the starter gym, and a complete first day with real commands and output |
 | [concepts.md](concepts.md) | The levels, badges, slots and shifts, the gym, the shared resource, the freeze, the journal, pushes, "the user's own words" |

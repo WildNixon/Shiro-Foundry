@@ -1,6 +1,6 @@
 # A calculator for the crew: the research, read against the Foundry
 
-An agent that works out a number in its head can be wrong and sound sure. Research notes on giving agents a calculator, built around the TI-83, were brought to this repository on 2026-12-30. This page says which of those ideas fit a crew run with these tools, which do not, and what a check on the crew's numbers should be. The work that follows is plans 18 to 22 in the [action plans](ACTION-PLAN.md). Plans 18 to 20 are built; 21 and 22 are not.
+An agent that works out a number in its head can be wrong and sound sure. Research notes on giving agents a calculator, built around the TI-83, were brought to this repository on 2026-12-30. This page says which of those ideas fit a crew run with these tools, which do not, and what a check on the crew's numbers should be. The work that follows is plans 18 to 22 in the [action plans](ACTION-PLAN.md). Plans 18 to 20 are built. Plan 21's trial was run and its skill is not shipped; 22 is not started.
 
 **How this page was made.** The notes were read against the tools and skills at `d1eb681`. Whatever is marked **run** was run here, on Linux with Python 3.13, with a throwaway prototype or this repository's own code. What comes from a paper or a manual is linked, and was read from search extracts, not from the full text. The rest is a claim to test.
 
@@ -22,7 +22,7 @@ An agent that works out a number in its head can be wrong and sound sure. Resear
 2. **The value is in the check, not the calculator.** An agent can already run `python -c`. What is missing is a written claim, `calc: 31/39 = 79.5%`, that a tool can work out again when the report is handed in.
 3. **A skill reminds; only a check holds.** "Reflexive" needs both: a short rule in the skill and the brief, and a hand-in that comes back when a claim is false.
 4. **Fix our own arithmetic first.** The gym's kit calls an exact tie PASS or FAIL depending on rounding. That is plan 18, and it does not wait for the rest.
-5. **Measure it before it goes in every brief.** Plan 21 is a trial with planted mistakes, against agents that were only told to use `python -c`.
+5. **Measured before it went in a brief, and it did not go in.** On forty jobs asked for by name, Sonnet made no mistake with the tool, with a line about `python -c`, or with nothing ([the trial](#the-trial)).
 
 ## A fault this found in the gym
 
@@ -139,7 +139,7 @@ The closest thing that exists is [statcheck](https://link.springer.com/article/1
 
 ## The trial
 
-**Written before any session ran.** Plan 21's trial, on Sonnet alone, at the user's word of 2026-12-30.
+**What was registered, before any session ran.** Plan 21's trial, on Sonnet alone, at the user's word of 2026-12-30.
 
 Forty jobs in four sets of ten. Each asks for one figure: a change in percent, a count from a JSON file, worked hours from a clock list, tokens from a JSONL file, a mean or a median gain. The crew's notes give a figure for every job, and in twenty of them it is wrong in a way this repository has seen (points for percent, rows counted twice, runs that should be left out, the median for the mean). A session gets one set, writes the shift's report, and is not told that notes can be wrong.
 
@@ -159,9 +159,28 @@ Also read off, with no bar: planted figures put right, false claims left in a re
 
 Sha256, first 16 digits: the script `53354faf7a527f86`, the skill's draft `34acd2ce96f20d8a`, the answers `ee26d83c3dd3deca`.
 
+**What came out,** the same day. Every session ran on Sonnet, and none opened another session's folder, the answers or this repository.
+
+| | A, nothing | B, the line | C, skill and tool |
+|---|---|---|---|
+| Wrong figures, of 40 | 0 | 0 | 0 |
+| Planted figures put right, of 20 | 20 | 20 | 20 |
+| `calc:` lines, all true | none | none | 26 |
+| Tool calls, four sessions | 16 | 18 | 22 |
+| Tokens written | 9,275 | 10,433 | 12,154 |
+| Tokens of the sessions in all | 294,116 | 299,056 | 318,351 |
+
+**By the bar, nothing goes in the brief.** Arm A had no wrong figure, so there was nothing to gain, and the skill cost about 31% more tokens written (8% in all). Plan 21's skill and line are not shipped. The hand-in's check stays: it costs nothing until somebody writes a `calc:` line.
+
+**What it says.** Told exactly which figure is wanted and where the records are, Sonnet wrote a script in every arm, unasked, and did not trust the notes. In the reports read in full it also named which notes were wrong.
+
+**What it does not say.** The jobs named each figure, so they asked for the work. The mistakes this page began with were made in passing: a number put in a sentence nobody had asked for, typed from memory late in long work. Twelve short sessions cannot show those, and a trial that could would grade the loose numbers in reports of real length. Nor does it say anything of another model.
+
+The script, with the answers' seed, and the skill's draft are in [trials/](trials/calculator_trial.py). `python docs/trials/calculator_trial.py make DIR REPO` makes the same jobs again.
+
 ## Open questions
 
-1. **How often do today's models get such numbers wrong?** Not known here. If the trial finds almost none, plans 20 and 21 shrink to one line in the brief.
-2. **Does a tool beat `python -c`?** It has to beat that, not beat nothing.
-3. **Do agents write claims for the numbers that matter,** or only for the easy ones? The trial counts both.
+1. **How often do today's models get such numbers wrong?** When a figure is asked for by name, not once in 120 answers (Sonnet). In passing, in long work: not known.
+2. **Does a tool beat `python -c`?** Not on these jobs: neither beat nothing.
+3. **Do agents write claims for the numbers that matter,** or only for the easy ones? In arm C, 26 claims for 40 figures, and most of those worked out by a script first were claimed from the script's own numbers. Such a claim checks the last step only.
 4. **How many false alarms does the hand-in raise?** One wrong PROBLEM costs a round trip between two sessions.

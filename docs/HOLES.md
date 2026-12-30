@@ -74,7 +74,7 @@ What is not verified, not enforced or still missing at 0.4.0, most important fir
 56. **An answer held in a freeze** whose question cannot be found again afterwards, because its roadmap row was written in other words, stays in `board.py pending` and is entered by hand.
 57. **No tool names an old `gym/run.py`** that keeps the sweep to one lane. The upgrade notes do.
 58. **An exact tie with the bar is PASS, MARGINAL or FAIL by rounding** in `gym_kit.decide`: thirty units going from 0.7 to 0.8 clear a bar of 0.1, and from 0.6 to 0.7 miss it. `power_n` can ask for one unit too many. **Done** (plan 18).
-59. **Nothing works a report's numbers out again.** A wrong share or count in a hand-in is caught only by a reader. **Done** for numbers written as `calc:` lines (plans 19 and 20); whether hires write them is plan 21's trial.
+59. **Nothing works a report's numbers out again.** A wrong share or count in a hand-in is caught only by a reader. **Done** for numbers written as `calc:` lines (plans 19 and 20); nothing asks hires to write them, since plan 21's trial found no gain on jobs that ask for a figure by name.
 
 ## The source projects
 
