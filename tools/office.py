@@ -1679,7 +1679,7 @@ def next_id(roster, prefix, floor=0):
     return f"{prefix}-{n}" if prefix in ("MGR", "FDR", "GM") else f"{prefix}-{n:02d}"
 
 
-def mint(d, key, roster, *, prefix, name, role, kind, state, now, slot=None, id_floor=0, **extra):
+def mint(key, roster, *, prefix, name, role, kind, state, now, slot=None, id_floor=0, **extra):
     shift_id, _ = shift_facts(state)
     slot = slot or slot_at(rota_slots(state), now)[0]
     bid = next_id(roster, prefix, id_floor)
@@ -1729,7 +1729,7 @@ def cmd_found(a, d, now):
         if old:
             roster["badges"][old["id"]]["revoked"] = now
             roster["badges"][old["id"]]["revoked_why"] = f"a new founder badge was minted ({a.name})"
-        rec = mint(d, key, roster, prefix="FDR", name=a.name, role="FOUNDER", kind="SESSION", state=state, now=now,
+        rec = mint(key, roster, prefix="FDR", name=a.name, role="FOUNDER", kind="SESSION", state=state, now=now,
                    job="found the project: the roadmap, the profile, audits, pushes and decisions", eta_s=0, by=None)
         if a.session:
             rec["session"] = a.session
@@ -1786,7 +1786,7 @@ def cmd_gm(a, d, now):
         if old:
             roster["badges"][old["id"]]["revoked"] = now
             roster["badges"][old["id"]]["revoked_why"] = f"a new G.M. badge was minted ({a.name})"
-        rec = mint(d, key, roster, prefix="GM", name=a.name, role="GM", kind="SESSION", state=state, now=now,
+        rec = mint(key, roster, prefix="GM", name=a.name, role="GM", kind="SESSION", state=state, now=now,
                    job="general manager: the flow, the pulse, corrective action, the manager's questions", eta_s=0,
                    by=None, words=words, id_floor=desk_gm_number(d))
         if a.session:
@@ -1850,7 +1850,7 @@ def cmd_appoint(a, d, now):
         if old:
             roster["badges"][old["id"]]["revoked"] = now
             roster["badges"][old["id"]]["revoked_why"] = f"a new manager was appointed ({a.name})"
-        rec = mint(d, key, roster, prefix="MGR", name=a.name, role="MANAGER", kind="SESSION", state=state, now=now, slot=mslot,
+        rec = mint(key, roster, prefix="MGR", name=a.name, role="MANAGER", kind="SESSION", state=state, now=now, slot=mslot,
                    job="manage the slot: rota, crew, checkpoints, failures, the map", eta_s=int(slot_end - now), by=None,
                    **picked)
         if a.session:
@@ -2379,7 +2379,7 @@ def cmd_hire(a, d, now):
         # now; never typed in. No session there: both stay empty, and the hire still goes through.
         hs = (mgr.get("session") or "") if kind in HOSTED else ""
         host = {"host_badge": mgr["id"] if hs else "", "host_session": hs} if kind in HOSTED else {}
-        rec = mint(d, key, roster, prefix=PREFIX[kind], name=a.name, role=role, kind=kind,
+        rec = mint(key, roster, prefix=PREFIX[kind], name=a.name, role=role, kind=kind,
                    state=state, now=now, slot=hslot, job=a.job, done_when=a.done_when or "", lane=a.lane or "", vmdir=seat,
                    files=files, eta_s=eta_s, by=mgr["id"], title=title,
                    **({"model": model} if model else {}), **({"base_check": shas} if shas else {}), **adr, **host,
