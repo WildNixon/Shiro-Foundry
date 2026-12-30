@@ -1176,6 +1176,39 @@ def git(args, cwd=None, timeout=60):
     return r.returncode, r.stdout
 
 
+def git_identity(root):
+    """{"user.name", "user.email"} as the repository's own git config sets them ('' for one it does not), or None when git
+    cannot say. A hire keeps it on the badge, so a hand-in can tell what the project had from what a job wrote."""
+    rc, out = git(["config", "--local", "-z", "--get-regexp", r"^user\.(name|email)$"], root, timeout=20)
+    if rc not in (0, 1):  # 1: neither is set
+        return None
+    set_ = dict((x.split("\n", 1) + [""])[:2] for x in out.split("\0") if x)
+    return {k: set_.get(k, "").strip() for k in ("user.name", "user.email")}
+
+
+def copied_over(main, mb, tip):
+    """None when every commit `tip` has past the branch `mb` is there as a copy (a cherry-pick, a rebase), else why that
+    cannot be said, in a few words. It fails closed: a git that fails, no commit to compare, or commits that change
+    nothing together are no proof of merged work, and a merge commit, which git cherry leaves out, must add nothing of
+    its own."""
+    rc, out = git(["cherry", mb, tip], main)
+    if rc != 0:
+        return "`git cherry` " + ("gave no answer in time" if rc is None else f"exited {rc}") + ", so its commits were not compared"
+    own = out.split("\n")[:-1]
+    left = [x[2:10] for x in own if not x.startswith("- ")]
+    if left:
+        return (f"{len(left)} of its commits have no copy there by `git cherry` ({', '.join(left[:3])}{' ...' if len(left) > 3 else ''}; "
+                "a squash merge reads so too: look yourself)")
+    if not own:
+        return "it holds no commit `git cherry` can compare"
+    rc, out = git(["log", "--merges", "--format=", "-p", "--cc", "--no-ext-diff", "--no-show-signature", f"{mb}..{tip}"], main)
+    if rc != 0 or out.strip():
+        return "a merge commit on it changes files itself, and `git cherry` does not compare a merge"
+    if git(["diff", "--quiet", f"{mb}...{tip}"], main)[0] != 1:
+        return "its commits change nothing together, so nothing shows that they were merged"
+    return None
+
+
 def show_commits(top, args, shas):
     """(exit code, {sha: what `git show` prints for it}), from one git for up to 400 of them (a command line has a
     limit). It is `git show`, never `git log`: log prints nothing for a merge, and show prints what a merge changed

@@ -4,7 +4,6 @@ round itself, rotation and retiring, finished worktrees, the hand-off brief and 
 
 A part of office.py, not a command.
 """
-import contextlib
 import json
 import os
 import re
@@ -16,8 +15,8 @@ from pathlib import Path
 import foundry_profile as fp
 from office_core import (
     CLOCK_MOVE_MIN, CONTEXT_NOTE, FREEZE_FILE, FREEZE_MAX_S, ROOT, SEEN_FILE, SOLO, TIMERS_FILE, TOP,
-    USAGE_FRESH_S, Refused, ago, append_event, archivable, clean_slots, clock_note, crew, day_start, freeze_facts,
-    freeze_text, git, has_resource, headcount, hhmm, host_words, large_clock, load_key, local, locked, main_branch,
+    USAGE_FRESH_S, Refused, ago, append_event, archivable, clean_slots, clock_note, copied_over, crew, day_start,
+    freeze_facts, freeze_text, git, has_resource, headcount, hhmm, host_words, large_clock, load_key, local, locked, main_branch,
     main_checkout, manager_of, parse_dur, part_main, prof, read_events, read_roster, res_name, retired_sessions,
     rota_slots, rq_facts, safe_state, slot_at, state_locked, sweeps_of, token, tool, unmarked_counted, unread_runs,
     usage_facts, usage_text)
@@ -118,18 +117,10 @@ def inbox_fold(events):
 
 
 def jsonl(path):
-    """(rows, skipped): a JSON-lines file's objects, and how many other non-blank lines (torn, too deep, not an object)
-    were skipped. No file is ([], 0); one that cannot be read or decoded raises. One reader: inbox, gm.py, board.py."""
-    try:
-        lines = [ln for ln in Path(path).read_text(encoding="utf-8").split("\n") if ln.strip()]
-    except FileNotFoundError:
-        return [], 0
-    rows = []
-    for ln in lines:
-        with contextlib.suppress(ValueError, RecursionError):
-            rows.append(json.loads(ln))
-    rows = [r for r in rows if isinstance(r, dict)]
-    return rows, len(lines) - len(rows)
+    """(rows, skipped): a JSON-lines file's objects, and how many other non-blank lines (torn, not UTF-8, not an object)
+    were skipped. No file is ([], 0); one that cannot be read raises. One reader: inbox, gm.py, board.py."""
+    rows, notes = fp.read_jsonl(path)
+    return rows, len(notes)
 
 
 def inbox(d):
@@ -138,6 +129,16 @@ def inbox(d):
         return inbox_fold(jsonl(Path(d) / INBOX)[0])
     except (OSError, ValueError):
         return {}
+
+
+def inbox_note(d):
+    """One line for the round and gm.py when the inbox holds lines that were left out, or cannot be read, else ''."""
+    try:
+        notes = fp.read_jsonl(Path(d) / INBOX)[1]
+    except OSError as e:
+        return f"{INBOX} could not be read ({type(e).__name__}), so the questions at the G.M.'s desk are not known"
+    return (f"{INBOX} has {len(notes)} damaged line(s), left out: " + "; ".join(notes[:3]) + (" ..." if len(notes) > 3 else "")
+            if notes else "")
 
 
 def inbox_named(state, every=False):
@@ -279,7 +280,7 @@ def round_facts(d, state, missing, now):
     "seats", "first", "handins"}. `act` False marks a line that is there to be known, not acted on (a counted run or
     a freeze going as it should)."""
     c = crew(d, now)
-    needs, notes = [], [n for n in (missing, clock_note(d)) if n]
+    needs, notes = [], [n for n in (missing, clock_note(d), inbox_note(d)) if n]
     cmd, board = tool(), tool("board.py")
 
     def need(kind, text, act=True):
@@ -534,11 +535,11 @@ def block_session_hires(state):
     return len(re.findall(r"(?<!\bno )\bsessions?\b", text, re.I)), str(nxt.get("title") or "(no title)"), text
 
 
-def rotate_facts(d, state, now, quick=False, c=None):
+def rotate_facts(d, state, now, quick=False, c=None, only=None):
     """The rotation list as {"rows", "idle", "need", "block", "short", "retired", "sentence"}. One row per session the
     roster knows, for the newest badge on it: SPENT, HOLD with its reasons, or NEVER. It reads the roster, the time
     clock, the hand-ins folder, the state and git, and writes nothing. quick: stop at a row's first HOLD reason (the
-    round's one line needs only the words)."""
+    round's one line needs only the words). only: the row of this badge alone (retire asks under the office's lock)."""
     c = c or crew(d, now)
     # the whole list prints how many notes a badge posted, so it reads what `clock archive` moved out too
     events = [e for e in read_events(d, archived=not quick) if e["at"] <= now]
@@ -560,6 +561,8 @@ def rotate_facts(d, state, now, quick=False, c=None):
         if sess in retired:
             continue
         b, bid = held[-1], held[-1]["id"]
+        if only and bid != only:
+            continue
         mine = [e for e in events if e.get("for", e["id"]) == bid]
         prog = [e for e in events if e["id"] == bid and e["ev"] == "progress"]
         ctx = next(((int(m.group(1)), e["at"]) for e in reversed(prog) if (m := CONTEXT_NOTE.search(str(e.get("note") or "")))), None)
@@ -572,7 +575,8 @@ def rotate_facts(d, state, now, quick=False, c=None):
             continue
         why = []
         for kind, what in (("WORKFLOW", "the workflow"), ("TEMP", "the temp")):
-            hosted = [x["id"] for x in c["badges"] if x["kind"] == kind and x["on"] and x.get("host_session") == sess]
+            # one hired and not clocked in yet is about to start there: archiving the session would end it too
+            hosted = [x["id"] for x in c["badges"] if x["kind"] == kind and x["status"] in LIVE and x.get("host_session") == sess]
             if hosted:
                 why.append(f"{what} {', '.join(hosted)} runs in it and ends with it")
         if b["status"] in LIVE:
@@ -616,9 +620,12 @@ def rotate_facts(d, state, now, quick=False, c=None):
                                 texts.append(f.read_text(encoding="utf-8", errors="replace"))
                             except OSError:
                                 pass
-                    if not any(br in t for t in texts):
-                        why.append(f"branch {br} at {tip[:8] or '?'} is neither merged into {mb} nor named in the newest "
-                                   "hand-off")
+                    # a cherry-picked branch is merged as copies: asked last, it is the dearest question
+                    if not any(br in t for t in texts) and not (quick and why):
+                        not_there = copied_over(main, mb, tip) if tip else "git finds no such branch"
+                        if not_there:
+                            why.append(f"branch {br} at {tip[:8] or '?'} is neither merged into {mb} nor named in the newest "
+                                       f"hand-off: {not_there}")
         if fz["on"]:
             why.append(f"a freeze is on (set by {fz['by']}): nothing is retired while it is")
         jobs = sorted({e["id"] for e in vm["holds"] + vm["queue"] if e["id"] == bid or e["id"].startswith(bid + "-")})
@@ -767,7 +774,8 @@ def never_moved(common, branch, head, main_head):
 
 def worktree_facts(d, now):
     """{"main", "main_branch", "removable": [...], "held": [...], "notes"}: every worktree but the main checkout. One git
-    command lists them, one names the merged branches, and git's status runs only in those nothing else holds."""
+    command lists them and one names the merged branches. Whether another branch's commits are in the main branch as
+    copies, and git's status, are asked only where nothing else holds the worktree."""
     main, mb, c = main_checkout(), main_branch(), crew(d, now)
     rows = worktree_list(main)
     rc, out = git(["for-each-ref", f"--merged=refs/heads/{mb}", "--format=%(objectname) %(refname)", "refs/heads"], main)
@@ -805,9 +813,6 @@ def worktree_facts(d, now):
             why.append(f"a detached HEAD at {w['head'][:8]}: it has no branch to check, and none keeps its commits")
         elif br == mb:
             why.append(f"it has the main branch {mb} checked out")
-        elif br not in merged:
-            why.append(f"branch {br} is not merged into {mb} (when it was squash-merged or copied over, git cannot tell: look "
-                       "yourself)")
         why += [f"{bid} is on the clock: {how}" for bid, how in names.items()]
         if any((x + os.sep).startswith(under) for x in here):
             why.append("this command runs in it")
@@ -819,7 +824,10 @@ def worktree_facts(d, now):
         n_runs = sorted({bid for r, bid in runs.items() if r.startswith(under) and Path(r).is_dir()})
         if n_runs:
             notes.append(f"a run folder {', '.join(n_runs)} posted goes with it")
-        out_rows.append({"path": w["path"], "branch": br or None, "head": w["head"][:8], "why": why, "notes": notes,
+        apart = bool(br) and br != mb and br not in merged
+        if apart and why:
+            why.append(f"branch {br} is not merged into {mb} (its commits were not compared: `git cherry {mb} {br}`)")
+        out_rows.append({"path": w["path"], "branch": br or None, "head": w["head"][:8], "why": why, "notes": notes, "apart": apart,
                          "fresh": bool(br in merged and br != mb and not why
                                        and never_moved(common, br, merged[br], merged.get(mb)))})
     lost = [b["id"] for b in live if b["role"] != "MANAGER" and b["id"] not in tied]
@@ -830,12 +838,21 @@ def worktree_facts(d, now):
                                 "clock: it may be a new one")
             else:
                 r["notes"].append("no commit was ever made on it")
-    asked = [r for r in out_rows if not r["why"]]
+    apart = [r for r in out_rows if r.pop("apart") and not r["why"]]
+
+    def copied(r):
+        return copied_over(main, f"refs/heads/{mb}", f"refs/heads/{r['branch']}")
 
     def status(r):  # no lock taken: the worktree's own session may be at work in it
         return git(["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=normal"], r["path"])
 
     with ThreadPoolExecutor(max_workers=8) as pool:
+        for r, not_there in zip(apart, pool.map(copied, apart)):
+            if not_there:
+                r["why"].append(f"branch {r['branch']} is not merged into {mb}: {not_there}")
+            else:
+                r["notes"].append(f"every commit of it is in {mb} as a copy (`git cherry`)")
+        asked = [r for r in out_rows if not r["why"]]
         for r, (rc, st) in zip(asked, pool.map(status, asked)):
             n = len([x for x in st.split("\0") if x])
             if rc != 0:
@@ -886,7 +903,7 @@ def cmd_retire(a, d, now):
     key = load_key(d)
     with locked(d):
         mgr = manager_of(key, read_roster(d), a.by, crew(d, now))
-        f = rotate_facts(d, state, now)
+        f = rotate_facts(d, state, now, only=a.id)
         row = next((r for r in f["rows"] if r["id"] == a.id), None)
         if row is None:
             raise Refused(f"{a.id} is not on the rotation list: it has no session recorded, a newer badge holds its "

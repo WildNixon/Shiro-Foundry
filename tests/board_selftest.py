@@ -337,8 +337,8 @@ def selftest():
         (gmo / "gm" / "pulse.jsonl").write_bytes(b"\xff\xfe\x00 not text \x81\n")
         before_gm = snap()
         sec, err = trap(board.render, *args)
-        expect("pulse: a pulse file that cannot be decoded is left out with a plain note; the questions and actions still show",
-               err is None and "pulse.jsonl could not be read (UnicodeDecodeError), so it is left out." in sec
+        expect("pulse: a pulse line that is not text is skipped with a plain note; the questions and actions still show",
+               err is None and "1 line(s) of pulse.jsonl could not be read and were skipped." in sec
                and "No pulse recorded yet" in sec and "act A7" in sec and snap() == before_gm, err or sec[:300])
         g["read_gm"] = lambda: None
 

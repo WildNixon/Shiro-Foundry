@@ -16,12 +16,12 @@ from pathlib import Path
 
 import foundry_profile as fp
 from office_core import (
-    TOP, Refused, _num, append_event, check_running, crew, freeze_text, git, host_words, load_key, local, locked,
+    TOP, Refused, _num, append_event, check_running, crew, freeze_text, git, git_identity, host_words, load_key, local, locked,
     main_branch, main_checkout, manager_of, part_main, prof, read_roster, replace_bytes, res_name, show_commits,
     tool, verify_line)
 from office_brief import (
-    flagged_of, grader_lane_files, grader_walls, gym_rel, lane_line_changes, lane_table_rel, owned_patterns, owns,
-    path_fold, title_of, title_text, workflow_text)
+    flagged_of, grader_lane_files, grader_walls, gym_rel, lane_line_changes, lane_table_rel, other_trailer,
+    owned_patterns, owns, path_fold, series_entry, title_of, title_text, workflow_text)
 from office_hire import limit_lines
 
 RUN_LINES = (("Run", "the run's id"), ("Agents", "how many agents ran"),
@@ -583,6 +583,28 @@ def handin_checks(rec, repo, base, commits, c, report=None):
                                 f"({'; '.join(other[:2])}{' …' if len(other) > 2 else ''}): the file is shared by every lane; say in the hand-in who "
                                 "allowed it (the manager) or take it out")
                     break
+    # A grader's badge holds its lane's series file as `lane add` writes it, empty. Points decide what the map shows as
+    # PASS, so a branch that brings some, or drops some, needs the manager's word: a --files that names the file itself
+    if rec.get("role") == "GRADER" and lane and grader_lane_files(lane, top):
+        series = f"{gym_rel()}/series/{lane}.json"
+        given = owned_patterns(str(rec.get("files") or "").replace(series_entry(lane), ""))[0]
+
+        def points(rev):
+            """How many points the file holds at `rev`: 0 for no file or an empty series, -1 when it does not read."""
+            if not blob(rev, series):
+                return 0
+            try:
+                return len(json.loads(git(["show", f"{rev}:{series}"], top)[1])["points"])
+            except (ValueError, KeyError, TypeError, RecursionError):
+                return -1
+
+        if (any(fold(f) == fold(series) for f in [*changed, *facts["tree_files"]]) and series_entry(lane) in str(rec.get("files"))
+                and not owns(given, series) and blob("HEAD", series) != blob(mainb, series)
+                and (points("HEAD") or any(points(m) for m in views[0][1][3]))):
+            bad.append(f"your branch changes the points of {series}: your badge owns that file only as `gym_init.py lane add` "
+                       "writes it, empty. A counted run writes the points, and whoever queued it commits them as the run's own "
+                       "commit. Take the change out; when the manager means you to commit them, ask for the file by name "
+                       f"(office.py amend --add-files {series})")
     # a run's records decide what the map shows as PASS: the run writes them, whoever queued it commits them
     if rec.get("role") not in ("GRADER", "MANAGER"):
         recs, how = named(prof_list("measure.records"))
@@ -646,12 +668,25 @@ def handin_checks(rec, repo, base, commits, c, report=None):
             warn.append(f"{len(dup)} of your commits are already in {base} as copies ({', '.join(dup[:4])}): name only "
                         "the new ones, or the manager's merge conflicts")
     # git config: a linked worktree writes the main repo's .git/config
-    for k in ("user.name", "user.email"):
-        rc, v = git(["config", "--local", "--get", k], top)
-        if rc == 0 and v.strip():
-            bad.append(f"the repo's own git config sets {k} = {v.strip()!r}: a test or script ran `git config` in a "
+    # An identity the project had before this badge was hired (the hire keeps it on the badge) is not this job's doing
+    is_, was = git_identity(top), rec.get("git_identity")
+    if is_ is None:
+        bad.append("could not check the repo's own git config for an identity a test wrote: `git config` failed. Find out why "
+                   "git fails here, then run handin again")
+    for k, v in (is_ or {}).items():
+        then = was.get(k) if isinstance(was, dict) else None
+        if v and v == then:
+            warn.append(f"the repo's own git config sets {k} = {v!r}, as it did when this badge was hired: it is not this job's "
+                        "doing. If the project did not mean it, that is the manager's to unset")
+        elif v:
+            since = ("this badge has no record of what it held at the hire" if then is None else
+                     f"it was {then!r} when this badge was hired" if then else "it was not set when this badge was hired")
+            bad.append(f"the repo's own git config sets {k} = {v!r}, and {since}: a test or script ran `git config` in a "
                        "worktree, which rewrites every checkout's identity; tell the manager (do not unset it yourself "
                        "unless you set it), and set a scratch identity by GIT_AUTHOR_*/GIT_COMMITTER_* env instead")
+        elif then:
+            warn.append(f"the repo's own git config no longer sets {k}: it was {then!r} when this badge was hired. If a test or "
+                        "script of yours unset it, tell the manager")
     hits = []
     for s, out in per_commit(["--unified=0"], shas, "what the commits add").items():
         cur = ""
@@ -673,11 +708,23 @@ def handin_checks(rec, repo, base, commits, c, report=None):
     # a flagged title: every commit of the badge ends with the profile's trailer, so the in-depth review finds it
     fl = flagged_of(title_of(rec))
     if fl and fl["trailer"] and shas:
-        bare = []
+        bare, other, let = [], [], rec.get("other_model") if isinstance(rec.get("other_model"), dict) else {}
         said = per_commit(["-s"], shas, "the messages of the commits")
         for s in shas:
-            if fl["trailer"] not in [l.strip() for l in said.get(s, "").splitlines()]:
-                bare.append(s[:8])
+            if fl["trailer"] in [l.strip() for l in said.get(s, "").splitlines()]:
+                continue
+            line = other_trailer(said.get(s, ""), fl["trailer"])
+            if line and s in let:
+                warn.append(f"commit {s[:8]} names another model (`{line}`) than the title {title_of(rec)} is flagged for, and "
+                            f"{let[s].get('by')} lets it pass: \"{let[s].get('why')}\". The in-depth review does not find it by the "
+                            "title's trailer line: name it to the reviewer by its sha")
+            else:
+                (other if line else bare).append(f"{s[:8]} `{line}`" if line else s[:8])
+        if other:
+            bad.append(f"{len(other)} commit(s) name another model than the title's trailer line `{fl['trailer']}` "
+                       f"({', '.join(other[:6])}{' …' if len(other) > 6 else ''}). If that is not true, reword the commit on your own "
+                       "branch. If that model did build it, keep the line as it is and send the manager this text: only the "
+                       f"manager lets such a commit pass, `office.py amend {rec['id']} --other-model <sha> --why \"...\"`")
         if bare:
             bad.append(f"{len(bare)} commit(s) lack the trailer line `{fl['trailer']}` ({', '.join(bare[:6])}"
                        f"{' …' if len(bare) > 6 else ''}): the title {title_of(rec)} is flagged for an in-depth review "
@@ -921,8 +968,8 @@ def cmd_handin(a, d, now):
         print("  fix the problems and run it again; then clock out with the same commits" if bad else
               f"  then: clock-out --result … --commits {','.join(facts['commits']) or '<none>'}")
     if not bad and rec.get("role") == "BUILDER" and rec.get("kind") != "TEMP":  # a temp has one go
-        print("  but stay clocked in until the manager says the review is in, unless your brief says otherwise: a badge "
-              "that clocked out as done cannot come back for a fix round")
+        print("  clock out now: a fix round after the review comes under a new badge. Stay on the clock only when your brief's "
+              "job says to wait")
     return 1 if bad else 0
 
 

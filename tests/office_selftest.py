@@ -455,10 +455,10 @@ def part_crew(s):
            "under the scratch folder your session gives you, which other temps share (<scratchpad>/" + tid + "/), never "
            "loose and never in another badge's folder." in out and tid != "TMP-?", out)
     t1 = badge_of(out)
-    expect("a brief names the manager on the clock, the queue rule and known tooling bugs",
-           rc == 0 and "manager on the clock" in out and "known bug 1" in out and "(rq.py run)" in out
+    expect("a temp's brief names the manager, the queue rule and known tooling bugs, and tells it to message nobody",
+           rc == 0 and "\nManager at " in out and "known bug 1" in out and "(rq.py run)" in out
            and "can neither replace the first's entry nor be freed by its release" in out
-           and "session that started you." not in out.split("not the session that started you")[0], out)
+           and "cannot message it" in out and "message the manager" not in out, out)
     rc, out = run("hire", "--by", mgr, "--name", "temp-2", "--role", "scout", "--kind", "temp", "--job", "read", "--eta", "30m",
                   "--rq", at=4201)
     expect("two badges may both take --rq", rc == 0 and "hired TMP-" in out, out)
@@ -691,8 +691,8 @@ def part_crew(s):
     expect("handin passes a clean branch inside its files and writes the hand-in with the report",
            rc == 0 and "READY (0 problem" in out and hi.is_file() and "what I did" in hi.read_text(encoding="utf-8")
            and "claude/job" in hi.read_text(encoding="utf-8"), out)
-    expect("a READY hand-in tells a builder in a session to stay clocked in for the review; one sent back does not",
-           "stay clocked in until the manager says the review is in" in out and "stay clocked in" not in out0, out0 + out)
+    expect("a READY hand-in tells a builder in a session to clock out now, as a fix round has a new badge; one sent back does not",
+           "clock out now: a fix round after the review comes under a new badge" in out and "clock out now" not in out0, out0 + out)
     expect("a hand-in whose commits change no file under measure.handin_check_paths says the check was not run, as a "
            "warning that names it", "warning  the project's hand-in check" in out and "check.py" in out
            and "was not run" in out and "hand-in check" in hi.read_text(encoding="utf-8"), out)
@@ -1094,8 +1094,8 @@ def part_hire(s):
         expect(f"hire ({case}) stamps SLOT:{want_slot.upper()}", f"SLOT:{want_slot.upper()} " in line, out)
         if n:
             continue
-        expect("the hire brief says stop at the end and never clear yourself",
-               "and stop. Never clear yourself" in out and "the user /clears it" in out, out)
+        expect("a temp's hire brief ends with its report as the final message, not with a message to the manager",
+               "clock out, and give your report as your final message" in out and "message the manager" not in out, out)
         expect("the hire brief never tells a session to clear_session \"self\"",
                'clear_session "self"' not in out and "clear_session('self')" not in out, out)
         expect("the hire brief has one Tests line, run in the worktree; with no file list and no lane it names no selftest",
@@ -1109,8 +1109,8 @@ def part_hire(s):
         hl = "your host: MGR-1 local_hire-time "  # the temp's host stays the session at its hire
         expect("me keeps a temp's host as at its hire", hl in out2, out2)
         out2 = out2.replace(hl, "")
-        expect("brief and me print the manager's session as the roster has it now, and say to check office.py roster",
-               all("session local_later-id" in o and "local_hire-time" not in o and "check office.py roster" in o
+        expect("brief and me print the manager's session as the roster has it now, and tell a temp that it cannot message it",
+               all("session local_later-id" in o and "local_hire-time" not in o and "cannot message it" in o
                    for o in (out, out2)), out + out2)
         expect("the brief's manager line gives the manager's status while it is on the clock",
                "mgr-h (UP), session local_later-id" in out, out)

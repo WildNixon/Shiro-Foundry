@@ -2,10 +2,10 @@
 """`office.py worktrees`: which worktrees are finished, and what holds the others. `python tests/worktrees_test.py`.
 
 A scratch repository in a temp folder with one worktree for each case: merged, merged into a path with a space, never
-used, not merged, squash-merged, dirty, locked, detached, its folder gone, the main branch's own, one with private files, and
+used, not merged, copied over by a cherry-pick, squash-merged, dirty, locked, detached, its folder gone, the main branch's own, one with private files, and
 those a badge on the clock is tied to (by its hand-in, by its session's earlier badge, by a run folder, by its job's
-text). The command must remove nothing, ask git for the list and the merged branches once each, and run `git status`
-only where nothing else holds the worktree.
+text). The command must remove nothing, ask git for the list and the merged branches once each, and ask for an unmerged branch's copies
+and run `git status` only where nothing else holds the worktree.
 """
 import json
 import os
@@ -72,9 +72,15 @@ def main():
             tree(name)
         tree("fresh", commit=False, merge=False)
         tree("open", merge=False)
-        tree("squashed", merge=False)
+        at = tree("squashed", merge=False)  # two commits: a squash of one is a copy, and git sees it
+        (at / "second.txt").write_text("more\n", encoding="utf-8")
+        git("add", "-A", cwd=at)
+        git("commit", "-q", "-m", "more", cwd=at)
         git("merge", "-q", "--squash", "claude/squashed")
         git("commit", "-q", "-m", "squashed, in one")
+        tree("picked", merge=False)
+        git("commit", "-q", "--allow-empty", "-m", "main moves")  # or the pick would be the very same commit
+        git("cherry-pick", "claude/picked")
         git("worktree", "add", "-q", "--detach", str(wts / "detached"), "main")
         (wts / "dirty" / "left.txt").write_text("x\n", encoding="utf-8")
         git("worktree", "lock", "--reason", "in use elsewhere", str(wts / "locked"))
@@ -92,17 +98,19 @@ def main():
         # with nobody on the clock
         go, held, f = look()
         check("a merged and clean worktree is finished, a path with a space too, and one that was never used says so",
-              {"done", "with space", "handed", "bench", "ran", "told", "fresh"} == set(go)
+              {"done", "with space", "handed", "bench", "ran", "told", "fresh", "picked"} == set(go)
               and "no commit was ever made" in str(go["fresh"]["notes"]) and not go["done"]["notes"], (sorted(go), held))
         check("a line that removes a path with a space quotes it", go["with space"]["remove"].endswith('with space"')
               and go["with space"]["remove"].startswith('git worktree remove "'), go["with space"])
         check("not merged is held, and says that a squash merge cannot be told", "not merged into main" in held["open"]
               and "squash" in held["squashed"], held)
+        check("a cherry-picked branch is finished, and the list says that its commits are copies",
+              "every commit of it is in main as a copy" in str(go.get("picked", {}).get("notes")), (go.get("picked"), held.get("picked")))
         check("a dirty, a locked, a detached one and one whose folder is gone are held, each with its reason",
               "not clean (1 changed or untracked: first left.txt)" in held["dirty"] and "locked (in use elsewhere)" in held["locked"]
               and "detached HEAD" in held["detached"] and "git worktree prune" in held["gone"], held)
         check("private files git ignores hold a worktree", "out/foundry/private/" in held["private"], held["private"])
-        check("the main checkout is on neither list", "repo" not in {**go, **held} and len(go) + len(held) == 14, f)
+        check("the main checkout is on neither list", "repo" not in {**go, **held} and len(go) + len(held) == 15, f)
 
         # who is on the clock: the office's own files, written as its commands write them
         sys.path.insert(0, str(TOOLS))
@@ -177,9 +185,11 @@ def main():
         got = off.worktree_facts(office, now)
         off.git = real
         asked = {cwd for args, cwd in calls if "status" in args}
-        check("git status runs only in the worktrees nothing else holds", asked == {"done", "with space", "dirty"}, calls)
+        check("git status runs only in the worktrees nothing else holds", asked == {"done", "with space", "dirty", "picked"}, calls)
+        check("copies are looked for only on the unmerged branches nothing else holds",
+              sorted(args[2] for args, _ in calls if args[0] == "cherry") == [f"refs/heads/claude/{n}" for n in ("open", "picked", "squashed")], calls)
         check("everything else is a fixed number of git commands, whatever the number of worktrees",
-              len([1 for args, _ in calls if "status" not in args]) <= 4
+              len([1 for args, _ in calls if not {"status", "cherry", "log", "diff"} & set(args)]) <= 4
               and sum("worktree" in args for args, _ in calls) == 1, calls)
         check("the function and the command say the same", len(got["removable"]) == len(go), got)
 
@@ -191,7 +201,7 @@ def main():
               rc == 0 and "git worktree remove " + off.shell_path(go["done"]["path"]) in out and "held:" in out
               and "Nothing was removed" in out, out)
         check("nothing was removed", all((wts / n).is_dir() for n in ("done", "with space", "fresh", "open"))
-              and git("worktree", "list", "--porcelain").count("worktree ") == 15)
+              and git("worktree", "list", "--porcelain").count("worktree ") == 16)
         off.fp.atomic_write(office / off.FREEZE_FILE, json.dumps({"by": "MGR-1", "why": "x", "lane": None, "at": now, "max_s": 3600}))
         _, _, f = look()
         check("a freeze is named beside the list", any("a freeze is on" in x for x in f["notes"]), f["notes"])

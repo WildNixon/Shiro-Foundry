@@ -601,8 +601,10 @@ Exit 2. Give a new name under `out/`. A `--check-only` run uses its folder up as
 | `your branch changes the measure's files` | You changed a path under `measure.grader_owned` and you are not a grader | Take the change out. Send the grader a patch or a written request |
 | `your branch changes a run's records` | You changed a path under `measure.records` and you are neither a grader nor the manager | Take the change out. If a counted run wrote them in your worktree, tell the manager, who commits them |
 | `your branch changes the road graph` | You changed `road.graph.json` or `road.edits.jsonl` | Take the change out. Ask the manager for the edit (`flow.py graph ...`) |
-| `the repo's own git config sets user.name` | A test or script ran `git config` in a worktree, which rewrites every checkout's identity | Tell the manager. Do not unset it unless you set it. Give a scratch identity by `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment variables |
-| `commit(s) lack the trailer line` | Your title is flagged, and a commit's message does not end with the profile's trailer | Reword each commit on your own branch so its message ends with the line. Never a commit already merged. When another model did build the commit, keep the true trailer and tell the manager |
+| `the repo's own git config sets user.name` | As a PROBLEM: a test or script ran `git config` in a worktree since the hire, which rewrites every checkout's identity. As a warning: it was there at the hire, and is not this job's doing | For a PROBLEM, tell the manager. Do not unset it unless you set it. Give a scratch identity by `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment variables |
+| `commit(s) lack the trailer line` | Your title is flagged, and a commit's message does not end with the profile's trailer | Reword each commit on your own branch so its message ends with the line. Never a commit already merged |
+| `commit(s) name another model than the title's trailer line` | Your title is flagged, and a commit's trailer names another model | When it is not true, reword the commit on your own branch. When that model did build it, keep the trailer and send the manager the text: `office.py amend <id> --other-model <sha> --why "..."` lets that commit pass |
+| `your branch changes the points of gym/series/<lane>.json` | A grader's branch adds, drops or damages points of its lane's series. The badge owns that file only empty, as `lane add` writes it | Take the change out: a counted run writes the points, and whoever queued it commits them. When the manager means you to commit them, ask for the file by name (`office.py amend --add-files`) |
 | `the project's hand-in check ... exited N` | The command in `measure.handin_check` failed | Fix what it names and run `handin` again |
 | `commit X does not exist in this repo` | A sha passed with `--commits` is wrong or ambiguous | Read the sha from the commit's own output |
 
@@ -701,6 +703,8 @@ Exit 3. The same is said of `badge_key.json`, `adr-next.json` and the state file
 ```
 
 Nothing to do for the crew: every other punch counts, and new ones are safe. If the line was a clock-out or a report, have its badge post it again.
+
+`gm/inbox.jsonl has N damaged line(s)` is the same for the questions at the G.M.'s desk: the others stand. Ask the manager to file a question lost that way again (`gm.py inbox ask`). The note ends when the damaged line is taken out of the file.
 
 ```
 office.py: roster failed: PermissionError: [Errno 13] Permission denied: '~/myproject/out/foundry/timeclock.jsonl' (office ~/myproject/out/foundry; FOUNDRY_DEBUG=1 prints the traceback)

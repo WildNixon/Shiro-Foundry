@@ -29,7 +29,7 @@
                                                     --id <its id> (any seat); --seat: one seat of its own;
                                                     --adr: reserve the next decision-record number for it;
                                                     --lane on a grader adds the lane's files to --files: its
-                                                    contract, prereg, lane file, LANES line, lane-inputs row and
+                                                    contract, prereg, series file, lane file, LANES line, lane-inputs row and
                                                     collectors (a builder on the lane gets none of them);
                                                     --model: the model the brief names, kept on the roster (for a
                                                     flagged title a model other than its own needs --force-model).
@@ -51,6 +51,10 @@
                                                     founder's too); --by, when given, is the manager's line
     office.py amend ID --by MGR_LINE [--job TEXT] [--add-files TEXT | --set-files TEXT] [--done-when TEXT]
                    [--eta 2h] [--rq | --seat NAME] [--limit AREA=N,...]  widen, narrow or reword a badge's job; logged in the time clock
+                   [--other-model SHA,SHA --why TEXT]
+                                                    let handin pass these commits of a flagged title, whose trailer names
+                                                    another model that did build them; the reason is kept on the roster and
+                                                    in the hand-in. A commit with no trailer stays a PROBLEM
     office.py brief ID --by MGR_LINE                reprint a badge's line and its brief as the roster has it now
     office.py clock-in --badge LINE
     office.py progress --badge LINE --pct N [--eta 40m|17:50] [--note TEXT] [--waiting-on EMP-07|MGR-3-counted]
@@ -96,7 +100,8 @@
                                                     listed hand-ins seen; without it, it writes nothing
     office.py rotate --by MGR_LINE [--json]         the rotation list, read only: one line per session the roster
                                                     knows (its newest badge): SPENT (clocked out, hand-in READY with its
-                                                    report, worktree clean, branch merged or named in the newest hand-off),
+                                                    report, worktree clean, branch merged, as copies too, or named in the
+                                                    newest hand-off),
                                                     HOLD and why, or NEVER (founder, G.M., the manager on the clock);
                                                     then the idle benches (the manager's progress note holds its
                                                     BENCH-READY line, cleared after its last badge), an estimate of
@@ -104,7 +109,8 @@
     office.py retire ID --by MGR_LINE --archived --words "the user's word"
                                                     record that the manager archived ID's SPENT session (refused for
                                                     any other); assign then refuses that session for a new badge
-    office.py worktrees [--json]                    the finished worktrees: branch merged into the main branch, clean, and
+    office.py worktrees [--json]                    the finished worktrees: branch merged into the main branch (its
+                                                    commits there as copies count: a cherry-pick), clean, and
                                                     named by no badge on the clock, each with its `git worktree remove`
                                                     line; then the others and why each is held. It removes nothing
     office.py handoff --by MGR_LINE [--out FILE]    write the next manager's hand-off brief as Markdown (default
@@ -151,7 +157,8 @@ and no commits: handin takes its report (--file or --text) and looks at no branc
 
 Models. The brief prints `Model: <id>` when the profile's [models] names the title or the role (the title first),
 or when the hire gave --model. A title with a [flagged.<title>] table (model, trailer) is built on that model, the
-brief says every commit ends with the trailer, and handin makes a commit without the trailer line a PROBLEM. The
+brief says every commit ends with the trailer, and handin makes a commit without the trailer line a PROBLEM; one whose
+trailer truthfully names another model passes only when the manager says so for that commit (amend --other-model). The
 brief's push rule follows git.push: false (the default) is "no push"; true is "push only your own branch, never the
 main branch".
 
@@ -308,6 +315,9 @@ def main(argv):
     for k in ("--job", "--add-files", "--set-files", "--done-when", "--eta", "--seat", "--limit"):
         s.add_argument(k)
     s.add_argument("--rq", action="store_true")
+    s.add_argument("--other-model", metavar="SHA,SHA", help="commits of a flagged title whose trailer names another model that did "
+                                                            "build them: handin lets them pass with a warning (needs --why)")
+    s.add_argument("--why", help="with --other-model: how you know, kept on the roster and in the hand-in")
     s.add_argument("--force-files", action="store_true", help="keep a --files pattern whose folder does not exist yet")
     s = sub.add_parser("brief", help="reprint a badge's line and brief (the manager)")
     s.add_argument("id")

@@ -14,7 +14,7 @@ from pathlib import Path
 from office_core import (
     APPOINT_LEAD_S, CLOCK_FILE, CLOSED, CLOSED_REMEDY, HOSTED, RESULTS, ROOT, SLOT_PICK_LEAD_S, SOLO, TOP, Refused,
     ago, append_event, archivable, check_running, clean_slots, clock, clock_note, crew, day_start, freeze_text,
-    git, has_resource, headcount, hhmm, holders, host_text, host_words, limit_s, load_key, local, locked,
+    git, git_identity, has_resource, headcount, hhmm, holders, host_text, host_words, limit_s, load_key, local, locked,
     main_branch, main_checkout, manager_of, manager_slot, mint, named_slot, now_ts, office_dir, parse_eta,
     part_main, plate, prof, read_events, read_roster, read_state, replace_bytes, res_name, rota_slots,
     rq_start_text, safe_state, sane_time, shift_facts, slot_at, state_file, tool, verify_line, write_roster)
@@ -125,6 +125,7 @@ def cmd_gm(a, d, now):
 def cmd_appoint(a, d, now):
     key = load_key(d)
     state = read_state()
+    identity = git_identity(main_checkout())
     with locked(d):
         roster = read_roster(d)
         c = crew(d, now)
@@ -167,7 +168,7 @@ def cmd_appoint(a, d, now):
             roster["badges"][old["id"]]["revoked_why"] = f"a new manager was appointed ({a.name})"
         rec = mint(key, roster, prefix="MGR", name=a.name, role="MANAGER", kind="SESSION", state=state, now=now, slot=mslot,
                    job="manage the slot: rota, crew, checkpoints, failures, the map", eta_s=int(slot_end - now), by=None,
-                   **picked)
+                   **picked, **({"git_identity": identity} if identity else {}))
         if a.session:
             rec["session"] = a.session
         roster["manager"] = rec["id"]
@@ -320,7 +321,9 @@ def cmd_me(a, d, now):
         pass
     elif me.get("vm"):
         est = rq_start_text(me, now)
-        print(f"your queued job: {me['vm']}" + (f"; {est}. Its end wakes you: end your turn instead of polling" if est else ""))
+        wait = ("wait for it in your turn: your turn's end ends your run" if rec["kind"] == "TEMP" else
+                "Its end wakes you: end your turn instead of polling")
+        print(f"your queued job: {me['vm']}" + (f"; {est}. {wait[0].upper() + wait[1:]}" if est else ""))
     else:
         print("your queued job: none queued or running")
     if me.get("run"):

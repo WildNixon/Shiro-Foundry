@@ -13,14 +13,14 @@ from pathlib import Path
 import foundry_profile as fp
 from office_core import (
     CLOSED, CLOSED_REMEDY, HOSTED, KINDS, PREFIX, ROLES, TOP, USAGE_FRESH_S, WORKFLOW_ROLES, Damaged, Refused,
-    _num, append_event, crew, crew_max_of, git, headcount, hhmm, hire_slot, holders, host_words, load_key, locked,
+    _num, append_event, crew, crew_max_of, git, git_identity, headcount, hhmm, hire_slot, holders, host_words, load_key, locked,
     main_branch, main_checkout, manager_of, mint, parse_job_eta, part_main, plate, prof, read_events, read_roster,
     read_state, retired_sessions, rota_slots, safe_state, shift_facts, show_commits, tool, usage_facts, usage_text,
     write_roster)
 from office_brief import (
-    LIMIT_SLACK, RQ, brief, effort_of, flagged_of, grader_lane_files, gym_rel, harness_warnings, model_of,
+    LIMIT_SLACK, RQ, brief, effort_of, flagged_of, grader_lane_files, gym_rel, harness_warnings, model_of, other_trailer,
     overlap_warnings, owned_patterns, parse_tokens, refuse_bad_files, report_path_warnings, seat_arg, start_here,
-    title_cards, title_text, unchecked_note, vendored_warnings, workflow_text, write_start_here)
+    title_cards, title_of, title_text, unchecked_note, vendored_warnings, workflow_text, write_start_here)
 
 ADR_COUNTER = "adr-next.json"  # the last decision-record number reserved at hire, in the crew office
 
@@ -331,6 +331,7 @@ def cmd_hire(a, d, now):
     forced = refuse_bad_files(a.files, a.force_files)
     eta_s = parse_job_eta(a.eta)  # refused here, before anything is reserved
     adr_taken = adr_numbers(main_checkout()) if a.adr else None  # git, asked before the lock: it can be slow
+    identity = None if run else git_identity(main_checkout())  # what the repository's config holds before the job
     files = a.files or ""
     limit = parse_limit(a.limit)
     lane_filled = []
@@ -381,7 +382,8 @@ def cmd_hire(a, d, now):
                    state=state, now=now, slot=hslot, job=a.job, done_when=a.done_when or "", lane=a.lane or "", vmdir=seat,
                    files=files, eta_s=eta_s, by=mgr["id"], title=title,
                    **({"model": model} if model else {}), **({"base_check": shas} if shas else {}), **adr, **host,
-                   **({"limit": limit} if limit else {}), **({"size_ok": size_ok} if gw else {}), **run)
+                   **({"limit": limit} if limit else {}), **({"size_ok": size_ok} if gw else {}),
+                   **({"git_identity": identity} if identity else {}), **run)
         write_roster(d, roster)
     plate(d, rec)
     print(f"hired {rec['id']} {rec['name']} ({title_text(rec)}, {kind.lower()}); crew {len(hc) + 1} of {crew_max} on {shift_id}")
@@ -445,7 +447,8 @@ def cmd_hire(a, d, now):
         print(f"  {write_start_here(d, rec, text)}")
         # the line just above the badge line
         print(f"  assign first: record the session (`{tool()} assign {rec['id']} --session local_...`) before you send "
-              "this badge, and paste the badge line whole; a session that still holds a badge gets its next job only "
+              "this badge to a session that is already open; one you start with this brief is assigned as soon as its id is "
+              "known. Paste the badge line whole; a session that still holds a badge gets its next job only "
               "after it clocks out (`assign --dry-run` says first whether it may take one)")
     print(f"badge: {rec['line']}")
     print("\n--- brief (" + ("for the session that starts the script" if rec.get("kind") == "WORKFLOW" else
@@ -517,13 +520,58 @@ def cmd_assign(a, d, now):
     return 0
 
 
+def other_model_commits(a):
+    """{full sha: the commit's message} for amend --other-model: commits whose trailer names the model that built them,
+    which the manager lets pass one by one, with a reason. {} when it is not given."""
+    why, names = " ".join((a.why or "").split()), re.findall(r"[^\s,]+", a.other_model or "")
+    if a.other_model is None:
+        if a.why is not None:
+            raise Refused("--why goes with --other-model: the reason a commit built on another model is let pass")
+        return {}
+    if not names or not why:
+        raise Refused("--other-model names the commits (SHA,SHA), and --why says how you know that the model their trailer "
+                      "names did build them")
+    top, shas = main_checkout(), []
+    for s in names:
+        rc, full = git(["rev-parse", "--verify", "--quiet", s + "^{commit}"], top)
+        if rc != 0 or not full.strip().startswith(s.lower()):  # a branch's name would move on to commits nobody read
+            raise Refused(f"--other-model {s}: no one commit here has this sha; quote it from the hand-in's PROBLEM")
+        shas.append(full.strip())
+    rc, said = show_commits(top, ["-s"], shas)
+    if rc != 0 or any(s not in said for s in shas):
+        raise Refused("--other-model: git could not read the commits' messages")
+    return said
+
+
+def allow_other_model(rec, said, why, by, now):
+    """Keep on the badge that the manager lets these commits pass with another model's trailer. Refused for a badge whose
+    title asks for none, and for a commit that names no model."""
+    fl = flagged_of(title_of(rec))
+    if not (fl and fl["trailer"]):
+        raise Refused(f"--other-model: the title {title_of(rec)} asks for no trailer ([flagged] in the profile), so {rec['id']}'s "
+                      "commits need no allowance")
+    kept = dict(rec.get("other_model") or {})
+    for s, text in said.items():
+        line = other_trailer(text, fl["trailer"])
+        if not line:
+            raise Refused(f"--other-model {s[:8]}: its message names no other model. It ends with a line of the same key as "
+                          f"`{fl['trailer']}`, with the model that built it, before it can be let pass")
+        kept[s] = {"trailer": line, "why": why, "by": by, "at": now}
+    return kept
+
+
 def cmd_amend(a, d, now):
     """The manager widens or rewords a badge's job mid-shift: the roster record changes and the time clock
     keeps what it was. The event is logged under the manager's id, so it does not count as the employee being heard."""
     limit = parse_limit(a.limit)
     eta_s = parse_job_eta(a.eta) if a.eta else None  # every argument is read before the lock is taken
-    if not (a.job or a.add_files or a.set_files or a.done_when or a.eta or a.seat or a.rq or limit):
-        raise Refused("amend needs at least one of --job, --add-files, --set-files, --done-when, --eta, --seat, --rq, --limit")
+    if not (a.job or a.add_files or a.set_files or a.done_when or a.eta or a.seat or a.rq or limit
+            or a.other_model is not None or a.why is not None):
+        raise Refused("amend needs at least one of --job, --add-files, --set-files, --done-when, --eta, --seat, --rq, --limit, "
+                      "--other-model")
+    other = other_model_commits(a)
+    # it changes what the hand-in check lets pass, not the job: it holds for a badge that has clocked out too
+    allow_only = bool(other) and not (a.job or a.add_files or a.set_files or a.done_when or a.eta or a.seat or a.rq or limit)
     if a.add_files and a.set_files:
         raise Refused("--add-files widens, --set-files replaces: give one")
     forced = refuse_bad_files(a.add_files or a.set_files, a.force_files)
@@ -536,10 +584,10 @@ def cmd_amend(a, d, now):
         if not rec or rec["role"] in TOP:
             raise Refused(f"no employee badge {a.id}")
         me = next(b for b in c["badges"] if b["id"] == a.id)
-        if me["result"] in CLOSED and not me["on"]:  # a closed badge never clocks in again to read the amend
+        if me["result"] in CLOSED and not me["on"] and not allow_only:  # a closed badge never clocks in again to read the amend
             raise Refused(f"{a.id} clocked out as {me['result']}: that badge is closed and cannot clock in again, so an "
                           f"amend would reach no one. {CLOSED_REMEDY[None]}, with a new brief for the new work")
-        if rec.get("revoked") or me["status"] in ("OUT", "REVOKED"):
+        if rec.get("revoked") or me["status"] in ("OUT", "REVOKED") and not allow_only:
             raise Refused(f"{a.id} is clocked out; hire again instead of amending")
         if limit and rec["kind"] == "WORKFLOW":
             raise Refused(f"--limit: {a.id} is a workflow and commits nothing, so there are no lines to count. Leave it out")
@@ -564,12 +612,21 @@ def cmd_amend(a, d, now):
             if seat != RQ and any(b.get("vmdir") == seat and b["id"] != a.id for b in headcount(c)):
                 raise Refused(f"the seat {seat} is held by another employee; one seat per employee")
             was["vmdir"], rec["vmdir"] = rec.get("vmdir", ""), seat
+        if other:
+            was["other_model"], rec["other_model"] = (rec.get("other_model") or {},
+                                                      allow_other_model(rec, other, " ".join(a.why.split()), mgr["id"], now))
         append_event(d, {"at": now, "id": mgr["id"], "ev": "amend", "for": a.id, "was": was,
                          "now": {k: rec[k] for k in was}})
         write_roster(d, roster)
     print(f"{a.id} amended by {mgr['id']}: {', '.join(was)}")
     for k in was:
-        print(f"    {k}: {rec[k]}")
+        for x in [rec[k]] if k != "other_model" else [f"{s[:8]} `{v['trailer']}`: {v['why']}" for s, v in rec[k].items()]:
+            print(f"    {k}: {x}")
+    if allow_only:
+        print(f"the hand-in check lets these commits pass now, with a warning that gives your reason. {a.id} runs `handin` again, or "
+              f"you do: `{tool()} handin --badge \"<its line>\" --by \"<your line>\" --repo <its worktree>`. A commit that is "
+              "reworded or rebased has another sha and needs this again")
+        return 0
     if handed:
         print(f"  ! {a.id} handed in at {hhmm(handed[-1]['at'], now)}: if it clocks out as done before it reads this, "
               "the badge closes and the new work needs a new hire")

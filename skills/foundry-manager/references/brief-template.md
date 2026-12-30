@@ -3,7 +3,7 @@
 `office.py hire` prints the badge line and the brief's skeleton, in two parts:
 
 1. **What is the same for every hire of the title:** the line that says to load the `foundry-employee` skill and clock in before any other work, the title's card ("Your card (title)"), the `Model:` line, the `Effort:` line and a flagged title's trailer rule when the profile has them, the report commands with the interpreter and tool paths resolved, the branch and hand-in rules, the known tooling bugs.
-2. **The badge's own lines, from `Your badge:` on:** the clock-in command with the badge line, the job, done-when, the lane, the files with the push rule, how it reaches the shared resource, the limits, the base check, the Tests line, the estimate and the manager.
+2. **The badge's own lines, from `Your badge:` on:** the clock-in command with the badge line, the job, done-when, the lane, the files with the push rule, how it reaches the shared resource, the limits, the base check, the Tests line, the estimate and the manager. A temp's brief differs in what a temp cannot do: it runs its commands in the foreground, messages nobody, and hands back with its question.
 
 Two briefs of one title are the same text down to `Your badge:`, so a prompt cache can reuse it. Put nothing above the skeleton and change nothing in its first part. A session starts knowing only its brief, so add what it needs below the skeleton, in your own words. Never write "based on the findings": say what the findings are.
 
@@ -30,7 +30,7 @@ A title is a card of rules, not a rank. It says what an employee does, what it m
 - **`--role` alone** (`builder`, `grader`, `reviewer`, `scout`) hires on that role's own card. Give `--title`, so the roster and the brief say what the job is.
 - **Model tiers.** The profile's `[models]` table maps a title or a role to a model (the title is looked up first); empty means the session's own. `hire` prints it (`model: <id> ...` after the hire line, `Model: <id>` in the brief). `hire --model ID` names another for this hire and keeps it on the roster. You still start or switch the session on it (`app.md`, "Models"): the tool sets no session's model.
 - **Effort.** The profile's `[effort]` table maps a title or a role to `low`, `medium`, `high`, `xhigh` or `max`, read as `[models]` is. `hire` prints `effort: <level>` and the brief an `Effort:` line. Pass it when you start a temp; for a session, ask the user to open it at that level (`app.md`, "Models"): the tool sets none. The table ships empty; a level comes from a gym lane's result (`gym_init.py lane add <lane> --template effort`), not from a guess.
-- **A flagged title** (a `[flagged.<title>]` table in the profile, for example a security fixer): it runs on the model that table names, every commit ends with the table's trailer, and its commits get an in-depth review by the next slot's reviewer. `hire` prints all of it into the brief, refuses a `--model` other than the table's unless `--force-model` is given (only on the user's word), and `handin` makes a commit of that badge without the trailer line a PROBLEM. A commit built on another model names that model instead.
+- **A flagged title** (a `[flagged.<title>]` table in the profile, for example a security fixer): it runs on the model that table names, every commit ends with the table's trailer, and its commits get an in-depth review by the next slot's reviewer. `hire` prints all of it into the brief, refuses a `--model` other than the table's unless `--force-model` is given (only on the user's word), and `handin` makes a commit of that badge without the trailer line a PROBLEM. A commit built on another model names that model instead, and you let it pass by its sha (`references/merge.md`, step 2).
 - **Verdict words.** A grader hands in one of PASS, MARGINAL, FAIL, MEASURING, VOID, STARVED, SATURATED (a test pinned at its maximum). The runner and `board.py` know no other word. `office.py fail --verdict` takes any text, so write the word as the grade file has it.
 - **A project's own title** is a card in the profile, `[titles.<name>]` with `like = "<a built-in card>"` and any of `role`, `kinds`, `does`, `may_write`, `hands_in`, `independent`; the founder writes it (the `foundry-founder` skill, `references/profile.md`). `hire --title <name>` then takes it. Ask for one only when its rules differ from every card above.
 - **A bench** is not a title (`app.md`, "Bench sessions").
@@ -95,7 +95,8 @@ M1 startup (shift m1-startup, slot day). The contract is gym/contracts/G1-artifa
 your prereg and lane exist (gym/prereg/G1.json, gym/lanes/g1_startup.py, <commit>). The builder's dated
 amendment answering Q1-Q9 is <commit>. Read gym/contracts/G1-grader-notes.md first.
 
-Done when: a prereg amendment pins the amendment's sha256 before any G1 data; the dry run calibrates;
+Done when: the prereg's contract.sha256 pins the amended contract before any G1 data, with the old value
+kept in a dated amendment; the dry run calibrates;
 the counted run (block 15:30, queued by the manager) is graded with a verdict word and a grade file.
 
 You work in your own worktree and touch only gym/prereg/G1.json, gym/lanes/g1_startup.py and
@@ -104,7 +105,7 @@ Read the run folder, the main branch's contract and prereg, and your own files, 
 what a harness writes, ask the builder for the record's form.
 Heavy work: none; you grade run folders the builder posts.
 While you wait on the builder's dev run or the counted run, post `progress --waiting-on <its badge or queue id>`
-at once.
+at once. It keeps you UP only while that job is queued or holds a seat.
 A dev run of a timing check takes `--all-seats`; a one-seat run shares the machine, so say which bars it
 cannot decide.
 ```
@@ -159,7 +160,7 @@ Shorter: the skeleton plus the question and the shape of the answer you want bac
 - To test a branch tip, have it cut its branch from that sha (in its own worktree, `git switch -c claude/<job> <sha>`). A temp in the main checkout never switches that checkout's branch: it makes a worktree, `git worktree add -b claude/<job> .claude/worktrees/<job> <sha>`, as its printed brief says.
 - Tell it to run one shell command per call, from its first command: git alone, chained with nothing; a probe, a loop or an edit of several files as a script file written with the file tools and run by its path. The harness refuses chained git lines there, a here-document, a folder change in front of a command, and a line it cannot verify. A command that is still refused is stopped and reported, not split, unless the refusal's own message names the form to use: then the hire uses that form and says so in its hand-in (`.foundry/rules.md`, "Refusals and the harness").
 - An isolated temp cannot look into the main checkout: facts about it come from you, and a note sent mid-job names files by a commit the temp has.
-- A temp hired as a subagent of your own session cannot message you mid-job: the message tool refuses a message to the session it runs in. Its hand-back is its only channel. So its brief holds everything it needs, and says: if you need an amendment or the user, hand back partial with the request.
+- A temp hired as a subagent of your own session cannot message you mid-job: the message tool refuses a message to the session it runs in. Its hand-back is its only channel. So its brief holds everything it needs; the printed brief already tells it to hand back partial with the request when it needs an amendment or the user.
 - A job that drives the product's page (a rehearsal, a walk-through) lists every step behind a confirm box as the user's hands, from the start: the app's browser pane answers Cancel to every confirm box, so no crew member can press a button guarded by one. Line those steps up with the user before the hire, not mid-job.
 
 ## The manager line

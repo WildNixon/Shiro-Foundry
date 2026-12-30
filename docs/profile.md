@@ -257,7 +257,7 @@ Every commit of yours ends with the trailer: Built-by: claude-opus-5-5 (security
 What the tools do with these, and what they leave to the manager:
 
 - The tool prints the model. It does not set it. The manager starts the session on that model.
-- `handin` makes a flagged title's commit without the trailer line a PROBLEM.
+- `handin` makes a flagged title's commit without the trailer line a PROBLEM. A commit that names another model, truthfully, passes only when the manager lets it (`office.py amend --other-model`).
 - A `--model` other than the flagged table's is refused unless `--force-model`.
 - A `[flagged.<title>]` table with neither `model` nor `trailer` makes `hire` refuse the title.
 - A card's `kinds` is enforced: hiring the `auditor` above as a temp is refused.
