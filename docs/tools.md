@@ -36,7 +36,7 @@ The founder's own tool. It scaffolds and reads; it does not write the roadmap or
 | Command | What it does |
 |---|---|
 | `founder.py init [--project NAME] [--resource NAME] [--gym]` | Writes the starter profile (`.foundry/foundry.toml`), the rules file, a starter roadmap, the state (through `board.py init`) and the git-ignore lines for the office, the built pages and the crew's worktrees folder (`git.worktrees`). `--resource` names the shared resource in the profile. `--gym` also runs `gym_init.py init` and git-ignores `out/gym`. Never overwrites: a file that exists is kept and named. The starter roadmap opens with a `<!-- STARTER` line, and the new state takes no milestone or decision from it |
-| `founder.py doctor [--selftest]` | Checks the interpreter, the profile, every tool (one `ok` line when all are there), every skill, that the office, the built pages and the worktrees folder are git-ignored (each a PROBLEM when not), the state, the roadmap, the hooks, `segno`. `--selftest` also runs each tool's selftest |
+| `founder.py doctor [--selftest]` | Checks the interpreter, the profile, every tool (one `ok` line when all are there), every skill, that the office, the built pages and the worktrees folder are git-ignored (each a PROBLEM when not), the state, the roadmap, the hooks (each one the settings run is tried once on a sample call; a PROBLEM when it does not refuse it), `segno`. `--selftest` also runs each tool's selftest |
 | `founder.py audit [--json]` | The roadmap audit in one read: distance to the goal by tier, top-tier requirements no milestone names, duplicate ids, the queue's gaps, open decisions that gate something queued, decisions open a week, failures with no plan, managers' proposal files, usage against the stop, then what `flow.py selftest`, `flow.py brief` and `board.py brief --keys warnings` print. Writes nothing |
 | `founder.py push new NAME [--title TEXT] [--by FDR-1]` | Writes a push plan's starter, `<paths.handoff>/<date>-<name>-draft.md`, with the usage budget, the resource's seats, the open failures and the open decisions filled in from the state. `--by` is the badge id |
 | `founder.py selftest` | Its own checks |
@@ -584,7 +584,7 @@ For someone changing the tools, in the Foundry repository:
 python tests/run_all.py --keep-going
 ```
 
-It runs, several at a time (`--jobs N`; `--jobs 1` for one after another), every tool's `selftest`, the two hooks' selftests, and every file under `tests/` and `hooks/test_*.py`, each in its own process, in temp folders only. Exit 1 when any failed; without `--keep-going` it stops at the first failure. CI runs the same line.
+It runs, several at a time (`--jobs N`; `--jobs 1` for one after another), every tool's `selftest`, and every file under `tests/` and `hooks/test_*.py`, each in its own process, in temp folders only. Exit 1 when any failed; without `--keep-going` it stops at the first failure. CI runs the same line.
 
 | File | What it checks |
 |---|---|

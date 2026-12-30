@@ -29,7 +29,7 @@ python shiro-foundry/install.py --project ~/myproject
 | `--project DIR` | Required. The project's main checkout. |
 | `--skills project\|user\|none` | Where the skills go. `project` (the default) is `DIR/.claude/skills/`. `user` is `~/.claude/skills/`, one copy for every project. `none` copies no skill. |
 | `--tools-dir PATH` | Where the tools go inside the project. Default `scripts/foundry`. If you change it, set `tools = "<path>"` under `[paths]` in the profile; the installer reminds you. |
-| `--hooks` | Also copy the two hooks to `DIR/.claude/hooks/`. It never edits `settings.json`: see [hooks.md](hooks.md). |
+| `--hooks` | Also copy the two hooks, their entry script and the reader they share to `DIR/.claude/hooks/`. It never edits `settings.json`: see [hooks.md](hooks.md). |
 | `--force` | Replace a file that exists and differs. The old one is kept beside it as `<name>.bak-<date>`. |
 | `--dry-run`, `--check` | Print the plan, write nothing. |
 

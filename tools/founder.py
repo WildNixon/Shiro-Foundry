@@ -29,6 +29,7 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -203,6 +204,127 @@ def cmd_init(argv):
 
 # -------------------------------------------------------------------------------------------------------- doctor
 
+HOOKS = ("graph_readonly.py", "no_python_stdin.py")
+HOOK_ENTRY = "pre_tool.py"  # runs every hook beside it, or only those its command names
+
+
+def hook_shell():
+    """The shell the harness runs hook commands in: CLAUDE_CODE_GIT_BASH_PATH when set; on Windows the bash beside
+    git (a bash.exe in the system folder starts another system); else bash, else sh. None when there is none."""
+    env = os.environ.get("CLAUDE_CODE_GIT_BASH_PATH")
+    if env and Path(env).is_file():
+        return env
+    if os.name != "nt":
+        return shutil.which("bash") or shutil.which("sh")
+    found = shutil.which("git")
+    for parent in Path(found).resolve().parents if found else []:
+        for cand in (parent / "bin" / "bash.exe", parent / "usr" / "bin" / "bash.exe"):
+            if cand.is_file():
+                return str(cand)
+    return None
+
+
+def hook_commands(root):
+    """([(settings file name, matcher, command)] of every PreToolUse hook in the project's settings, the names of the
+    settings files that cannot be read)."""
+    found, broken = [], []
+    for name in ("settings.json", "settings.local.json"):
+        f = root / ".claude" / name
+        if not f.is_file():
+            continue
+        d = read_json(f)
+        if not isinstance(d, dict):
+            broken.append(name)
+            continue
+        entries = d["hooks"].get("PreToolUse") if isinstance(d.get("hooks"), dict) else None
+        for e in entries if isinstance(entries, list) else []:
+            inner = e.get("hooks") if isinstance(e, dict) else None
+            for h in inner if isinstance(inner, list) else []:
+                if isinstance(h, dict) and isinstance(h.get("command"), str):
+                    found.append((name, e.get("matcher"), h["command"]))
+    return found, broken
+
+
+def protected_sample(P):
+    """A file graph_readonly.py protects under this profile, or None when hooks.protect is an empty list."""
+    own = None
+    if "FOUNDRY_HOOKS_PROTECT" in os.environ:
+        own = P.get("hooks.protect")
+    elif P.file and not P.problems:  # the profile fills the key with its default: whether it was set is in the file
+        with open(P.file, "rb") as f:
+            table = fp.tomllib.load(f).get("hooks")
+        own = table.get("protect") if isinstance(table, dict) else None
+    if isinstance(own, list) and all(isinstance(x, str) for x in own):
+        return own[0] if own else None
+    return str(P.get("paths.flow") or "docs/flow").replace("\\", "/").rstrip("/") + "/road.graph.json"
+
+
+def hook_trouble(root, command, matcher, tool, inp):
+    """Why a hook's settings command does not refuse a call it should; "" when it does, None when it was not tried.
+    The command is run once, as the harness runs it, on a sample call; the call itself is never made."""
+    if "<python>" in command:
+        return "still has the <python> placeholder: put the interpreter's path there. Until then the hook refuses nothing"
+    if isinstance(matcher, str) and matcher not in ("", "*"):
+        try:
+            if not re.fullmatch(matcher, tool):
+                return f"is only for {matcher}, so a call of {tool} does not reach the hook"
+        except re.error:
+            return f"has a matcher that is no pattern: {matcher}"
+    shell = hook_shell()
+    if not shell:
+        return None
+    try:
+        r = subprocess.run([shell, "-c", command], input=json.dumps({"tool_name": tool, "tool_input": inp}).encode("utf-8"),
+                           capture_output=True, cwd=str(root), env={**os.environ, "CLAUDE_PROJECT_DIR": str(root)}, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"could not be run ({type(e).__name__})"
+    said = (r.stderr.decode("utf-8", "replace").strip().splitlines() or ["it printed nothing"])
+    if r.returncode == 2 and any("can't open file" in line for line in said):
+        return "names a file that is not there, and the interpreter's exit 2 refuses every call"
+    if r.returncode == 2:
+        return ""
+    return f"let a sample call run that the hook refuses (exit {r.returncode}: {said[-1][:200]})"
+
+
+def hook_lines(P, root):
+    """Doctor's lines on the two hooks: is each there, do the settings run it, and does it refuse a sample call."""
+    lines = []
+    commands, broken = hook_commands(root)
+    for name in broken:
+        lines.append(("PROBLEM", f".claude/{name} is not valid JSON: no hook in it runs"))
+    for h in HOOKS:
+        stem, there = h[:-3], (root / ".claude" / "hooks" / h).is_file()
+        runs = []
+        for name, matcher, command in commands:
+            named = [x for x in HOOKS if x[:-3] in command]
+            if h in named or (HOOK_ENTRY in command and not named and there):
+                runs.append((name, matcher, command))
+        if not runs:
+            if there:
+                lines.append(("note", f"hook {h} is in .claude/hooks but .claude/settings.json does not run it"))
+            else:
+                lines.append(("note", f"hook {h} not installed" + (": the road graph's files are protected only by the rule"
+                              if h.startswith("graph") else " (only needed where the shell hangs on python stdin)")))
+            continue
+        if stem == "graph_readonly":
+            sample = protected_sample(P)
+            if sample is None:
+                lines.append(("note", f"hook {h} installed, and hooks.protect is an empty list: it protects nothing"))
+                continue
+            tool, inp = "Edit", {"file_path": sample}
+        else:
+            tool, inp = "Bash", {"command": "python -"}
+        tried = [(name, hook_trouble(root, command, matcher, tool, inp)) for name, matcher, command in runs]
+        bad = [(name, t) for name, t in tried if t]
+        for name, t in bad:
+            lines.append(("PROBLEM", f"hook {h}: its command in .claude/{name} {t}"))
+        if not bad and any(t is None for _, t in tried):
+            lines.append(("note", f"hook {h} installed, not tried: no shell found to run its command in (set CLAUDE_CODE_GIT_BASH_PATH)"))
+        elif not bad:
+            lines.append(("ok", f"hook {h} installed (it refused a sample call)"))
+    return lines
+
+
 def cmd_doctor(argv):
     P = fp.load(strict=False)
     root, lines = P.main, []
@@ -307,16 +429,8 @@ def cmd_doctor(argv):
             say("note", "measure.counted is empty: the manager has no pinned counted-run command to queue")
     else:
         say("note", "no shared resource named: rq.py and the queue's freeze are off")
-    hooks, settings = root / ".claude" / "hooks", root / ".claude" / "settings.json"
-    stext = settings.read_text(encoding="utf-8", errors="replace") if settings.is_file() else ""
-    for h in ("graph_readonly.py", "no_python_stdin.py"):
-        if (hooks / h).is_file() and h in stext:
-            say("ok", f"hook {h} installed")
-        elif (hooks / h).is_file():
-            say("note", f"hook {h} is in .claude/hooks but .claude/settings.json does not run it")
-        else:
-            say("note", f"hook {h} not installed" + (": the road graph's files are protected only by the rule"
-                                                      if h.startswith("graph") else " (only needed where the shell hangs on python stdin)"))
+    for kind, text in hook_lines(P, root):
+        say(kind, text)
     try:
         import segno  # noqa: F401
         say("ok", "segno is installed: badges get QR plates")

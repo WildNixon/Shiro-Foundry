@@ -229,7 +229,7 @@ The move changes which tool reads the office. Do it when the least is in flight.
 4. **The crew is clocked out**, or at least every badge that reaches the shared resource through the queue is.
 5. **Install** (`install.py --project <dir>`), write the profile with the keys above, and run `foundry_profile.py where`, `founder.py doctor` and the read-only checks listed earlier.
 6. **Rename in the lane-inputs table** (`crates` to `units`) and run `lanes_for.py check`.
-7. **Replace the hooks** if they are on. The two hook files keep their names (`graph_readonly.py`, `no_python_stdin.py`), so a settings block that already points at `.claude/hooks/` needs no change. `install.py --project <dir> --hooks --force` copies the Foundry's versions over the old ones and keeps each old file as a `.bak`. The Foundry's `graph_readonly.py` takes its protected files from the profile ([hooks.md](hooks.md)). Changing the harness's hooks is your own step.
+7. **Replace the hooks** if they are on. The two hook files keep their names (`graph_readonly.py`, `no_python_stdin.py`), so a settings block that already points at `.claude/hooks/` needs no change; both now need `_shell.py` beside them, which the next command copies. `install.py --project <dir> --hooks --force` copies the Foundry's versions over the old ones and keeps each old file as a `.bak`. The Foundry's `graph_readonly.py` takes its protected files from the profile ([hooks.md](hooks.md)). Changing the harness's hooks is your own step.
 8. **Commit** the tools, the skills, the profile and the table as one change.
 9. **Start the next slot with the Foundry's skill**: `/foundry-manager start`. The new manager is appointed by `office.py appoint` into the same office, and the hand-off it reads is the same state file.
 
