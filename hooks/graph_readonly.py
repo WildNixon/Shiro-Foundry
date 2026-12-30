@@ -83,7 +83,7 @@ TOKEN = r"[^\s\"'|;&<>()]*"  # the rest of one shell word
 # a quoted string that is a path: no space before its first slash (D:/..., /c/..., $DIR/..., ./...)
 PATHLIKE = re.compile(r"[^\s\\/]*[\\/]")
 # a word that writes its argument, anywhere in one stage of a pipe that cannot be read further (git, and sed or perl with a
-# suffix after -i, are # read word by word: git_writes, in_place)
+# suffix after -i, are read word by word: git_writes, in_place)
 WRITERS = re.compile(
     r"(?:^|[\s;&|(`/\\])(?:tee|rm|mv|del|erase|ren|rename|move|truncate|shred|unlink|dd|install|patch|touch"
     r"|sed\s+(?:-[a-z]*\s+)*-[a-z]*i|perl\s+(?:-[a-z]*\s+)*-[a-z]*i"
