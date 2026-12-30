@@ -86,7 +86,7 @@ python Shiro-Foundry/install.py --project /path/to/your/project --check   # what
 python Shiro-Foundry/install.py --project /path/to/your/project           # tools + skills into the project
 ```
 
-`--skills user` puts one copy of the skills in `~/.claude/skills` for every project; `--hooks` also copies the hooks (switching them on in `.claude/settings.json` is your own step: see [Hooks](docs/hooks.md)). The installer copies files and nothing else: it never runs git, deletes nothing, and keeps any file that differs unless you pass `--force`.
+`--skills user` puts one copy of the skills in `~/.claude/skills` for every project; `--hooks` also copies the hooks (switching them on in `.claude/settings.json` is your own step: see [Hooks](docs/hooks.md)). The installer never runs git and writes only inside the project (and `~/.claude/skills` with `--skills user`). It records what it installed in `.foundry/installed.json`: a later install replaces the files nobody changed and keeps any you did, unless you pass `--force` (the old one stays beside it as a `.bak`). An install from before 0.4.0 has no such record, so the first upgrade needs `--force` once, with the same flags as before. `--uninstall` removes the installed files nobody changed, never the profile, the rules, the office or the state.
 
 Then, in your project:
 

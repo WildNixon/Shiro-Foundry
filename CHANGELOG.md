@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 ### License
 
@@ -68,6 +68,84 @@ Plan 4: crash safety of the graph and of held edits.
 - `flow.py selftest --logic` builds its "empty project" with every input under its temp folder. Before, an absolute `paths.office` pointed it at the real office and it failed for good.
 - Chart pages: every `<` in the embedded data is written as `\u003c`. Before, a title holding `<!--` and then `<script` left the data element open and the page drew nothing.
 - The map escapes a run's `n` in the two places that did not.
+
+Plans 5 and 8 in the board: damaged input, and less to read.
+
+- `board.py` reads around damaged input instead of stopping with a traceback: a value of the wrong kind in the state, a malformed gym file or a roadmap that is not UTF-8 is a warning that names the part. Nothing on disk is repaired.
+- An edit command can no longer write a state the next build cannot read. `shift blocks --file`, `queue add --file` and `board.write_state` refuse a field of the wrong kind and name it. Damage already in the file is kept, and an edit that needs the damaged part is refused with exit 2.
+- An edit held during a freeze that needs a damaged part of the state stays held, with the reason, and is applied once the file is mended.
+- A lane whose newest run cannot be read has no verdict: an older PASS no longer stands in for it.
+- `promote` keeps the standing blockers when the finished shift has no id, and refuses a queued shift with no id, title or blocks.
+- An error `board.py` did not foresee is one line that names a file, exit 2. `FOUNDRY_DEBUG=1` shows the traceback.
+- The map shows the latest 50 log entries, notes and closed failures (`board.page_entries`). Older ones are on `progress-map-older.html` beside it, to be committed with the map. The state is never trimmed.
+- `board.py check --no-build` writes nothing under `.git` and never takes the index's lock. The roadmap and each series file are read once per command.
+
+Plans 5 and 8 in the office and the queue.
+
+- **A damaged line in the time clock no longer stops the crew.** A line that cannot be read is skipped, a value that cannot be real (an estimate in the year 60000) is left out, and `office.py roster` and `round` name both. Each punch starts on a line of its own, so none is glued to a cut-off one.
+- **A damaged roster, badge key, decision-record counter or state is refused in one line** and never written over.
+- `office.py hire --eta` and `amend --eta` refuse more than 14 days, and `freeze on --max` more than 366. Text for `crew_max` refuses the hire in plain words; a slot start of `6` reads as 06:00.
+- `rq.py` reads a queue entry with no `at`, and a hold or a queue entry with wrong-typed fields, instead of ending every command in a traceback.
+- `office.py` and `rq.py` end a fault nothing foresaw with one line and exit 2; `FOUNDRY_DEBUG=1` prints the traceback.
+- `office.py` reads the time clock once per command, and `handin` asks git once for all commits instead of several times for each.
+- **New: `office.py clock archive --before DATE --by <manager's line>`** moves old progress posts that nothing reads any more into `timeclock-<DATE>.jsonl`. The roster, the round, the map and the flow page read the same afterwards.
+
+Plan 5 in the journal and the flow tools, and the first step of plan 15.
+
+- A damaged line in the journal or the time clock (cut off, not UTF-8, JSON but no object) no longer stops `journal.py` or `flow.py`: it is left out and said, and the next line written starts on a fresh line. In the road graph's signed edit log such a line still reads as TAMPERED, now with its line number.
+- A journal entry's line now holds its number (`n`), so a line damaged later moves no other entry's id, plan or approval. Entries written before are still numbered by their place.
+- `journal.py take` names the damaged lines of another crew's file.
+- A road graph node with no known type, or a chain of 1,200 links, no longer crashes the flow tools. The node is named and left out.
+- A graph note that holds a U+2028 no longer makes a sound edit log read as tampered with.
+- One wrong-typed value in one plan file is one PROBLEM line for that plan; `plan_flow.py list`, `build` and `selftest` go on with the others.
+- `flow.py` prints, beside "Ready to start", the longest chain of unfinished milestones to the goal and "more than N at once has nothing to start on". Both are in `brief.json` under `width`.
+- A milestone whose Why here starts with `Last` waits until every other open one is done, as the roadmap format says. `flow.py` listed it as ready to start.
+- `lanes_for.py` exits 2 on a git error, as its help says; it exited 1.
+- `journal.py`, `flow.py`, `plan_flow.py`, `lanes_for.py` and `foundry_profile.py` end an error they did not expect with one line that names the file in hand, exit 2. `FOUNDRY_DEBUG=1` prints the traceback.
+
+Plan 6: the hooks.
+
+- Hooks: one entry script, `hooks/pre_tool.py`, runs both hooks from a single python start and loads a hook only when the call's text could matter to it. `settings.example.json` names it. Settings that name `no_python_stdin.py` and `graph_readonly.py` themselves still work; both hooks now need `hooks/_shell.py` beside them, which `install.py --hooks` copies. An update from an earlier version needs `--hooks --force`.
+- `install.py --hooks` also copies a `.gitignore` for the `__pycache__` python keeps in `.claude/hooks/`, so the hooks leave no untracked file to stop a counted run. A `.gitignore` of your own there is left alone.
+- `graph_readonly.py`: `git checkout HEAD~1 docs` (no `--`), a write after a single `&`, a removal of the graph's folder behind `timeout` or a leading redirect, and a write whose file stands on the next line after a backslash are refused.
+- `graph_readonly.py`: a writer's name counts only as the command that runs, so `grep -c move <graph>`, `echo rm <graph>` and `git clean -n docs/flow` run. Where the hook cannot tell which word runs, it still refuses.
+- `no_python_stdin.py`: sees the interpreter behind wrappers with options (`env -i`, `sudo -u x`, `time -p`, `nice -n 5`), in the text handed to a shell (`bash -c`, `cmd /c`, `eval`) and with `/dev/stdin` as its script. A quoted commit message or note that mentions such a command is no longer refused, nor are `py -0p` and `python <(...)`.
+- Both hooks check the shape of the payload: a list or a non-text command is no traceback, and `graph_readonly.py` refuses an odd one that names a protected file.
+- `founder.py doctor` parses the hook settings and tries each hook once on a sample call. The `<python>` placeholder, a missing interpreter or file, a matcher that leaves the tool out, invalid JSON and `disableAllHooks` are PROBLEM lines.
+- The hooks' selftest cases moved to `hooks/test_*.py`; new `hooks/test_pre_tool.py` and `tests/hooks_doctor_test.py`.
+
+Plan 7: the installer knows what it installed.
+
+- `install.py` writes `.foundry/installed.json`: the version and a hash of each file installed (line ends do not count). A later install replaces a file nobody changed without `--force`, keeps one you changed, warns when a kept tool then stands beside newer ones, and defaults `--skills`, `--tools-dir` and `--hooks` to what was installed (`--no-hooks` takes the last back). An install from before this has no such file: the installer says so and keeps every file that differs until `--force`.
+- `install.py --check` exits 1 when anything differs, and lists files this version no longer ships. It exited 0 before.
+- `install.py --uninstall` (new) removes the installed files nobody changed. It never removes the profile, the rules, the office or the state. It leaves the hooks while a settings file still names one, and the skills in `~/.claude/skills` unless `--skills user` is given.
+- `install.py` refuses a `--tools-dir` that leads outside the project or still has a `~` in it, and a destination that is a symbolic link, before it writes anything. It used to write outside the project.
+- `founder.py doctor` compares the installed files with `.foundry/installed.json`: a missing tool, two versions mixed or a file the last install could not write is a PROBLEM, changed files are a note. `--selftest` now also runs `lanes_for.py` and `flow.py --logic`.
+- Every tool answers `--version`. `VERSION` in `foundry_profile.py` is the one source.
+- `--help` on every command of every tool prints its usage, exits 0 and runs nothing, with a profile that cannot be read too. It used to run `lanes_for.py check` and several selftests, and `rq.py` refused it in a project with no shared resource.
+- New tests: `tests/install_test.py`, `tests/version_help_test.py`.
+
+Plans 8, 11 and 14: the suite and CI, who graded whom, one record for a finding.
+
+- `tests/run_all.py` runs one entry per processor (at most 8), starts the longest first and names the longest at the end. `rq.py`'s selftest runs beside one other entry only. `sweep_test.py` no longer runs the sweep's selftest a second time.
+- CI: a 20 minute limit, superseded runs of a branch are cancelled (never one of main), pushes to `claude/**` run too, a run can be started by hand, and one `ruff check` job with the rules in `ruff.toml`.
+- `gym/run.py counted <lane> --grader LINE --builder LINE`: the record says `independence: met`, `not met` (with the rule that failed) or `not checked`. The project's office checks both signed lines; a line it refuses, a profile that cannot be read or a missing badge key stops the run before it starts. A gym with no office runs as before.
+- `gym/run.py regrade <lane> <run id> --run-dir DIR` grades a counted run's folder again into a new file. The old grade, the series and the run folder stay as they were, and it is refused under another prereg than the series'.
+- `office.py hire` warns when no checkpoint of a grader's lane names a current builder.
+- `findings.py` (`merge`, `table`, `check`): one record for a finding, and a merge that gives the same file whatever the order or grouping of the reports. A path is given from the checkout's top, with no column. The brief template and the reviewer's page have the schema.
+- `rq.py run`: a stop signal that arrives while the job's shell is being started now ends the job; before, the seat was released and the job ran on. Its `started` and `finished` lines are written in one piece, so a job's own output cannot split them.
+
+Plan 10: the general manager's desk.
+
+- A general manager not heard from for `limits.manager_stale_min` counts as absent. The manager's questions then go straight to the user: `board.py decide ask` takes them with no inbox entry and says why, and the inbox, the pulse and `board.py brief` say the desk is empty.
+- A project with no general manager no longer needs an inbox entry for a manager's `decide ask`. This replaces the 0.3.0 rule "with or without a general manager".
+- `gm.py size --with BRANCH` measures the tree as it would be with that branch merged (give it once for each branch), without touching the checkout.
+- `gm.py size` and the pulse say that the expected size is not a limit. `gm.py size` exits 1 only when an area is over the most allowed.
+- Sizes count only files git does not ignore, and each file once. A worktree inside the checkout is no longer walked or counted, so a project's figures may drop.
+- The goal command's limit (`[goal] timeout_s` in `.foundry/gm.toml`) now stops everything the command started, not its shell alone.
+- A question is one entry in the decision register: a second open one in the same words is refused, also when it came from another inbox question. `decide ask --asked-by` keeps whose question it is, and `decide answer --said-in` the session the answer was typed in.
+- Two questions never share an inbox number, also after a damaged line, and a question filed after a line cut short is no longer lost.
+- The shift watch reports `gm-quiet` when the office reads the general manager as STALE, not after a fixed 5 hours.
 
 ## 0.3.0 (2026-12-23)
 
