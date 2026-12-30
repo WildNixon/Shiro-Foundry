@@ -148,6 +148,42 @@ Plan 10: the general manager's desk.
 - Two questions never share an inbox number, also after a damaged line, and a question filed after a line cut short is no longer lost.
 - The shift watch reports `gm-quiet` when the office reads the general manager as STALE, not after a fixed 5 hours.
 
+Plan 13: a workflow (a script that runs many agents) is a kind of hire.
+
+- `office.py hire --kind workflow --agents N [--total N] --budget 200k`, for a reviewer, a scout or a triager: one badge (`WFL-n`), one line on the clock, one of `crew_max`. Refused as a builder or a grader, with no budget, on a shift with no `workflow_ok`, past the profile's caps, and on a usage reading that is over 4 hours old or near the stop. Before, such a run was as many temps or nothing on the clock.
+- `board.py shift set --workflow-ok [--off] --words "..."` records the user's word like `heavy_ok`; a queue entry may carry `workflow_ok` and `promote` brings it along.
+- New profile keys: `limits.workflow_agents` (4, over every run on the clock), `limits.workflow_total` (12, in one run) and `limits.workflow_usage_margin` (10 points).
+- A workflow hands in a report and no branch; `handin` names the lines `Run:`, `Agents:` and `Not covered:` that are missing. `end-shift` treats a run as a temp and names the session it ends with, and `rotate` holds that session.
+- `board.py checkpoint add` and `checkpoint set` refuse a workflow as the grader.
+- `board.py usage 12 --badge WFL-01 --when before|after` marks a reading around a badge's run; with both, the command and `brief` (`usage.runs`) print the difference, and `round` asks for a missing one.
+- `gm.py act --kind workflow --badge WFL-01` logs an action against one run. An action that names `workflow_ok` or a workflow cap needs the user's words.
+- Skills: `references/workflows.md` in the manager skill (the four patterns, what a workflow never does, when a loop stops, how to state coverage), what an agent inside a workflow does in `reviewer-scout.md`, and the new keys in the founder's and manager's pages.
+- New test, `tests/workflow_kind_test.py`.
+
+Plans 10, 12, 14 and 15 at the hire and the hand-in.
+
+- `office.py worktrees [--json]` lists the finished worktrees (branch merged, clean, tied to no badge on the clock by a hand-in, a run folder, its job's text or its notes), each with its `git worktree remove` line, and says what holds each of the others. It removes nothing.
+- `office.py hire` writes a session's brief to `<office>/briefs/<id>-start-here.md`, with the project folder on its first line, and prints the path.
+- `office.py hire` refuses a grader for a new lane that the gym's size budget in `.foundry/gm.toml` has no room for. `--size-ok "..."` takes the user's own words and keeps them on the roster. Before, it only warned. A `gm.toml` that does not read is named in the hire's print.
+- `office.py hire` and `amend` name each badge on the clock whose file patterns can cover a file of the new one's, with the pattern.
+- `office.py handin --findings FILE` takes the findings as records: a file that does not read is a PROBLEM, the count by severity and mark is in the hand-in and the time clock, and the file is kept as `<id>.findings.json`. New findings after a READY hand-in are a new round, and the earlier ones are kept.
+- `office.py round` names a time clock over 1 MB near a slot's start or end, with the `clock archive` command, when there are at least 200 old posts to move.
+- Skills: the manager plans the crew to the number of jobs that are ready and counts the grader's session in; finished worktrees come from `office.py worktrees`.
+- New tests: `tests/hire_test.py`, `tests/worktrees_test.py`.
+
+Plan 16: rounds of a maker and a reviewer are counted.
+
+- `board.py rounds open|add|cap|close|status|list`: a loop of fix or review rounds with its cap stated before round one. Each round is a number that should fall, on its commit, and the command says GO ON, DONE (at 0) or STOP: at the cap, after two rounds in a row with no strict fall, or with `--until-dry N` after N rounds that found nothing new. A STOP files one failure with the series, and only the user's words raise the cap. The map, `check`, `brief` and `gm.py pulse` name the loops (plan 16).
+- `board.py brief` has `rounds` (the open loops) and `width` (the lines `flow.py`'s last build wrote on the longest chain and how many can start at once, and when it was built) (plan 15).
+- The manager's skill has a "Rounds" section for a maker and an independent reviewer: the measure and the cap before round one, what to do at a STOP, and a fault the measure missed becomes a lane or a veto. The G.M.'s skill says what to do when the pulse names a loop at STOP (plan 12, step 5).
+
+Plan 17: the effort level, and a brief whose opening is the same for one title.
+
+- **Effort by title.** `[effort]` in the profile maps a title or a role to `low`, `medium`, `high`, `xhigh` or `max`, read as `[models]` is; another word is a profile error (exit 2). `office.py hire` prints `effort: <level>`, the brief an `Effort:` line, and `me` says it. It ships empty: the example's levels were measured on no project yet.
+- **Briefs of one title share their opening.** The lines that are the same for every hire of a title come first; the badge's own come last, from `Your badge:` on (the clock-in command, the job, the files, the time, the manager). Commands say `<your badge line>`. The manager's context and a bench's own lines go below the brief, not above it.
+- **A gym lane on the effort axis.** `gym_init.py lane add G5 --template effort` starts a lane that runs one job at two efforts and labels each pair paid, wasted, saved, lost, even or floor. A canned answer, or a pair in which neither arm found anything, earns nothing by being cheap. It gives no verdict until a grader fills in its key and prereg.
+- `gm.py`, `gym_init.py`, `founder.py`, `sweep.py` and `findings.py` end an error they did not expect with one line and exit 2, as the other tools do. For `sweep.py run` that was exit 1, which means that a lane gave no verdict.
+
 ## 0.3.0 (2026-12-23)
 
 What one crew learned in seventeen days on 0.2.1. Everything here came out of its journal, with that project's own facts taken out or turned into profile keys.
