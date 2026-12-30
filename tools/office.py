@@ -188,6 +188,7 @@ Standard library plus segno (for the plates only).
 """
 
 import argparse
+import contextlib
 import os
 import sys
 import types
@@ -429,6 +430,10 @@ def main(argv):
     except Refused as e:
         print(f"refused: {e}", file=sys.stderr)
         return getattr(e, "code", 3)
+    except BrokenPipeError:  # what read the output (`| head`) has gone, after or before the work was done: no fault to name,
+        with contextlib.suppress(Exception):  # and never exit 0, so a hand-in check cut off is not taken for a clean one
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())  # so the flush at exit does not fail again
+        return 1
     except Exception as e:  # noqa: BLE001 - the last resort: a fault nobody foresaw is one line, not a traceback
         if os.environ.get("FOUNDRY_DEBUG") == "1":
             raise

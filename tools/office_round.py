@@ -275,6 +275,24 @@ def journal_standing(d, state, now):
         return None, f"the shift journal could not be read ({type(e).__name__}: {e})"
 
 
+def state_with_held(state):
+    """(the state as it will be once the edits held during a freeze are written, None), or (the state as it is, why the held
+    ones could not be read). board.py's own replay, in memory."""
+    try:
+        import board_edits
+        held = board_edits.read_pending()
+        return (board_edits.held_state(state, held) if held else state), None
+    except (Exception, SystemExit) as e:
+        return state, f"the held edits could not be read ({type(e).__name__}: {e}): see `{tool('board.py')} pending`"
+
+
+def unfiled_lanes(state):
+    """The lanes whose latest counted run did not pass and has no failure entry, by board.py's own reading of the gym."""
+    import board_facts
+    return [l for l in board_facts.read_lanes(state).values()
+            if l["verdict"] in board_facts.NOT_PASSING and not board_facts.failure_for(state, l)]
+
+
 def round_facts(d, state, missing, now):
     """What needs the manager, most pressing first, as {"needs": [{"kind", "act", "text"}], "notes", "crew",
     "seats", "first", "handins"}. `act` False marks a line that is there to be known, not acted on (a counted run or
@@ -299,7 +317,15 @@ def round_facts(d, state, missing, now):
         need("usage", f"the workflow {bid} has ended and has a usage reading from before it and none from after: read the "
                       f"week's usage and record it, `{board} usage <percent> --badge {bid} --when after`")
     # (b) what waits on the user
+    then, why = state_with_held(state)
+    if why:
+        notes.append(why)
+    still = {str(x.get("id")) for x in open_decisions(then)}
     for x in open_decisions(state):
+        if str(x.get("id")) not in still:  # answered or withdrawn during a freeze: open in the file, and nothing to ask
+            need("decision", f"{x.get('id', '?')} is settled by an edit that is held, and stays open in the state until the freeze "
+                             f"ends (`{board} pending`): do not ask the user again", act=False)
+            continue
         before = f" (needed before {x['needed_before']})" if x.get("needed_before") else ""
         need("decision", f"{x.get('id', '?')} waits on the user{before}: {str(x.get('question', ''))[:160]}: ask the user, "
                          "in the open, with the options")
@@ -329,10 +355,10 @@ def round_facts(d, state, missing, now):
     fz = c["freeze"]
     if fz["on"] and fz["stale"]:
         need("freeze", f"the freeze {freeze_text(fz, now)}: check the run it covers; when its records are committed, "
-                       f"`{cmd} freeze off`")
+                       f"`{cmd} freeze off --by \"<your line>\"`")
     elif fz["on"]:
         need("freeze", f"a freeze is in force {freeze_text(fz, now)}: change nothing in the main checkout; lift it when "
-                       f"the run's records are committed (`{cmd} freeze off`)", act=False)
+                       f"the run's records are committed (`{cmd} freeze off --by \"<your line>\"`)", act=False)
     # (d) failure reports not filed
     for r in unfiled_reports(state, c["reports"]) if not missing else []:
         where = " ".join(str(r[k]) for k in ("lane", "verdict") if r.get(k))
@@ -340,6 +366,15 @@ def round_facts(d, state, missing, now):
                        f"{str(r.get('what', ''))[:120]}): file it, `{board} fail --from R{r['seq']} --what \"...\"`")
     if missing and c["reports"]:
         notes.append(f"{len(c['reports'])} failure report(s) in the time clock could not be checked against the state's failures")
+    # (d2) counted runs that did not pass and that no failure entry names
+    try:
+        lanes = [] if missing else unfiled_lanes(then)
+    except (Exception, SystemExit) as e:  # the gym's records never break a round
+        lanes = []
+        notes.append(f"the lanes' latest runs could not be read ({type(e).__name__}: {e})")
+    for l in lanes:
+        need("lane", f"{l['lane']} {l['verdict']}, run {l['run_id']}: no failure entry names it: file it, `{board} fail --what "
+                     f"\"...\" --lane {l['lane']}{(' --run-id ' + l['run_id']) if l['run_id'] else ''} --verdict {l['verdict']} --plan \"...\"`")
     # (e) new hand-ins
     new, stamps = new_handins(d)
     for h in new:
@@ -537,8 +572,8 @@ def block_session_hires(state):
 
 def rotate_facts(d, state, now, quick=False, c=None, only=None):
     """The rotation list as {"rows", "idle", "need", "block", "short", "retired", "sentence"}. One row per session the
-    roster knows, for the newest badge on it: SPENT, HOLD with its reasons, or NEVER. It reads the roster, the time
-    clock, the hand-ins folder, the state and git, and writes nothing. quick: stop at a row's first HOLD reason (the
+    roster knows, named by the badge hired last on it, with what every badge it held leaves behind: SPENT, HOLD with its
+    reasons, or NEVER. It reads the roster, the time clock, the hand-ins folder, the state and git, and writes nothing. quick: stop at a row's first HOLD reason (the
     round's one line needs only the words). only: the row of this badge alone (retire asks under the office's lock)."""
     c = c or crew(d, now)
     # the whole list prints how many notes a badge posted, so it reads what `clock archive` moved out too
@@ -551,7 +586,46 @@ def rotate_facts(d, state, now, quick=False, c=None, only=None):
     except Exception:
         qs = {}
     mb, main = main_branch(), main_checkout()
-    texts = None
+    texts = []
+
+    def left_behind(hi, hf, earlier=False):
+        """(branch, tip, worktree, [what holds the session]) of one hand-in: its worktree's state, and its branch when it is
+        neither merged nor named in the newest hand-off. An earlier badge's branch that is gone holds nothing: there
+        is no work left on it to lose, and one deleted after its merge would hold the session for ever."""
+        why, (wt, br) = [], (hi.get("worktree"), str(hi.get("branch") or ""))
+        if not wt:  # a hand-in from before the time clock kept the worktree: its file names it
+            m = re.search(r"^- worktree: (.+?)(?: \(the main checkout\))?$", hf, re.M)
+            wt = m.group(1).strip() if m else None
+        rc, tip = git(["rev-parse", "--verify", "--quiet", f"refs/heads/{br}"], main, timeout=20) if br else (1, "")
+        gone = rc == 1  # git's answer, not a git that failed
+        tip = tip.strip() if rc == 0 else str(hi.get("tip") or "")
+        if wt and Path(wt).is_dir() and Path(wt).resolve() != Path(main).resolve():
+            rc, st = git(["status", "--porcelain", "--untracked-files=all"], wt, timeout=30)
+            n = len([x for x in st.splitlines() if x.strip()]) if rc == 0 else None
+            if n is None:
+                why.append(f"its worktree {wt} cannot be read by git")
+            elif n:
+                why.append(f"worktree dirty ({n} changed file{'s' if n != 1 else ''} in {wt})")
+        if br and br != mb and not (earlier and gone):
+            merged = bool(tip) and git(["merge-base", "--is-ancestor", tip, mb], main, timeout=20)[0] == 0
+            if not merged:
+                if not texts:
+                    texts.append("")
+                    for f in newest_handoffs(d):
+                        try:
+                            texts.append(f.read_text(encoding="utf-8", errors="replace"))
+                        except OSError:
+                            pass
+                # the name whole: `claude/fix-lexer` in the hand-off does not name claude/fix, nor claude/fix a branch fix
+                whole = re.compile(r"(?:(?<![\w./-])|(?<=origin/)|(?<=heads/)|(?<=tree/))" + re.escape(br) + r"(?![\w/-]|\.\w)")
+                # a cherry-picked branch is merged as copies: asked last, it is the dearest question
+                if not any(whole.search(t) for t in texts) and not (quick and why):
+                    not_there = copied_over(main, mb, tip) if tip else "git finds no such branch"
+                    if not_there:
+                        why.append(f"branch {br} at {tip[:8] or '?'} is neither merged into {mb} nor named in the newest "
+                                   f"hand-off: {not_there}")
+        return br or None, tip[:8] or None, wt, why
+
     sessions = {}
     for b in c["badges"]:
         if b.get("session"):
@@ -581,6 +655,10 @@ def rotate_facts(d, state, now, quick=False, c=None, only=None):
                 why.append(f"{what} {', '.join(hosted)} runs in it and ends with it")
         if b["status"] in LIVE:
             why.append("on the clock" if b["status"] != "HIRED" else "hired, not clocked in yet")
+        # every badge the session held counts, not only the one hired last: another may be at work in it now. Of an earlier
+        # one only what archiving would end or lose is asked, never a hand-in or a report, which nobody can file any more
+        why += [f"{x['id']}, of this session too, is " + ("on the clock" if x["status"] != "HIRED" else "hired, not clocked in yet")
+                for x in held[:-1] if x["status"] in LIVE]
         hi = next((e for e in reversed(mine) if e["ev"] == "handin"), None)
         try:
             hf = (Path(d) / "handins" / f"{bid}.md").read_text(encoding="utf-8", errors="replace") if hi else ""
@@ -596,44 +674,28 @@ def rotate_facts(d, state, now, quick=False, c=None, only=None):
         elif not hi.get("report", "## The employee's report" in hf):  # an event from before the `report` key: the file says
             why.append("its hand-in has no report")
         if hi and not (quick and why):
-            wt, br = hi.get("worktree"), str(hi.get("branch") or "")
-            if not wt:  # a hand-in from before the time clock kept the worktree: its file names it
-                m = re.search(r"^- worktree: (.+?)(?: \(the main checkout\))?$", hf, re.M)
-                wt = m.group(1).strip() if m else None
-            rc, tip = git(["rev-parse", "--verify", "--quiet", f"refs/heads/{br}"], main, timeout=20) if br else (1, "")
-            tip = tip.strip() if rc == 0 else str(hi.get("tip") or "")
-            row.update(branch=br or None, tip=tip[:8] or None, worktree=wt)
-            if wt and Path(wt).is_dir() and Path(wt).resolve() != Path(main).resolve():
-                rc, st = git(["status", "--porcelain", "--untracked-files=all"], wt, timeout=30)
-                n = len([x for x in st.splitlines() if x.strip()]) if rc == 0 else None
-                if n is None:
-                    why.append(f"its worktree {wt} cannot be read by git")
-                elif n:
-                    why.append(f"worktree dirty ({n} changed file{'s' if n != 1 else ''} in {wt})")
-            if br and br != mb:
-                merged = bool(tip) and git(["merge-base", "--is-ancestor", tip, mb], main, timeout=20)[0] == 0
-                if not merged:
-                    if texts is None:
-                        texts = []
-                        for f in newest_handoffs(d):
-                            try:
-                                texts.append(f.read_text(encoding="utf-8", errors="replace"))
-                            except OSError:
-                                pass
-                    # a cherry-picked branch is merged as copies: asked last, it is the dearest question
-                    if not any(br in t for t in texts) and not (quick and why):
-                        not_there = copied_over(main, mb, tip) if tip else "git finds no such branch"
-                        if not_there:
-                            why.append(f"branch {br} at {tip[:8] or '?'} is neither merged into {mb} nor named in the newest "
-                                       f"hand-off: {not_there}")
+            row["branch"], row["tip"], row["worktree"], left = left_behind(hi, hf)
+            why += left
+        for x in reversed(held[:-1]):  # what an earlier badge handed in, and is not merged or not committed, goes with the session too
+            if quick and why:
+                break
+            hx = next((e for e in reversed(events) if e["ev"] == "handin" and e.get("for", e["id"]) == x["id"]), None)
+            if hx:
+                try:
+                    text = (Path(d) / "handins" / f"{x['id']}.md").read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    text = ""
+                *_, left = left_behind(hx, text, earlier=True)
+                why += [f"{x['id']}, an earlier badge of it: {w}" for w in left if not any(w in y for y in why)]
         if fz["on"]:
             why.append(f"a freeze is on (set by {fz['by']}): nothing is retired while it is")
-        jobs = sorted({e["id"] for e in vm["holds"] + vm["queue"] if e["id"] == bid or e["id"].startswith(bid + "-")})
+        ids = [x["id"] for x in held]
+        jobs = sorted({e["id"] for e in vm["holds"] + vm["queue"] if any(e["id"] == x or e["id"].startswith(x + "-") for x in ids)})
         if jobs:
             why.append(f"{'a counted run' if set(jobs) & counted else 'a job'} of its own is queued or running "
                        f"({', '.join(jobs)})")
         asks = [q["id"] for q in qs.values() if q.get("status") in ("open", "escalated")
-                and (str(q.get("from") or "").split() or [""])[0].upper() == bid]
+                and (str(q.get("from") or "").split() or [""])[0].upper() in ids]
         if asks:
             why.append(f"a question of its own waits at the desk ({', '.join(asks)})")
         row.update(word="HOLD" if why else "SPENT", why=why)

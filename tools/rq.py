@@ -120,6 +120,7 @@ FINISHED = "rq: finished exit"  # ... and the one when the command ended by itse
 TOKEN_ENV = "FOUNDRY_RQ_TOKEN"  # read by `run`, taken out of the job's environment
 KILL_GRACE = 5  # seconds between TERM and KILL when a job's process group is ended
 QUEUED = False  # set by take() once this process has put its own entry in the queue
+QUEUE_TOKEN = f"{os.getpid()}-{time.time_ns()}"  # on that entry: a later job of the same badge is not this process's
 
 
 def office():
@@ -482,6 +483,12 @@ def allocate(q, now=None):
     return got
 
 
+def own_entry(e, who):
+    """Is this queue entry the one this process put there? By its token as well as the badge's id: after `leave` the badge may
+    queue again while the first process still waits out its poll. An entry with no token was queued before tokens were."""
+    return e["id"] == who and e.get("token", QUEUE_TOKEN) == QUEUE_TOKEN
+
+
 def take(a, any_seat=False, via="take"):
     t0 = time.time()
     one = first()
@@ -529,7 +536,8 @@ def take(a, any_seat=False, via="take"):
         at = rq.pop(a.id, t0)
         if at != t0:
             requeue_file().write_text(json.dumps(rq), encoding="utf-8")
-        e = {"id": a.id, "job": a.job, "prio": a.prio, "at": at, "beat": t0, "gui": excl, "max": a.max}
+        e = {"id": a.id, "job": a.job, "prio": a.prio, "at": at, "beat": t0, "gui": excl, "max": a.max,
+             "token": QUEUE_TOKEN}
         if requeued(a.id, t0):
             e["requeued"] = True
         if getattr(a, "all_seats", False):
@@ -555,14 +563,14 @@ def take(a, any_seat=False, via="take"):
             # STALE to show it still polls. Otherwise the first to wake would drop the whole queue, itself included.
             slept = polled is not None and now - polled > STALE
             for e in raw:
-                if isinstance(e, dict) and (slept or e.get("id") == a.id):
+                if slept or own_entry(e, a.id):
                     e["beat"] = now
             if slept:
                 print(f"rq: {a.id} polled {brief(now - polled)} after its last poll (the host slept, or its clock "
                       "was set forward); every waiter keeps its place", flush=True)
             polled = now
             q = live(raw, now)
-            mine = next((e for e in q if e["id"] == a.id), None)
+            mine = next((e for e in q if own_entry(e, a.id)), None)
             if mine is None:
                 print(f"rq: {a.id} is out of the queue (rq.py leave, or it stopped polling); run it again if "
                       "it is still wanted", flush=True)
@@ -597,7 +605,7 @@ def take(a, any_seat=False, via="take"):
             write_queue(q)
         if now - t0 > a.wait:
             with Mutex():
-                write_queue([e for e in read_queue() if e["id"] != a.id])
+                write_queue([e for e in read_queue() if not own_entry(e, a.id)])
             print(f"rq: {a.id} not taken within {brief(a.wait)}; left the queue", flush=True)
             return 6, None
         time.sleep(POLL)
@@ -1148,14 +1156,14 @@ def drop_own(who):
     if QUEUED:
         try:
             with Mutex():
-                write_queue([e for e in read_queue() if e["id"] != who])
+                write_queue([e for e in read_queue() if not own_entry(e, who)])
         except (Exception, SystemExit) as e:
             # the mutex could not be had (another process holds it, or left it behind): the entry must still go,
             # or this id reads as waiting for two more minutes; the write is one atomic replace
             print(f"rq: {who}: the queue's mutex could not be had while leaving the queue ({type(e).__name__}: {e}); "
                   "leaving it without", flush=True)
             try:
-                write_queue([e for e in read_queue() if e["id"] != who])
+                write_queue([e for e in read_queue() if not own_entry(e, who)])
             except (Exception, SystemExit) as e2:
                 print(f"rq: {who} is still in the queue ({type(e2).__name__}: {e2}); it drops out 2 minutes after "
                       f"its last poll, or take it out with `{me()} leave --id {who}`", flush=True)

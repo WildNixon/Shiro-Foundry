@@ -490,7 +490,7 @@ def cmd_assign(a, d, now):
         for b in held:
             if b["id"] in live:
                 why = f"session {a.session} already holds {b['id']} ({b['name']}); one badge per session"
-            elif rec["role"] == "GRADER" and b["role"] in ("BUILDER", "MANAGER") and (b.get("lane") in ("", rec.get("lane"))):
+            elif rec["role"] == "GRADER" and b["role"] in ("BUILDER", "MANAGER") and ((b.get("lane") or "") in ("", rec.get("lane"))):
                 why = f"session {a.session} built as {b['id']}; it cannot grade lane {rec.get('lane')}"
             if why:
                 break

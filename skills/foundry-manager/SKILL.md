@@ -83,7 +83,7 @@ The charts (the road graph and the plan charts), who may edit each and when to r
 
 A timer, a message or a job's end woke you. Do the thing the situation calls for first, and only that.
 
-1. `office.py round --by "<your line>"`. It lists what needs you, most pressing first, then the crew and the seats. It posts your heartbeat and marks the hand-ins seen; without `--by` it writes nothing.
+1. `office.py round --by "<your line>"`. It lists what needs you, most pressing first (a counted run that did not pass and has no failure entry too), then the crew and the seats. It posts your heartbeat and marks the hand-ins seen; without `--by` it writes nothing.
 2. Act on its `first:` line.
 3. When it asks for usage: read the plan's weekly usage in the app and write it with `board.py usage <percent>`. At the stop (`usage.stop` in the state, else the profile's `limits.usage_stop`), start no new work that would cross it, and ask the user.
 4. If nothing needs you, end the turn. A turn that only reports "no change" costs a full context.

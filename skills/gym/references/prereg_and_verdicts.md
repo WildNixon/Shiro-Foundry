@@ -81,7 +81,8 @@ An amendment appends; it never edits a field in place. The one exception is the 
 only pin the runner reads: when an amended contract is pinned again, that line and no other is changed in place, the
 amendment keeps the old value, and the manager agrees first. Each one carries `id`, `at`, `by`, `before_data` (a
 sentence proving whether counted data existed yet), `reason` and `what`. If data already existed, the amendment may
-only fix reporting (for example, how a VOID is labelled). It may not move a bar, a minimum n or the decision rule, in either direction. When a review finds that the design itself was wrong (wrong unit, wrong path graded),
+only fix reporting (for example, how a VOID is labelled). It may not move a bar, a minimum n or the decision rule, in either direction:
+`handin`, `gym_init.py check` and `run.py counted` compare them with what each point of the series was measured under. When a review finds that the design itself was wrong (wrong unit, wrong path graded),
 write v2 of the prereg, mark v1 superseded, and treat earlier rows as a different instrument.
 
 A v2 `prereg_id` or a new `GRADER_VERSION` starts a new series file. Before the lane's next counted run the grader says so in

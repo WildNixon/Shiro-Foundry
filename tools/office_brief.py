@@ -249,6 +249,9 @@ def files_warnings(files, base=None):
         folder = base.joinpath(*fixed[:-1]) if whole else base.joinpath(*fixed)
         if folder.is_dir():
             continue  # the folder exists: a new file in it, or a pattern under it; no tree walk
+        at = folder.relative_to(base).as_posix() + "/"
+        if any(at.startswith(prof().rel(k).strip("/") + "/") for k in ("reviews", "research")):
+            continue  # the profile names it for reports: the first review or research job makes it
         if not folder.is_dir():
             out.append(f"--files {pat!r} matches no file and {folder.relative_to(base).as_posix() or '.'}/ does not "
                        "exist in the main checkout: check the path (amend --set-files replaces the list)")
