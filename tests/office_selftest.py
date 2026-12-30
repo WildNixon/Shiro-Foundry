@@ -1538,9 +1538,8 @@ def part_hire(s):
     g("init", "-q", "-b", "main", cwd=rj)
     tools_here = OFFICE.parent
     board_there = (tools_here / "board.py").is_file()
-    for name in ("office.py", "foundry_profile.py") + (("board.py",) if board_there else ()):
-        if (tools_here / name).is_file():
-            put(rj, "scripts/foundry/" + name, (tools_here / name).read_text(encoding="utf-8"))
+    for f in tools_here.glob("*.py"):  # each with the modules it imports
+        put(rj, "scripts/foundry/" + f.name, f.read_text(encoding="utf-8"))
     put(rj, ".foundry/foundry.toml", prof_head)
     put(rj, "docs/progress/state.json", json.dumps(state) + "\n")
     put(rj, "docs/progress-map.html", "<!doctype html><title>map</title>\n")
